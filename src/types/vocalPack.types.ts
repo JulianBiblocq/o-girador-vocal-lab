@@ -1,16 +1,10 @@
-/**
- * Types & Contrat de données VocalPackExport v1.0
- * Standard d'échange étanche entre O Girador Vocal Lab et Sequenciador.
- */
-
-/** Pupitres vocaux stricts de Sequenciador (Puxador et Coro) */
+/** Types & Contrat VocalPackExport v1.0 (Cantador <-> Sequenciador) */
 export type VocalRoleTarget = 'puxador' | 'coro';
-
-/** Chiffrages de mesure supportés */
 export type TimeSignatureString = '4/4' | '2/4' | '3/4' | '6/8' | '12/8';
 
 export type DoubtReason = 'between_notes' | 'short_or_noisy' | 'out_of_scale';
 export type TripletSlot = 1 | 2 | 3 | 'unused';
+export type FrameVocalState = 'silence' | 'unvoiced_consonant' | 'voiced_vowel';
 
 /** Données d'un pas de quantification vocale sur la grille */
 export interface VocalStepData {
@@ -30,7 +24,9 @@ export interface VocalStepData {
   consonantHeadRatio?: number; // Ratio tête consonantique / sibilante détectée par sibilantBreathMasker (0..0.65)
   waveEnvelopeBins?: number[]; // Silhouette fine d'amplitude vocale interne à la brique (0..1)
   melodynePullPct?: number; // 0 à 100 % (défaut 0 = voix brute) correction Melodyne par brique (VariAudio)
-  originalVoiceMidi?: number; // Hauteur médiane réelle de la courbe verte sous la brique
+  originalVoiceMidi?: number; // Hauteur modale réelle (Mode KDE) de la courbe vocale sous la brique
+  audioStartSec?: number; // Début réel de l'îlot vocalique détecté (s)
+  audioEndSec?: number; // Fin réelle de l'îlot vocalique détecté (s)
   manualPitchMoved?: boolean; // Indique que l'utilisateur a déplacé manuellement la brique MIDI
   isUncertain?: boolean;
   pitchConfidence?: number; // 0..1
@@ -50,12 +46,20 @@ export interface VocalAnacrusisData {
   steps?: VocalStepData[]; // Pas chantés dans l'anacrouse M-1
 }
 
-/** Point de la courbe de justesse vocale continue */
+/** Point de la courbe de justesse vocale continue (timeSec projeté sur grille, audioTimeSec pour DSP) */
 export interface PitchCurvePoint {
   timeSec: number;
-  midiFloat: number; // Numéro MIDI fractionnaire continu
+  audioTimeSec?: number;
+  midiFloat: number;
+  midi?: number | null;
+  voiced?: boolean;
+  isBridge?: boolean;
   confidence?: number;
   rms?: number;
+  zcr?: number;
+  hfDominant?: boolean;
+  vocalState?: FrameVocalState;
+  spectralFlux?: number;
 }
 
 /** Payload audio consolidé et métadonnées d'alignement */

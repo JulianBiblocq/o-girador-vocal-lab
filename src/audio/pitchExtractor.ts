@@ -1,7 +1,7 @@
 /**
  * pitchExtractor.ts
- * Algorithme YIN multi-candidats couplé au « Filtre Fantôme Inaudible » (pitchAnalysisPreFilter),
- * au Profil d'Ambitus et au décodeur Viterbi anti-saut d'octave (< 130 lignes).
+ * Étage 2 : Suivi pYIN multi-seuils à pas fin (`hop = 5 ms`, fenêtre centrée à déphasage 0.0 ms)
+ * couplé au Blanchiment Spectral LPC (`lpcPreWhitener`), classification 3-États et Viterbi (< 138 lignes).
  */
 import type { PitchCurvePoint } from '../types/vocalPack.types';
 import type { TessituraRange } from '../types/tessitura.types';
@@ -9,7 +9,13 @@ import { foldPitchToTessitura } from '../types/tessitura.types';
 import { frequencyToMidiFloat, midiToFrequency } from '../utils/noteUtils';
 import { getEffectiveVocalBounds, type EffectiveVocalBounds } from '../utils/ambitusStorage';
 import { sanitizePitchCurve } from './pitchCurveSanitizer';
-import { createPreConditionedAnalysisPcm } from './pitchAnalysisPreFilter';
+import { createLpcWhitenedAnalysisPcm } from './lpcPreWhitener';
+import {
+  createPyinFrameBuffers,
+  computeExactCmndfFft,
+  extractPyinPeriodCandidates,
+  classifyVocalFrame3State,
+} from './pyinFftAutocorrelator';
 import { trackViterbiPitch, type CandidateFrame, type PitchCandidate } from './viterbiPitchTracker';
 
 export interface PitchExtractorOptions {
@@ -21,15 +27,49 @@ export interface PitchExtractorOptions {
   vocalBounds?: Partial<EffectiveVocalBounds>;
   yinThreshold?: number;
   rmsGate?: number;
+  hopSec?: number;
+}
+
+function measureBandEnergies(pcm: Float32Array, s0: number, len: number, sampleRate: number): {
+  rms: number; zcr: number; eLow900: number; eHigh3000: number;
+} {
+  if (len <= 2) return { rms: 0, zcr: 0, eLow900: 0, eHigh3000: 0 };
+  const a900 = 1 - Math.exp((-2 * Math.PI * 900) / sampleRate);
+  const a3000 = Math.exp((-2 * Math.PI * Math.min(3000, sampleRate * 0.45)) / sampleRate);
+  let sumSq = 0, zc = 0, lp1 = pcm[s0], lp2 = pcm[s0], hp1 = 0, hp2 = 0, prevX = pcm[s0], prevHp = 0, eLow = 0, eHigh = 0;
+  for (let i = 0; i < len; i++) {
+    const x = pcm[s0 + i];
+    sumSq += x * x;
+    if (i > 0 && ((x >= 0 && prevX < 0) || (x < 0 && prevX >= 0))) zc++;
+    lp1 += a900 * (x - lp1); lp2 += a900 * (lp1 - lp2);
+    hp1 = a3000 * (hp1 + x - prevX); hp2 = a3000 * (hp2 + hp1 - prevHp);
+    prevX = x; prevHp = hp1;
+    eLow += lp2 * lp2; eHigh += hp2 * hp2;
+  }
+  return { rms: Math.sqrt(sumSq / len), zcr: zc / (len - 1), eLow900: eLow / len, eHigh3000: eHigh / len };
+}
+
+function estimateAdaptiveNoiseFloor(pcm: Float32Array, sampleRate: number, userGate?: number): number {
+  const step = Math.max(128, Math.round(sampleRate * 0.02)), rmsVals: number[] = [];
+  for (let i = 0; i + step <= pcm.length; i += step) {
+    let sq = 0;
+    for (let j = 0; j < step; j++) sq += pcm[i + j] * pcm[i + j];
+    const r = Math.sqrt(sq / step);
+    if (r > 1e-5) rmsVals.push(r);
+  }
+  if (rmsVals.length < 4) return Math.min(userGate ?? 0.004, 0.004);
+  rmsVals.sort((a, b) => a - b);
+  const p12 = rmsVals[Math.floor(rmsVals.length * 0.12)] ?? 0.002;
+  const peak = rmsVals[Math.floor(rmsVals.length * 0.92)] ?? 0.1;
+  return Math.max(0.0018, Math.min(userGate ?? 0.0065, Math.max(p12 * 1.65, peak * 0.018)));
 }
 
 export function extractContinuousPitchCurve(pcm: Float32Array, options: PitchExtractorOptions): PitchCurvePoint[] {
   if (!pcm || pcm.length === 0) return [];
-  const sampleRate = options.sampleRate || 44100;
+  const sampleRate = options.sampleRate || 48000;
   const totalDurationSec = options.totalDurationSec ?? (pcm.length / sampleRate);
-  const trimStartSec = options.trimStartSec ?? 0;
-  const trimEndSec = options.trimEndSec ?? totalDurationSec;
-  const { tessitura, yinThreshold = 0.45, rmsGate = 0.010 } = options;
+  const trimStartSec = options.trimStartSec ?? 0, trimEndSec = options.trimEndSec ?? totalDurationSec;
+  const { tessitura, yinThreshold = 0.58, hopSec = 0.005 } = options;
 
   const baseBounds = getEffectiveVocalBounds(tessitura);
   const minMidi = options.vocalBounds?.minMidi ?? baseBounds.minMidi;
@@ -38,87 +78,66 @@ export function extractContinuousPitchCurve(pcm: Float32Array, options: PitchExt
   const minHz = options.vocalBounds?.minHz ?? midiToFrequency(minMidi);
   const maxHz = options.vocalBounds?.maxHz ?? midiToFrequency(maxMidi);
 
-  // Filtre Fantôme Inaudible (copie mémoire dédiée à YIN, jamais envoyée au lecteur)
-  const analysisPCM = createPreConditionedAnalysisPcm(pcm, sampleRate, { minHz, maxHz });
-  const windowSize = 1024, hopSize = Math.max(128, Math.floor(sampleRate * 0.01));
+  const analysisPCM = createLpcWhitenedAnalysisPcm(pcm, sampleRate, { minHz, maxHz, lpcOrder: 12, preEmphasis: 0.95 });
+  const noiseFloor = estimateAdaptiveNoiseFloor(pcm, sampleRate, options.rmsGate);
+  const winSize = Math.max(512, Math.round(sampleRate * 0.021));
+  const hopSize = Math.max(64, Math.round(sampleRate * hopSec));
   const minFreq = 65, maxFreq = 1050;
-  const minPeriod = Math.floor(sampleRate / maxFreq), maxPeriod = Math.min(windowSize - 1, Math.floor(sampleRate / minFreq));
-
-  const diff = new Float32Array(maxPeriod + 1);
-  const candidateFrames: CandidateFrame[] = [];
-  const totalFrames = Math.floor((pcm.length - windowSize) / hopSize);
+  const minPeriod = Math.max(8, Math.floor(sampleRate / maxFreq)), maxPeriod = Math.max(minPeriod + 4, Math.floor(sampleRate / minFreq));
+  const halfSpan = Math.floor((winSize + maxPeriod) * 0.5);
+  const bufs = createPyinFrameBuffers(winSize + maxPeriod + 4);
   const effRange: TessituraRange = tessitura ?? { presetId: 'custom', minPitchMidi: minMidi, maxPitchMidi: maxMidi };
 
-  for (let frame = 0; frame < totalFrames; frame++) {
-    const startIdx = frame * hopSize, timeSec = startIdx / sampleRate;
-    if (timeSec < trimStartSec - 0.02 || timeSec > trimEndSec + 0.02) continue;
+  const candidateFrames: CandidateFrame[] = [];
+  let prevVocalE = 0;
+
+  for (let centerIdx = halfSpan; centerIdx + halfSpan < pcm.length; centerIdx += hopSize) {
+    const timeSec = centerIdx / sampleRate;
+    if (timeSec < trimStartSec - 0.025 || timeSec > trimEndSec + 0.025) continue;
     if (timeSec > totalDurationSec) break;
 
-    let sumSq = 0, zc = 0;
-    for (let j = 0; j < windowSize; j++) {
-      const s = pcm[startIdx + j];
-      sumSq += s * s;
-      if (j > 0 && ((s >= 0 && pcm[startIdx + j - 1] < 0) || (s < 0 && pcm[startIdx + j - 1] >= 0))) zc++;
-    }
-    const rms = Math.sqrt(sumSq / windowSize), zcr = zc / windowSize;
-    if (rms < rmsGate || zcr > 0.25) {
-      candidateFrames.push({ timeSec, rms, zcr, isVoiced: false, candidates: [] });
+    const startIdx = Math.max(0, centerIdx - Math.floor(winSize * 0.5));
+    const bands = measureBandEnergies(pcm, startIdx, Math.min(winSize, pcm.length - startIdx), sampleRate);
+    const vocalE = Math.sqrt(bands.eLow900);
+    const spectralFlux = Math.max(0, vocalE - prevVocalE);
+    prevVocalE = vocalE;
+
+    if (bands.rms < noiseFloor || (bands.zcr > 0.28 && bands.eHigh3000 > bands.eLow900 * 1.10)) {
+      const cls = classifyVocalFrame3State({ ...bands, noiseFloor, hasPeriodicCandidate: false });
+      candidateFrames.push({ timeSec, rms: bands.rms, zcr: bands.zcr, hfDominant: cls.hfDominant, vocalState: cls.state, spectralFlux, isVoiced: false, candidates: [] });
       continue;
     }
 
-    diff[0] = 0;
-    for (let tau = 1; tau <= maxPeriod; tau++) {
-      let d = 0;
-      for (let j = 0; j < windowSize; j++) {
-        const delta = analysisPCM[startIdx + j] - analysisPCM[startIdx + j + tau];
-        d += delta * delta;
-      }
-      diff[tau] = d;
-    }
-
-    diff[0] = 1;
-    let runningSum = 0;
-    for (let tau = 1; tau <= maxPeriod; tau++) {
-      runningSum += diff[tau];
-      diff[tau] = runningSum > 0 ? (diff[tau] * tau) / runningSum : 1;
-    }
+    const corrStart = Math.max(0, Math.min(analysisPCM.length - (winSize + maxPeriod), centerIdx - Math.floor(winSize * 0.5)));
+    const cmndf = computeExactCmndfFft(analysisPCM, corrStart, winSize, maxPeriod, bufs);
+    const { troughs, voicedProb } = extractPyinPeriodCandidates(cmndf, minPeriod, maxPeriod, yinThreshold);
 
     const frameCandidates: PitchCandidate[] = [];
-    for (let tau = minPeriod + 1; tau < maxPeriod; tau++) {
-      if (diff[tau] < diff[tau - 1] && diff[tau] <= diff[tau + 1] && diff[tau] < yinThreshold) {
-        let refinedTau = tau;
-        const s0 = diff[tau - 1], s1 = diff[tau], s2 = diff[tau + 1];
-        const denom = 2 * (s0 - 2 * s1 + s2);
-        if (Math.abs(denom) > 1e-6) refinedTau += (s0 - s2) / denom;
-
-        const freq = sampleRate / refinedTau;
-        if (Number.isFinite(freq) && freq >= minFreq && freq <= maxFreq) {
-          const midiFloat = frequencyToMidiFloat(freq);
-          if (Number.isFinite(midiFloat)) {
-            const inAmbitus = midiFloat >= minMidi && midiFloat <= maxMidi;
-            const conf = Math.max(0.02, (1 - diff[tau] - (tau / maxPeriod) * 0.025) * (inAmbitus ? 1.0 : 0.72));
-            frameCandidates.push({ midiFloat, aperiodicity: diff[tau], confidence: conf, folded: false });
-
-            const folded = foldPitchToTessitura(midiFloat, effRange);
-            if (folded.folded) {
-              frameCandidates.push({
-                midiFloat: folded.midiFloat,
-                aperiodicity: diff[tau] + 0.03,
-                confidence: Math.max(0.02, (1 - diff[tau]) * 0.92),
-                folded: true,
-              });
-            }
-          }
-        }
+    for (const tr of troughs) {
+      const freq = sampleRate / tr.refinedTau;
+      if (!Number.isFinite(freq) || freq < minFreq || freq > maxFreq) continue;
+      const midiFloat = frequencyToMidiFloat(freq);
+      if (!Number.isFinite(midiFloat)) continue;
+      const inAmbitus = midiFloat >= minMidi - 2 && midiFloat <= maxMidi + 2;
+      const isSubharm = troughs.some((t0) => t0.cmndfVal < 0.26 && t0.cmndfVal <= tr.cmndfVal + 0.10 && (Math.abs(tr.refinedTau / t0.refinedTau - 2) < 0.06 || Math.abs(tr.refinedTau / t0.refinedTau - 3) < 0.06));
+      const rawConf = Math.max(0.03, (0.55 * (1 - tr.cmndfVal) + 0.45 * Math.min(1, tr.pyinProb * 1.8)) * (inAmbitus ? 1.0 : 0.74) * (isSubharm ? 0.22 : 1.0));
+      frameCandidates.push({ midiFloat, aperiodicity: tr.cmndfVal, confidence: rawConf, folded: false });
+      const folded = foldPitchToTessitura(midiFloat, effRange);
+      if (folded.folded) {
+        frameCandidates.push({ midiFloat: folded.midiFloat, aperiodicity: tr.cmndfVal + 0.03, confidence: Math.max(0.03, rawConf * 0.90), folded: true });
       }
     }
-
     frameCandidates.sort((a, b) => b.confidence - a.confidence);
-    candidateFrames.push({ timeSec, rms, zcr, isVoiced: frameCandidates.length > 0, candidates: frameCandidates.slice(0, 5) });
+    const hasPeriodic = frameCandidates.length > 0 && voicedProb >= 0.06;
+    const cls = classifyVocalFrame3State({ ...bands, noiseFloor, hasPeriodicCandidate: hasPeriodic });
+    candidateFrames.push({
+      timeSec, rms: bands.rms, zcr: bands.zcr, hfDominant: cls.hfDominant, vocalState: cls.state, spectralFlux,
+      isVoiced: cls.state === 'voiced_vowel', candidates: hasPeriodic ? frameCandidates.slice(0, 5) : [],
+    });
   }
 
   const viterbiCurve = trackViterbiPitch(candidateFrames, effRange, { minMidi, maxMidi, comfortMidi });
-  return sanitizePitchCurve(viterbiCurve);
+  return sanitizePitchCurve(viterbiCurve, noiseFloor);
 }
 
 export const extractPitchCurve = extractContinuousPitchCurve;

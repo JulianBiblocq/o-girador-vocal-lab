@@ -63,4 +63,13 @@ export interface FinishingPolishTranslations {
   ambitusNeedleWaiting: string;
   ambitusNeedleSweetSpotTitle: string;
   melodiaFullSongAnalyzedToast: string;
+  pianoRollDirectHelpHint: string;
+  rhythmChooseHover: string;
+  rhythmChooseShortHover: string;
+  rhythmSilenceBtn: string;
+  rhythmSilenceTitle: string;
+  rhythmTripletPopoverBtn: string;
+  rhythmPadToggleTitle: string;
+  rhythmOpenPopoverTitle: string;
+  syllableJoinSeamTitle: string;
 }

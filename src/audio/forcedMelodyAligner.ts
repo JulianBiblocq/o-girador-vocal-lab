@@ -67,8 +67,10 @@ export function alignStepsWithReferenceMidiNotes(params: {
   if (K === 0) return out;
 
   const brickMidis: Array<number | null> = rootIndices.map((rIdx) => {
-    const { startSec, endSec } = getStepTimeWindowSec(out, rIdx, gridStartSec, beatDurationSec);
-    const pts = cleanCurve.filter((p) => p.timeSec >= startSec && p.timeSec <= endSec && p.midiFloat >= 30 && p.midiFloat <= 96).map((p) => p.midiFloat).sort((a, b) => a - b);
+    const nom = getStepTimeWindowSec(out, rIdx, gridStartSec, beatDurationSec);
+    const sSec = out[rIdx].audioStartSec !== undefined && out[rIdx].audioEndSec !== undefined && out[rIdx].audioEndSec! > out[rIdx].audioStartSec! ? out[rIdx].audioStartSec! : nom.startSec;
+    const eSec = out[rIdx].audioStartSec !== undefined && out[rIdx].audioEndSec !== undefined && out[rIdx].audioEndSec! > out[rIdx].audioStartSec! ? out[rIdx].audioEndSec! : nom.endSec;
+    const pts = cleanCurve.filter((p) => p.timeSec >= sSec && p.timeSec <= eSec && p.midiFloat >= 30 && p.midiFloat <= 96 && p.voiced !== false).map((p) => p.midiFloat).sort((a, b) => a - b);
     return pts.length > 0 ? pts[Math.floor(pts.length / 2)] : null;
   });
 

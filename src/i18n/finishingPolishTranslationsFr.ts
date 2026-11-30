@@ -65,4 +65,13 @@ export const finishingPolishTranslationsFr: FinishingPolishTranslations = {
   ambitusNeedleWaiting: 'En attente...',
   ambitusNeedleSweetSpotTitle: 'Couloir juste ±45 cents',
   melodiaFullSongAnalyzedToast: 'Mélodie analysée sur {phrases} phrases (rythme conservé) — {doubts} note(s) en doute à vérifier.',
+  pianoRollDirectHelpHint: 'Double-clic = 0%/100% • Maj+Glisser = Doser • Alt+Clic = Note chantée • Clic droit = Outils',
+  rhythmChooseHover: 'Choisir rythme ▾',
+  rhythmChooseShortHover: 'Rythme ▾',
+  rhythmSilenceBtn: 'Silence',
+  rhythmSilenceTitle: 'Rendre ce temps silencieux',
+  rhythmTripletPopoverBtn: '³ Triolet (1-2-3)',
+  rhythmPadToggleTitle: 'T{beat}.{sub} : Activer / désactiver cette subdivision en 1 clic',
+  rhythmOpenPopoverTitle: 'T{beat} ({label}) : Ouvrir la palette de figures rythmiques',
+  syllableJoinSeamTitle: 'Souder cette syllabe avec la suivante sur une seule brique',
 };

@@ -5,6 +5,9 @@
  */
 import { extractPatternMelodicData } from '../audio/melodicExtractionHelper';
 import { extractContinuousPitchCurve } from '../audio/pitchExtractor';
+import { maskSibilantsInPitchCurve } from '../audio/sibilantBreathMasker';
+import { smoothPerceptualPitchCurve } from '../audio/vocalPerceptualCurveSmoother';
+import { projectPitchCurveToMetricGrid } from '../audio/vocalGridPhaseLocker';
 import { reanalyzeNotesOnAlignedSyllables } from '../audio/syllableGuidedPitchReanalyzer';
 import { computeCorrectedPitchCurve, correctAudioPitchWithMelodyne } from '../audio/melodynePitchCorrector';
 import { shiftVocalPitchFormantPreserved } from '../audio/formantPreservingPitchShifter';
@@ -30,19 +33,23 @@ function executeReanalyzeBatch(payload: ReanalyzeSyllablesTaskPayload): Reanalyz
     const sr = item.sampleRate || 48000;
     const hasPcm = Boolean(item.pcm && item.pcm.length > 0);
     const durSec = item.totalDurationSec ?? (hasPcm ? item.pcm!.length / sr : 0);
-    const curve = item.extractCurveFromPcm && hasPcm
-      ? extractContinuousPitchCurve(item.pcm!, {
+    const audioCurve = item.extractCurveFromPcm && hasPcm
+      ? smoothPerceptualPitchCurve(maskSibilantsInPitchCurve(extractContinuousPitchCurve(item.pcm!, {
           sampleRate: sr, totalDurationSec: durSec, trimStartSec: 0, trimEndSec: durSec,
           tessitura: item.tessitura, vocalBounds: item.vocalBounds,
-        })
+        }), item.pcm!, sr))
       : (item.pitchCurve || []);
 
     const steps = reanalyzeNotesOnAlignedSyllables({
-      steps: item.steps, pitchCurve: curve, gridStartSec: item.gridStartSec,
+      steps: item.steps, pitchCurve: audioCurve, gridStartSec: item.gridStartSec,
       stepDurationSec: item.stepDurationSec, beatDurationSec: item.beatDurationSec,
       tonic: item.tonic, scaleType: item.scaleType, allowedPitchClasses: item.allowedPitchClasses,
       vocalBounds: item.vocalBounds, referenceMidiNotes: item.referenceMidiNotes, pcm: item.pcm, sampleRate: sr,
+      t1Sec: item.t1Sec, deltaT0Sec: item.deltaT0Sec, alphaRubato: item.alphaRubato,
     });
+    const curve = item.extractCurveFromPcm && hasPcm && item.t1Sec !== undefined
+      ? projectPitchCurveToMetricGrid(audioCurve, item.t1Sec, item.deltaT0Sec ?? 0, item.alphaRubato ?? 1)
+      : audioCurve;
     return { id: item.id, steps, pitchCurve: curve };
   });
   return { items };

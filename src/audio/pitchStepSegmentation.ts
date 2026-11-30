@@ -1,9 +1,12 @@
 /**
  * pitchStepSegmentation.ts
- * Estimateur du « Cœur de Voyelle » pondéré par la Stabilité, Auto-Diapason & Prieur Tonal (< 130 lignes).
+ * Estimateur du « Cœur de Voyelle » par Mode KDE Gaussien (sigma = 0.12 st),
+ * nettoyage physiologique des consonnes et segmentation mélodique (< 95 lignes).
  */
 import type { PitchCurvePoint, VocalStepData } from '../types/vocalPack.types';
 import { snapMidiWithBayesianScalePrior, estimateGlobalTuningOffset, inferBestDiatonicScale, type ScaleType } from './scaleQuantizer';
+import { cleanPitchCurve, isVoicedPitchPoint } from './pitchCurveCleaner';
+import { estimateVowelPlateauKdeMode } from './vowelCorePitchEstimator';
 import { reanalyzeNotesOnAlignedSyllables } from './syllableGuidedPitchReanalyzer';
 
 export { estimateGlobalTuningOffset, inferBestDiatonicScale };
@@ -17,54 +20,21 @@ export interface SegmentationOptions {
   minDurationSec?: number; pitchJumpThreshold?: number; maxTimeGapSec?: number;
 }
 
-export function filterConsonantPitchDips(pitchCurve: PitchCurvePoint[], maxDipDurationSec = 0.125, minDropSemitones = 3.2): PitchCurvePoint[] {
-  if (!pitchCurve || pitchCurve.length < 3) return pitchCurve;
-  const out = pitchCurve.map((p) => ({ ...p })), n = out.length;
-  let i = 0;
-  while (i < n) {
-    if (out[i].midiFloat < 36) { i++; continue; }
-    let prevIdx = i - 1;
-    while (prevIdx >= 0 && out[prevIdx].midiFloat < 36 && out[i].timeSec - out[prevIdx].timeSec <= 0.18) prevIdx--;
-    const prevMidi = (prevIdx >= 0 && out[prevIdx].midiFloat >= 36 && out[i].timeSec - out[prevIdx].timeSec <= 0.18) ? out[prevIdx].midiFloat : null;
-    if (prevMidi !== null && prevMidi - out[i].midiFloat >= minDropSemitones) {
-      let j = i;
-      while (j + 1 < n && out[j + 1].midiFloat >= 36 && out[j + 1].timeSec - out[i].timeSec <= maxDipDurationSec && prevMidi - out[j + 1].midiFloat >= minDropSemitones * 0.75) j++;
-      let nextIdx = j + 1;
-      while (nextIdx < n && out[nextIdx].midiFloat < 36 && out[nextIdx].timeSec - out[j].timeSec <= 0.15) nextIdx++;
-      const nextMidi = (nextIdx < n && out[nextIdx].midiFloat >= 36 && out[nextIdx].timeSec - out[j].timeSec <= 0.15) ? out[nextIdx].midiFloat : null;
-      if (out[j].timeSec - out[i].timeSec <= maxDipDurationSec && (nextMidi === null || nextMidi - out[i].midiFloat >= minDropSemitones * 0.75)) {
-        const refStart = prevMidi, refEnd = nextMidi ?? prevMidi;
-        for (let k = i; k <= j; k++) out[k].midiFloat = refStart + (j > i ? (k - i) / (j - i) : 0.5) * (refEnd - refStart);
-        i = j + 1; continue;
-      }
-    }
-    i++;
-  }
-  return out;
+export function filterConsonantPitchDips(pitchCurve: PitchCurvePoint[]): PitchCurvePoint[] {
+  if (!pitchCurve || pitchCurve.length === 0) return [];
+  return cleanPitchCurve(pitchCurve);
 }
 
 export function computeVowelCoreMidi(
   pitchCurve: PitchCurvePoint[], startSec: number, endSec: number, tuningOffset = 0, allowedPitchClasses?: Set<number> | null
 ): { midi: number; midiFloat: number } | null {
   if (!pitchCurve || pitchCurve.length === 0 || endSec <= startSec) return null;
-  const dur = endSec - startSec, attTrim = Math.min(0.045, dur * 0.35), relTrim = Math.min(0.030, dur * 0.25);
-  let pts = pitchCurve.filter((p) => p.timeSec >= startSec + attTrim && p.timeSec <= endSec - relTrim && p.midiFloat >= 36 && p.midiFloat <= 96);
-  if (pts.length < 2) pts = pitchCurve.filter((p) => p.timeSec >= startSec && p.timeSec <= endSec && p.midiFloat >= 36 && p.midiFloat <= 96);
-  if (pts.length === 0) pts = pitchCurve.filter((p) => p.timeSec >= startSec - 0.025 && p.timeSec <= endSec + 0.025 && p.midiFloat >= 36 && p.midiFloat <= 96);
-  if (pts.length === 0) return null;
-
-  const weighted = pts.map((p, idx) => {
-    const prevM = pts[Math.max(0, idx - 1)].midiFloat, nextM = pts[Math.min(pts.length - 1, idx + 1)].midiFloat;
-    const diff = (idx === 0 || idx === pts.length - 1) ? 2 * Math.abs(nextM - prevM) : Math.abs(nextM - prevM);
-    const conf = p.confidence ?? 0.9, rms = Math.max(0.005, p.rms ?? 0.1);
-    return { midiFloat: p.midiFloat - tuningOffset, weight: Math.max(1e-6, conf * conf * rms * Math.exp(-(diff * diff) / 0.08)) };
-  }).sort((a, b) => a.midiFloat - b.midiFloat);
-
-  const totalW = weighted.reduce((acc, x) => acc + x.weight, 0);
-  let cumW = 0, coreFloat = weighted[Math.floor(weighted.length / 2)].midiFloat;
-  for (const item of weighted) { cumW += item.weight; if (cumW >= 0.5 * totalW) { coreFloat = item.midiFloat; break; } }
-  const midi = allowedPitchClasses ? snapMidiWithBayesianScalePrior(coreFloat, allowedPitchClasses, 0, 0.32) : Math.round(coreFloat);
-  return { midi, midiFloat: coreFloat };
+  let kde = estimateVowelPlateauKdeMode(pitchCurve, startSec, endSec);
+  if (!kde) kde = estimateVowelPlateauKdeMode(pitchCurve, startSec - 0.025, endSec + 0.025);
+  if (!kde) return null;
+  const calibrated = Math.round((kde.modeMidiFloat - tuningOffset) * 100) / 100;
+  const midi = allowedPitchClasses ? snapMidiWithBayesianScalePrior(calibrated, allowedPitchClasses, 0, 0.32) : Math.round(calibrated);
+  return { midi, midiFloat: calibrated };
 }
 
 export function computeTrimmedMedianMidi(
@@ -85,8 +55,8 @@ export function recalibrateBricksToLocalPitchCurve(
 export function segmentPitchCurve(pitchCurve: PitchCurvePoint[], options?: SegmentationOptions): PitchSegment[] {
   if (!pitchCurve || pitchCurve.length < 2) return [];
   const minDurationSec = options?.minDurationSec ?? 0.04, pitchJumpThreshold = options?.pitchJumpThreshold ?? 0.7, maxTimeGapSec = options?.maxTimeGapSec ?? 0.065;
-  const cleanCurve = filterConsonantPitchDips(pitchCurve), tuningOffset = estimateGlobalTuningOffset(cleanCurve);
-  const validPoints = cleanCurve.filter((p) => p.midiFloat >= 36 && p.midiFloat <= 96).sort((a, b) => a.timeSec - b.timeSec);
+  const cleanCurve = cleanPitchCurve(pitchCurve), tuningOffset = estimateGlobalTuningOffset(cleanCurve);
+  const validPoints = cleanCurve.filter(isVoicedPitchPoint).sort((a, b) => a.timeSec - b.timeSec);
   if (validPoints.length < 2) return [];
   const rawSegments: PitchCurvePoint[][] = [];
   let currentGroup: PitchCurvePoint[] = [validPoints[0]], groupSum = validPoints[0].midiFloat;

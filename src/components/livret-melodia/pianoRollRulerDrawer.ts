@@ -33,8 +33,9 @@ export function drawRulerBar(ctx: CanvasRenderingContext2D, opts: DrawRulerOptio
   ctx.scale(dpr, dpr);
   ctx.clearRect(0, 0, width, height);
 
-  const tGridStart = hasAnacrusis ? 0 : (opts.t1OffsetSec ?? 0.15);
   const beatDur = bpm ? 60 / bpm : (hasAnacrusis && beatsPerMeasure > 0 ? anacrusisDurationSec / beatsPerMeasure : 0.6);
+  const effT1Sec = opts.t1OffsetSec ?? (hasAnacrusis ? beatsPerMeasure * beatDur : 0.15);
+  const tGridStart = hasAnacrusis ? effT1Sec - beatsPerMeasure * beatDur : effT1Sec;
   const totalBeats = Math.max(1, allSteps && allSteps.length >= 4 ? Math.floor(allSteps.length / 4) : Math.round((totalDurationSec - tGridStart - 0.25) / beatDur));
   const gridDur = totalBeats * beatDur;
   const beatW = width / totalBeats;

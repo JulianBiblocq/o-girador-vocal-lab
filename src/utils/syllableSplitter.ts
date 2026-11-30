@@ -1,14 +1,15 @@
 /**
  * syllableSplitter.ts
- * Découpeur syllabique hybride v2 : pont bijectif `<u>` <-> `-` (`<u>m</u>ar<u>c</u>a<u>ç</u>ão` <-> `MAR- CA- ÇÃO`),
- * élisions par apostrophe `'`, silence `0`/`𝄽` filtré et `_` réservé aux tenues/mélismes (< 145 lignes).
+ * Découpeur syllabique portugais (PT-BR) v2 : règle stricte `V-CV` (`vi-ra-do`, `Lu-an-da`, `ma-ra-ca`, `na-ção`),
+ * séparation `rr`/`ss` (`ter-ra`, `pas-so`), attaque inséparable `nh`/`lh`/`ch`/`qu`/`gu` (`ba-que`, `gon-guê`),
+ * pont bijectif `<u>` <-> `-`, élisions `'` et silence `0`/`𝄽` (< 142 lignes).
  */
 import { normalizeElisionApostrophes, isExplicitRestToken } from './vocalGrammarV2';
 
 export { normalizeElisionApostrophes };
 
 const VOWELS = /[aáàâãeéêèëiíïoóôõuúüAÁÀÂÃEÉÊÈËIÍÏOÓÔÕUÚÜyY]/;
-const ONSET_CLUSTERS = /^(nh|lh|ch|qu|gu|gn|[bcdfgptv][rl]|[bcdfghjklmnpqrstvwxz]')/i;
+const INSEPARABLE_ONSET_2 = /^(nh|lh|ch|qu|gu|[bcdfgptv][rl]|[bcdfghjklmnpqrstvwxz]')$/i;
 const NASAL_DIPHTHONGS = /^(ão|ões|ãe)/i;
 const ORAL_DIPHTHONGS = /^(ai|au|ei|eu|oi|ou|ui)/i;
 
@@ -53,15 +54,10 @@ export function convertPaperHyphensToUnderlinedHtml(paperText: string): string {
 /** Pont inverse 1:1 Varal `<u>m</u>ar<u>c</u>a<u>ç</u>ão` -> Atelier Papier `mar- ca- ção` */
 export function convertUnderlinedHtmlToPaperHyphens(htmlText: string): string {
   if (!htmlText) return '';
-  return normalizeElisionApostrophes(htmlText)
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((word) => {
-      const syls = syllabifyUnderlinedWord(word);
-      return syls ? syls.map((s) => s.trim()).join(' ') : word;
-    })
-    .join(' ');
+  return normalizeElisionApostrophes(htmlText).trim().split(/\s+/).filter(Boolean).map((word) => {
+    const syls = syllabifyUnderlinedWord(word);
+    return syls ? syls.map((s) => s.trim()).join(' ') : word;
+  }).join(' ');
 }
 
 export function syllabifySingleWord(word: string): string[] {
@@ -83,10 +79,11 @@ export function syllabifySingleWord(word: string): string[] {
     if (!isVowelAt(clean, i)) continue;
     const consumeDiphthongAt = () => {
       const two = clean.slice(i, i + 2);
+      const hiatusBeforeNh = /^(ai|ei|oi|ui)$/i.test(two) && /^nh/i.test(clean.slice(i + 2, i + 4));
       if (NASAL_DIPHTHONGS.test(two)) {
         current += clean[i + 1]; i++;
-        if (clean.slice(i, i + 2).toLowerCase() === 'es') { current += 's'; i++; }
-      } else if (ORAL_DIPHTHONGS.test(two) || (i + 1 === clean.length - 1 && /^(am|em)$/i.test(two))) {
+        if (clean.slice(i, i + 2).toLowerCase() === 'es') { current += clean[i + 1]; i++; }
+      } else if ((!hiatusBeforeNh && ORAL_DIPHTHONGS.test(two)) || (i + 1 === clean.length - 1 && /^(am|em)$/i.test(two))) {
         current += clean[i + 1]; i++;
       }
     };
@@ -97,13 +94,26 @@ export function syllabifySingleWord(word: string): string[] {
     let hasNextVowel = false;
     for (let k = i + 1; k < clean.length; k++) if (isVowelAt(clean, k)) { hasNextVowel = true; break; }
     if (!hasNextVowel) continue;
+
     let cLen = 0;
     while (i + 1 + cLen < clean.length && !isVowelAt(clean, i + 1 + cLen)) cLen++;
-    if (cLen <= 1 || ONSET_CLUSTERS.test(clean.slice(i + 1, i + 3))) { syllables.push(current); current = ''; }
-    else { current += clean[i + 1]; i++; syllables.push(current); current = ''; }
+    // Règle PT-BR stricte V-CV : consonne simple (cLen=1) toujours rattachée à la voyelle suivante ;
+    // nh/lh/ch/qu/gu/[p..v][rl] inséparables en attaque ; rr/ss et groupes coda+attaque séparés.
+    const tail2 = cLen >= 2 ? clean.slice(i + 1 + cLen - 2, i + 1 + cLen) : '';
+    const codaLen = cLen <= 1 ? 0 : (INSEPARABLE_ONSET_2.test(tail2) ? cLen - 2 : cLen - 1);
+    if (codaLen > 0) {
+      current += clean.slice(i + 1, i + 1 + codaLen);
+      i += codaLen;
+    }
+    syllables.push(current);
+    current = '';
   }
   if (current) syllables.push(current);
   return syllables.map((s, idx) => (idx === syllables.length - 1 ? `${s} ` : s));
+}
+
+export function syllabifyPortugueseWord(word: string): string[] {
+  return syllabifySingleWord(word).map((s) => s.trim().replace(/-+$/, '').trim()).filter(Boolean);
 }
 
 export function splitTextIntoLetraSyllables(text: string): string[] {
@@ -111,7 +121,6 @@ export function splitTextIntoLetraSyllables(text: string): string[] {
   const normalized = spacedBadges.replace(/--+/g, ' _ ').trim();
   if (!normalized) return [];
   const tokens = normalized.split(/\s+/).filter(Boolean), result: string[] = [];
-
   for (const token of tokens) {
     if (isExplicitRestToken(token)) continue;
     if (token === '_' || token === '~' || token === '-') {

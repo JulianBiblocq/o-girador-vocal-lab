@@ -47,7 +47,7 @@ export async function hydratePatternWithRecoveryTake(
     t1OffsetSec = Math.abs(take.t1OffsetSec) < 0.01 ? 0 : take.t1OffsetSec;
   } else {
     t1OffsetSec = autoSnapT1ToVocalOnset({
-      pcm, sampleRate, bpm, timeAnchors: pattern.timeAnchors, hasAnacrusis, beatsPerMeasure,
+      pcm, sampleRate, bpm, timeAnchors: pattern.timeAnchors, anacrusisSteps: pattern.anacrusisSteps, mainSteps: pattern.mainSteps, hasAnacrusis, beatsPerMeasure,
       expectedT1Sec: getPatternT1OffsetSec(hasAnacrusis, measureDuration),
     });
   }

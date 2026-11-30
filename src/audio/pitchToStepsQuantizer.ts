@@ -85,12 +85,13 @@ export function quantizePitchToSteps(params: QuantizerParams): QuantizedGridResu
           localPitch = computeVowelCoreMidi(pitchCurve, stepStart, beatStartTime + beatDuration, 0, scaleSet) ?? beatPitch;
         }
         const bestSegment = findSegmentForStep(segments, stepStart, stepEnd, stepDuration);
-        if (!localPitch && (!bestSegment || stepEnd <= trimStartSec)) {
+        const lockedByAnchor = sylCount > 0 && s >= startSub;
+        if (!localPitch && !lockedByAnchor && (!bestSegment || stepEnd <= trimStartSec)) {
           allSteps.push({ stepIndex: globalStepIndex++, active: false, note: '', midiNumber: 0, velocity: 0, decay: stepDuration });
           prevMidiFloat = 0; continue;
         }
 
-        const curFloat = localPitch ? localPitch.midiFloat : bestSegment!.medianMidiFloat;
+        const curFloat = localPitch ? localPitch.midiFloat : (bestSegment ? bestSegment.medianMidiFloat : (prevMidiFloat > 0 ? prevMidiFloat : 57));
         const targetMidi = isScaleLocked ? snapMidiToScale(curFloat, tonic, scaleType, allowedPitchClasses) : Math.round(curFloat);
         const isFirstVoicedWithSyl = !hasVoicedInBeat && sylCount > 0;
         hasVoicedInBeat = true;

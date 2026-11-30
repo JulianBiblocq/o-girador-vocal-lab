@@ -69,8 +69,12 @@ export const UncertainNotesResolverBar: React.FC<UncertainNotesResolverBarProps>
         {uncertainBricks.map(({ step, idx }) => {
           const posLabel = formatStepMeasureBeatLabel(idx, hasAnacrusis, beatsPerMeasure, resPerBeat);
           const sylLabel = step.syllable?.trim() || '•';
-          const mainNote = step.note || midiToNoteName(step.midiNumber ?? 60);
-          const altNote = step.alternativeNote || midiToNoteName((step.midiNumber || 60) + 2);
+          const mainMidi = step.midiNumber ?? noteNameToMidi(step.note || 'C4') ?? 60;
+          const mainNote = step.note || midiToNoteName(mainMidi);
+          const rawAltMidi = step.alternativeNote ? noteNameToMidi(step.alternativeNote) : null;
+          const safeDir = (step.originalVoiceMidi ?? mainMidi) >= mainMidi ? 1 : -1;
+          const safeAltMidi = rawAltMidi && rawAltMidi !== mainMidi && Math.abs(rawAltMidi - mainMidi) <= 2 ? rawAltMidi : mainMidi + safeDir;
+          const altNote = midiToNoteName(safeAltMidi);
           const mainSolfege = formatReferencePitchSolfege(mainNote, language), altSolfege = formatReferencePitchSolfege(altNote, language);
           return (
             <div key={idx} className="px-2 py-1 rounded bg-[var(--cordel-surface)] border border-amber-500/50 inline-flex items-center gap-1.5 text-[11px]">

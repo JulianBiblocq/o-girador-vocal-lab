@@ -1,76 +1,22 @@
 /**
  * BeatRhythmPresetBar.tsx
- * Barre épinglée (Docked Footer) des figures rythmiques Maracatu binaires + bouton Triolet intelligent [ 3 ]
- * en 1 clic sous chaque temps du Piano Roll (< 125 lignes).
+ * Afficheur de Cellule Rythmique Clair par Temps (Docked Footer) :
+ * - Temps 100 % silencieux : `· · · ·` calme + `Choisir rythme ▾` au survol
+ * - Temps actif : 4 (ou 3) mini-pavés 1-clic au-dessus + badge 1 ligne + pop-over Cordel (< 125 lignes).
  */
-import React from 'react';
+import React, { useState, useCallback } from 'react';
 import type { VocalStepData, PitchCurvePoint } from '../../types/vocalPack.types';
 import type { ScaleType } from '../../audio/scaleQuantizer';
 import { reanalyzeNotesOnAlignedSyllables } from '../../audio/syllableGuidedPitchReanalyzer';
-import { isBeatTriplet, applySmartTripletToBeat, getTripletBeatLabel } from '../../utils/tripletBeatHelper';
-import { midiToNoteName } from '../../utils/noteUtils';
 import { useLanguage } from '../../i18n/LanguageContext';
+import {
+  MARACATU_BEAT_PRESETS, applyBeatRhythmPreset, clearBeatToSilence, toggleBeatSubdivision, analyzeBeatRhythmCell,
+  type BeatRhythmPreset, type SubdivVisualState,
+} from './beatRhythmHelpers';
+import { BeatRhythmPopover } from './BeatRhythmPopover';
 
-export interface BeatRhythmPreset {
-  id: string; label: string; subdivs: number[]; titleFr: string; titleBr: string;
-}
-
-export const MARACATU_BEAT_PRESETS: BeatRhythmPreset[] = [
-  { id: '1---', label: '1───', subdivs: [0], titleFr: 'Temps plein tenu (Noire)', titleBr: 'Tempo inteiro sustentado (Semínima)' },
-  { id: '1-3', label: '1-3', subdivs: [0, 2], titleFr: 'Temps + Contretemps (2 croches)', titleBr: 'Tempo + Contratempo (2 colcheias)' },
-  { id: '2-4', label: '2-4', subdivs: [1, 3], titleFr: 'Syncopes Maracatu (2e et 4e doubles)', titleBr: 'Síncopes Maracatu (2ª e 4ª semicolcheias)' },
-  { id: '1-2-4', label: '1-2-4', subdivs: [0, 1, 3], titleFr: 'Figure Maracatu 3 coups (1 - 2 - 4)', titleBr: 'Figura Maracatu 3 toques (1 - 2 - 4)' },
-  { id: '_2-3-4', label: '_2-3-4', subdivs: [1, 2, 3], titleFr: 'Soupir sur le temps + 3 doubles (_ 2 - 3 - 4)', titleBr: 'Pausa na cabeça + 3 semicolcheias (_ 2 - 3 - 4)' },
-  { id: '1-2-3-4', label: '1-2-3-4', subdivs: [0, 1, 2, 3], titleFr: '4 doubles-croches (1 - 2 - 3 - 4)', titleBr: '4 semicolcheias (1 - 2 - 3 - 4)' },
-];
-
-export function applyBeatRhythmPreset(
-  allSteps: VocalStepData[], beatIndex: number, presetSubdivsOrId: number[] | string, resPerBeat = 4
-): VocalStepData[] {
-  const bStart = beatIndex * resPerBeat, bEnd = Math.min(allSteps.length, bStart + resPerBeat);
-  if (typeof presetSubdivsOrId === 'string' && (presetSubdivsOrId === '3' || presetSubdivsOrId.startsWith('³') || presetSubdivsOrId.startsWith('3:'))) {
-    return applySmartTripletToBeat(allSteps, bStart);
-  }
-  const found = typeof presetSubdivsOrId === 'string' ? MARACATU_BEAT_PRESETS.find((p) => p.id === presetSubdivsOrId || p.label === presetSubdivsOrId) : undefined;
-  const presetSubdivs = typeof presetSubdivsOrId === 'string' ? (found ? found.subdivs : [0]) : presetSubdivsOrId;
-  if (bStart < 0 || bStart >= allSteps.length || presetSubdivs.length === 0) return allSteps;
-
-  const next = allSteps.map((s) => ({ ...s })), syls: string[] = [], midis: number[] = [];
-  let fallbackMidi = allSteps.find((s) => s.active && (s.midiNumber ?? 0) > 0)?.midiNumber ?? 60;
-  for (let i = bStart; i < bEnd; i++) {
-    const st = allSteps[i], stMidi = st.midiNumber ?? 0;
-    if (st.active && stMidi > 0) fallbackMidi = stMidi;
-    if (st.active && st.note !== '───' && st.tripletSlot !== 'unused') {
-      if (st.syllable?.trim()) syls.push(st.syllable.trim());
-      if (stMidi > 0) midis.push(stMidi);
-    }
-  }
-
-  const targetCount = presetSubdivs.length, assignedSyls: string[] = new Array(targetCount).fill('');
-  if (syls.length <= targetCount) {
-    for (let k = 0; k < syls.length; k++) assignedSyls[k] = syls[k];
-  } else {
-    for (let k = 0; k < targetCount - 1; k++) assignedSyls[k] = syls[k];
-    assignedSyls[targetCount - 1] = syls.slice(targetCount - 1).join('');
-  }
-
-  const onsetSet = new Map<number, number>(presetSubdivs.map((sub, idx) => [sub, idx]));
-  let curMidi = midis[0] || fallbackMidi, seenFirstOnset = false;
-  for (let s = 0; s < bEnd - bStart; s++) {
-    const idx = bStart + s, base = next[idx];
-    if (onsetSet.has(s)) {
-      const k = onsetSet.get(s)!;
-      curMidi = midis[Math.min(k, Math.max(0, midis.length - 1))] || fallbackMidi;
-      seenFirstOnset = true;
-      next[idx] = { ...base, tripletSlot: undefined, active: true, isTie: false, midiNumber: curMidi, note: midiToNoteName(curMidi), syllable: assignedSyls[k] || '' };
-    } else if (seenFirstOnset) {
-      next[idx] = { ...base, tripletSlot: undefined, active: true, isTie: true, midiNumber: curMidi, note: '───', syllable: '' };
-    } else {
-      next[idx] = { ...base, tripletSlot: undefined, active: false, isTie: false, midiNumber: 0, note: 'C4', syllable: '' };
-    }
-  }
-  return next;
-}
+export { MARACATU_BEAT_PRESETS, applyBeatRhythmPreset, clearBeatToSilence, toggleBeatSubdivision, analyzeBeatRhythmCell };
+export type { BeatRhythmPreset };
 
 interface BeatRhythmPresetBarProps {
   allSteps: VocalStepData[]; gridWidth: number; resPerBeat?: number; readOnly?: boolean;
@@ -79,51 +25,78 @@ interface BeatRhythmPresetBarProps {
   onUpdateSteps: (newSteps: VocalStepData[], commit?: boolean) => void;
 }
 
+function padClassName(state: SubdivVisualState): string {
+  if (state === 'attack') return 'bg-[#9a3412] border-[#9a3412] dark:border-amber-400/80 hover:brightness-115';
+  if (state === 'tie') return 'bg-amber-500/15 border-amber-700/40 dark:border-amber-400/40 hover:bg-amber-500/30';
+  return 'bg-transparent border-[var(--cordel-border-panel)] opacity-55 hover:opacity-100 hover:border-amber-500';
+}
+
 export const BeatRhythmPresetBar: React.FC<BeatRhythmPresetBarProps> = ({
   allSteps, gridWidth, resPerBeat = 4, readOnly = false,
   pitchCurve, gridStartSec = 0, stepDurationSec = 0.17, tonic = 'C', scaleType = 'chromatic', allowedPitchClasses,
   onUpdateSteps,
 }) => {
-  const { language } = useLanguage();
-  if (readOnly || allSteps.length === 0) return null;
-  const totalBeats = Math.floor(allSteps.length / resPerBeat), beatWidth = gridWidth / Math.max(1, totalBeats);
-  const commitWithReanalysis = (updatedSteps: VocalStepData[]) => {
+  const { t, language } = useLanguage();
+  const [openPop, setOpenPop] = useState<{ beatIndex: number; rect: DOMRect } | null>(null);
+
+  const commitWithReanalysis = useCallback((updatedSteps: VocalStepData[]) => {
     const reanalyzed = pitchCurve && pitchCurve.length > 0
       ? reanalyzeNotesOnAlignedSyllables({ steps: updatedSteps, pitchCurve, gridStartSec, stepDurationSec, tonic, scaleType, allowedPitchClasses })
       : updatedSteps;
     onUpdateSteps(reanalyzed, true);
+  }, [pitchCurve, gridStartSec, stepDurationSec, tonic, scaleType, allowedPitchClasses, onUpdateSteps]);
+
+  const togglePopover = (bIdx: number, btn: HTMLButtonElement) => {
+    setOpenPop((prev) => (prev?.beatIndex === bIdx ? null : { beatIndex: bIdx, rect: btn.getBoundingClientRect() }));
   };
 
+  if (readOnly || allSteps.length === 0) return null;
+  const totalBeats = Math.floor(allSteps.length / resPerBeat), beatWidth = gridWidth / Math.max(1, totalBeats);
+  const activePopCell = openPop ? analyzeBeatRhythmCell(allSteps, openPop.beatIndex, resPerBeat) : null;
+
   return (
-    <div className="flex items-center border-t border-[var(--cordel-border-sub)] bg-[var(--cordel-surface)] py-0.5 select-none" style={{ width: `${64 + gridWidth}px`, height: '26px' }}>
+    <div className="flex items-center border-t border-[var(--cordel-border-sub)] bg-[var(--cordel-surface)] select-none" style={{ width: `${64 + gridWidth}px`, height: '34px' }}>
       <div className="sticky left-0 z-20 shrink-0 w-[64px] h-full bg-[var(--cordel-surface)] border-r-2 border-[var(--cordel-border-panel)] flex items-center justify-center">
         <span className="text-[7.5px] font-mono font-bold text-[var(--cordel-secondary-text)] tracking-wider uppercase">{language === 'br' ? 'RITMO' : 'RYTHME'}</span>
       </div>
-      <div className="flex items-center h-full" style={{ width: `${gridWidth}px` }}>
+      <div className="flex items-stretch h-full" style={{ width: `${gridWidth}px` }}>
         {Array.from({ length: totalBeats }, (_, bIdx) => {
-          const bStart = bIdx * resPerBeat, beatIsTriplet = isBeatTriplet(allSteps, bStart), activeSubdivs: number[] = [];
-          for (let s = 0; s < (beatIsTriplet ? 3 : resPerBeat) && bStart + s < allSteps.length; s++) {
-            const st = allSteps[bStart + s];
-            if (st.active && st.note !== '───' && st.tripletSlot !== 'unused') activeSubdivs.push(s);
+          const cell = analyzeBeatRhythmCell(allSteps, bIdx, resPerBeat), isOpen = openPop?.beatIndex === bIdx;
+          if (cell.isSilent) {
+            return (
+              <button key={bIdx} type="button" data-rhythm-trigger={bIdx} style={{ width: `${beatWidth}px` }} onClick={(e) => togglePopover(bIdx, e.currentTarget)} className={`group/beat relative h-full px-1 border-r border-[var(--cordel-border-sub)] flex items-center justify-center overflow-hidden cursor-pointer transition-colors ${isOpen ? 'bg-amber-500/15' : 'hover:bg-amber-500/10'}`}>
+                <span className={`font-mono text-[11px] tracking-widest text-[var(--cordel-secondary-text)] whitespace-nowrap transition-opacity ${isOpen ? 'opacity-0' : 'opacity-45 group-hover/beat:opacity-0'}`} aria-hidden="true">· · · ·</span>
+                <span className={`absolute inset-0 flex items-center justify-center px-1 font-mono text-[9.5px] font-bold text-[#9a3412] dark:text-amber-300 whitespace-nowrap transition-opacity ${isOpen ? 'opacity-100' : 'opacity-0 group-hover/beat:opacity-100'}`}>
+                  {beatWidth < 88 ? t('rhythmChooseShortHover') : t('rhythmChooseHover')}
+                </span>
+              </button>
+            );
           }
-          const sig = activeSubdivs.join('-'), tripletLabel = getTripletBeatLabel(allSteps, bStart);
+          const badgeTone = isOpen ? 'bg-[#9a3412] text-[#f4ecd8] ring-1 ring-amber-400' : cell.isTriplet ? 'bg-amber-500/20 text-[#9a3412] dark:text-amber-300 hover:bg-amber-500/30' : 'bg-[var(--cordel-subcard-bg)] text-theme-ink hover:bg-[#9a3412]/15 dark:hover:bg-amber-500/20';
           return (
-            <div key={bIdx} style={{ width: `${beatWidth}px` }} className="flex items-center justify-center gap-0.5 px-0.5 border-r border-[var(--cordel-border-sub)] overflow-hidden h-full">
-              {MARACATU_BEAT_PRESETS.map((preset) => {
-                const isMatch = !beatIsTriplet && preset.subdivs.join('-') === sig;
-                return (
-                  <button key={preset.id} type="button" title={`T${bIdx + 1} : ${language === 'br' ? preset.titleBr : preset.titleFr}`} onClick={() => commitWithReanalysis(applyBeatRhythmPreset(allSteps, bIdx, preset.subdivs, resPerBeat))} className={`px-1 py-0.2 text-[8.5px] font-mono rounded-xs cursor-pointer transition-colors leading-tight ${isMatch ? 'bg-[#9a3412] text-white font-black' : 'bg-[var(--cordel-subcard-bg)] text-theme-ink/80 hover:bg-amber-500/20 hover:text-theme-ink'}`}>
-                    {preset.label}
+            <div key={bIdx} style={{ width: `${beatWidth}px` }} className="h-full px-1 py-[2px] border-r border-[var(--cordel-border-sub)] flex flex-col justify-between overflow-hidden">
+              <div className="h-[11px] w-full flex items-center gap-[2px]">
+                {cell.isTriplet && <span className="text-[7.5px] font-mono font-black text-[#9a3412] dark:text-amber-300 leading-none shrink-0">┌3┐</span>}
+                {cell.pads.map((pad, sIdx) => (
+                  <button key={sIdx} type="button" title={t('rhythmPadToggleTitle', { beat: bIdx + 1, sub: sIdx + 1 })} onClick={() => commitWithReanalysis(toggleBeatSubdivision(allSteps, bIdx, sIdx, resPerBeat))} className={`flex-1 h-[9px] rounded-[1.5px] border flex items-center justify-center cursor-pointer transition-all ${padClassName(pad)}`}>
+                    {pad === 'tie' && <span className="w-3/4 h-[2px] rounded-full bg-[#9a3412] dark:bg-amber-300 pointer-events-none" />}
                   </button>
-                );
-              })}
-              <button type="button" title={language === 'br' ? `T${bIdx + 1} : Converter inteligentemente em Tercina (${tripletLabel})` : `T${bIdx + 1} : Convertir intelligemment en Triolet (${tripletLabel})`} onClick={() => commitWithReanalysis(applySmartTripletToBeat(allSteps, bStart))} className={`px-1.5 py-0.2 text-[8.5px] font-mono rounded-xs cursor-pointer transition-colors leading-tight ${beatIsTriplet ? 'bg-[#9a3412] text-white font-black ring-1 ring-amber-400/70' : 'bg-amber-500/15 text-amber-800 dark:text-amber-300 hover:bg-amber-500/30 font-bold'}`}>
-                {tripletLabel}
+                ))}
+              </div>
+              <button type="button" data-rhythm-trigger={bIdx} title={t('rhythmOpenPopoverTitle', { beat: bIdx + 1, label: cell.badgeLabel })} onClick={(e) => togglePopover(bIdx, e.currentTarget)} className={`h-[17px] w-full px-1 rounded-xs font-mono text-[10px] font-black leading-none whitespace-nowrap overflow-hidden flex items-center justify-center gap-0.5 cursor-pointer transition-colors ${badgeTone}`}>
+                <span className="whitespace-nowrap">{cell.badgeLabel}</span>
               </button>
             </div>
           );
         })}
       </div>
+      {openPop && activePopCell && (
+        <BeatRhythmPopover
+          beatIndex={openPop.beatIndex} anchorRect={openPop.rect} matchedPresetId={activePopCell.matchedPresetId}
+          onSelectPreset={(presetId) => commitWithReanalysis(applyBeatRhythmPreset(allSteps, openPop.beatIndex, presetId, resPerBeat))}
+          onClose={() => setOpenPop(null)}
+        />
+      )}
     </div>
   );
 };

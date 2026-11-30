@@ -53,6 +53,7 @@ export function commitRecordedTakeNonBlocking(params: CommitRecordedTakeParams):
     ? existingRec.t1OffsetSec
     : autoSnapT1ToVocalOnset({
         pcm, sampleRate: sr, bpm: effectiveBpm, timeAnchors: activePattern.timeAnchors,
+        anacrusisSteps: activePattern.anacrusisSteps, mainSteps: activePattern.mainSteps,
         hasAnacrusis, beatsPerMeasure, expectedT1Sec: t1OffsetSec,
       });
 

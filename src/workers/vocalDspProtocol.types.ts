@@ -35,6 +35,9 @@ export interface ReanalyzeSyllablesBatchItem {
   scaleType?: ScaleType;
   allowedPitchClasses?: number[] | null;
   referenceMidiNotes?: number[] | null;
+  t1Sec?: number;
+  deltaT0Sec?: number;
+  alphaRubato?: number;
 }
 
 export interface ReanalyzeSyllablesTaskPayload {

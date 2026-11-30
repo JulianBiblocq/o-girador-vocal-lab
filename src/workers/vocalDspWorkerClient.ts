@@ -34,7 +34,7 @@ export function subscribeVocalDspBusy(listener: (busyCount: number) => void): ()
 function getOrCreateWorker(): Worker | null {
   if (typeof Worker === 'undefined') return null;
   if (!singletonWorker) {
-    singletonWorker = new Worker(new URL('./vocalDsp.worker.ts', import.meta.url), { type: 'module' });
+    singletonWorker = new Worker(new URL('./vocalMelodyneWorker.ts', import.meta.url), { type: 'module' });
     singletonWorker.onmessage = (ev: MessageEvent<VocalDspWorkerResponse>) => {
       const msg = ev.data;
       if (!msg?.requestId) return;

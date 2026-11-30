@@ -88,7 +88,7 @@ export function usePriseRecorder(params: UsePriseRecorderParams) {
     const preRollMeasures = isPunchIn ? 1 : (hasCue && cue ? 1 + cue.measuresCount : (hasAnacrusis ? 2 : 1));
     const cycleStart = ctx.currentTime + 0.08, targetT1Time = cycleStart + preRollMeasures * measureDuration;
     const latencySec = getSavedLatencyOffsetMs(buildDeviceSignature(selectedDeviceId, selectedOutputDeviceId, sampleRate)) / 1000;
-    const captureStart = isPunchIn ? targetT1Time + latencySec : (targetT1Time - t1OffsetSec) + latencySec;
+    const captureStart = isPunchIn ? targetT1Time - latencySec : (targetT1Time - t1OffsetSec) - latencySec;
     const effectiveRecSec = isPunchIn ? measureDuration + (punchMeasureIndex === measuresCount ? beatDuration : 0) : totalRecordedSec;
 
     recorder.setOnPeakUpdate((db, clipped) => { peakDbRef.current = db; peakListenerRef.current?.(db); if (clipped) setHasClipped(true); });

@@ -4,6 +4,7 @@
  */
 import type { PitchCurvePoint, VocalStepData } from '../types/vocalPack.types';
 import { midiToNoteName, NOTE_NAMES } from '../utils/noteUtils';
+import { estimateVocalTuningOffsetSemitones } from './vowelCorePitchEstimator';
 
 export type ScaleType =
   | 'chromatic' | 'major' | 'minor' | 'natural_minor'
@@ -55,19 +56,7 @@ export function buildAllowedPitchClasses(tonic: string, scaleType: ScaleType, cu
 }
 
 export function estimateGlobalTuningOffset(pitchCurve: PitchCurvePoint[]): number {
-  const valid = (pitchCurve || []).filter((p) => p.midiFloat >= 36 && p.midiFloat <= 96);
-  if (valid.length < 3) return 0;
-  const devs: number[] = [];
-  for (let i = 0; i < valid.length; i++) {
-    const p = valid[i];
-    if ((p.confidence ?? 0.9) <= 0.80) continue;
-    const prev = valid[Math.max(0, i - 1)], next = valid[Math.min(valid.length - 1, i + 1)];
-    const slope = i > 0 || i + 1 < valid.length ? Math.abs(next.midiFloat - prev.midiFloat) / Math.max(0.005, next.timeSec - prev.timeSec) : 0;
-    if (slope < 3.0) devs.push(p.midiFloat - Math.round(p.midiFloat));
-  }
-  if (devs.length === 0) return 0;
-  devs.sort((a, b) => a - b);
-  return Math.max(-0.42, Math.min(0.42, Math.round(devs[Math.floor(devs.length / 2)] * 1000) / 1000));
+  return estimateVocalTuningOffsetSemitones(pitchCurve);
 }
 
 export function snapMidiWithBayesianScalePrior(

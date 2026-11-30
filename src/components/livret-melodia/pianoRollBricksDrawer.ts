@@ -1,35 +1,28 @@
 /**
- * pianoRollBricksDrawer.ts — Rendu Canvas des briques MIDI (binaire & triolets), liaisons legato de mélisme (`_`),
- * hachurage consonantique + silhouette d'onde interne, poignées VariAudio (0..100%) et courbes dorées (< 135 lignes).
+ * pianoRollBricksDrawer.ts — Rendu Canvas des briques MIDI centrées sur `midiToY(midi)`,
+ * blobs vocaux RMS Melodyne, poignée supérieure 10 px et badge lisible `XX %` (< 115 lignes).
  */
 import type { PitchCurvePoint, VocalStepData } from '../../types/vocalPack.types';
-import { getStepHorizontalBoundsPx, getStepTimeWindowSec, findLastTiedStepIndex } from '../../utils/tripletBeatHelper';
-import { midiToRowY } from './PianoRollKeyboard';
+import { getStepHorizontalBoundsPx, findLastTiedStepIndex } from '../../utils/tripletBeatHelper';
 import { drawMelismaLegatoSlurs } from './pianoRollMelismaSlur';
 import { drawBrickConsonantAndWaveOverlay } from './pianoRollBrickWaveDrawer';
+import { getBrickVerticalBounds } from './pianoRollCurveDrawer';
+import { isOnBrickVariAudioHandle } from './pianoRollBrickHitTester';
+
+export { isOnBrickVariAudioHandle };
 
 export interface DrawBricksParams {
   ctx: CanvasRenderingContext2D; allSteps: VocalStepData[]; stepW: number;
   minMidi: number; maxMidi: number; rowHeight: number;
   selectedStepIdx?: number | null; hoveredBrickRootIdx?: number | null;
-}
-
-export function isOnBrickVariAudioHandle(
-  x: number, y: number, rootIndex: number, endIndex: number,
-  midiNumber: number, stepW: number, maxMidi: number, rowHeight: number,
-  allSteps?: VocalStepData[]
-): boolean {
-  const bounds = allSteps && allSteps.length > 0
-    ? getStepHorizontalBoundsPx(allSteps, rootIndex, stepW * allSteps.length)
-    : { xPx: rootIndex * stepW, widthPx: stepW * (endIndex - rootIndex + 1), hidden: false };
-  if (bounds.hidden) return false;
-  const bx = bounds.xPx, bw = Math.max(4, bounds.widthPx - 2);
-  const by = (maxMidi - midiNumber) * rowHeight + 1.5;
-  return x >= bx + 3 && x <= bx + bw - 6 && y >= by - 5 && y <= by + 7;
+  isTopHandleHovered?: boolean; activePullDragRootIdx?: number | null;
 }
 
 export function drawPianoRollBricks(params: DrawBricksParams): void {
-  const { ctx, allSteps, stepW, minMidi, maxMidi, rowHeight, selectedStepIdx, hoveredBrickRootIdx } = params;
+  const {
+    ctx, allSteps, stepW, minMidi, maxMidi, rowHeight,
+    selectedStepIdx, hoveredBrickRootIdx, isTopHandleHovered = false, activePullDragRootIdx = null,
+  } = params;
   const gridWidth = stepW * allSteps.length;
   for (let i = 0; i < allSteps.length; i++) {
     const step = allSteps[i], midiNum = step.midiNumber ?? -1;
@@ -38,10 +31,11 @@ export function drawPianoRollBricks(params: DrawBricksParams): void {
     const bounds = getStepHorizontalBoundsPx(allSteps, i, gridWidth);
     if (bounds.hidden || bounds.widthPx <= 0) { i = endIdx; continue; }
     const x = bounds.xPx, w = Math.max(4, bounds.widthPx - 2);
-    const y = midiToRowY(midiNum, maxMidi, rowHeight) + 1.5, h = Math.max(4, rowHeight - 3);
+    const { y, h, centerY } = getBrickVerticalBounds(midiNum, maxMidi, rowHeight);
     const pullPct = Math.max(0, Math.min(100, Math.round(step.melodynePullPct ?? 0)));
     const isSel = selectedStepIdx !== undefined && selectedStepIdx !== null && selectedStepIdx >= i && selectedStepIdx <= endIdx;
-    const isHov = hoveredBrickRootIdx === i, isUncertain = Boolean(step.isUncertain), isMelisma = Boolean(step.isMelisma || step.syllable?.trim() === '_');
+    const isHov = hoveredBrickRootIdx === i, isDraggingPull = activePullDragRootIdx === i;
+    const isUncertain = Boolean(step.isUncertain), isMelisma = Boolean(step.isMelisma || step.syllable?.trim() === '_');
     const isLight = typeof document !== 'undefined' && document.documentElement.getAttribute('data-theme') === 'light';
 
     ctx.fillStyle = isUncertain ? (isLight ? '#b45309' : '#78350f') : isMelisma ? (isSel ? '#0284c7' : '#0369a1') : pullPct > 0 ? (isSel ? '#b45309' : '#92400e') : (isSel ? '#d97706' : '#b45309');
@@ -53,20 +47,26 @@ export function drawPianoRollBricks(params: DrawBricksParams): void {
 
     const cutW = drawBrickConsonantAndWaveOverlay(ctx, step, x, y, w, h, isMelisma);
     if (pullPct > 0) { ctx.fillStyle = '#fde047'; ctx.fillRect(x + cutW, y, Math.max(2, (w - cutW) * (pullPct / 100)), 3); }
+    if (isHov && isTopHandleHovered) {
+      ctx.fillStyle = 'rgba(253, 224, 71, 0.35)';
+      ctx.fillRect(x + 1, y - 2, Math.max(2, w - 2), 8);
+    }
     if (w > 12) { ctx.fillStyle = '#fde68a'; ctx.fillRect(x + w - 3, y + 2, 1.5, h - 4); }
     ctx.fillStyle = isUncertain ? '#fef08a' : '#ffffff'; ctx.font = 'bold 9.5px sans-serif';
     const noteHead = isUncertain ? (w >= 64 && step.alternativeNote ? `? ${step.note}/${step.alternativeNote}` : `? ${step.note}`) : step.note;
     const sylLabel = isMelisma ? '↷' : (step.syllable?.trim() || '');
-    ctx.fillText(sylLabel ? `${noteHead} · ${sylLabel}` : noteHead, x + 4, y + h / 2 + 3.5);
+    ctx.fillText(sylLabel ? `${noteHead} · ${sylLabel}` : noteHead, x + 4, centerY + 3.5);
 
     const cx = x + w / 2, hy = y + 1;
-    if (pullPct > 0 || isSel || isHov) {
-      const badgeTxt = `◆ ${pullPct}%`;
-      ctx.font = 'bold 11px monospace';
-      const tw = ctx.measureText(badgeTxt).width + 8;
-      ctx.fillStyle = pullPct > 0 ? '#9a3412' : '#1a1a1a'; ctx.strokeStyle = '#d4af37'; ctx.lineWidth = 1.2;
-      ctx.beginPath(); ctx.roundRect(cx - tw / 2, hy - 8, tw, 14, 3); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = '#ffffff'; ctx.fillText(badgeTxt, cx - tw / 2 + 4, hy + 2.5);
+    if (isDraggingPull || pullPct > 0 || isSel || isHov) {
+      const badgeTxt = isDraggingPull ? `${pullPct} %` : `◆ ${pullPct}%`;
+      ctx.font = isDraggingPull ? 'bold 12px monospace' : 'bold 11px monospace';
+      const tw = ctx.measureText(badgeTxt).width + 10, bh = isDraggingPull ? 16 : 14;
+      ctx.fillStyle = isDraggingPull ? '#7c2d12' : pullPct > 0 ? '#9a3412' : '#1a1a1a';
+      ctx.strokeStyle = isDraggingPull || (isHov && isTopHandleHovered) ? '#fde047' : '#d4af37';
+      ctx.lineWidth = isDraggingPull ? 1.8 : 1.2;
+      ctx.beginPath(); ctx.roundRect(cx - tw / 2, hy - bh + 5, tw, bh, 3.5); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#ffffff'; ctx.fillText(badgeTxt, cx - tw / 2 + 5, hy + 2.5);
     } else if (w >= 14) {
       ctx.fillStyle = '#9a3412';
       ctx.beginPath(); ctx.moveTo(cx, hy - 3.5); ctx.lineTo(cx + 4, hy); ctx.lineTo(cx, hy + 3.5); ctx.lineTo(cx - 4, hy); ctx.closePath(); ctx.fill();
@@ -90,6 +90,7 @@ export function drawFoldedRhythmBricks(
     const isSel = selectedStepIdx !== undefined && selectedStepIdx !== null && selectedStepIdx >= i && selectedStepIdx <= endIdx;
     ctx.fillStyle = isSel ? '#d97706' : '#b45309'; ctx.strokeStyle = isSel ? '#fde047' : '#f59e0b'; ctx.lineWidth = isSel ? 2.2 : 1.5;
     ctx.beginPath(); ctx.roundRect(x, y, w, h, 4); ctx.fill(); ctx.stroke();
+    drawBrickConsonantAndWaveOverlay(ctx, step, x, y, w, h, step.syllable?.trim() === '_');
     if (w > 12) { ctx.fillStyle = '#fde68a'; ctx.fillRect(x + w - 3, y + 3, 1.5, h - 6); }
     ctx.fillStyle = '#ffffff'; ctx.font = 'bold 10.5px monospace';
     const rawSyl = step.syllable?.trim() || '•';
@@ -100,26 +101,6 @@ export function drawFoldedRhythmBricks(
 }
 
 export function drawVariAudioPulledCurveOverlay(
-  ctx: CanvasRenderingContext2D, allSteps: VocalStepData[], pitchCurve: PitchCurvePoint[],
-  tGridStart: number, gridDur: number, width: number, maxMidi: number, rowHeight: number
-): void {
-  if (!pitchCurve || pitchCurve.length < 2 || allSteps.length === 0 || gridDur <= 0) return;
-  const beatDur = (gridDur / allSteps.length) * 4;
-  for (let i = 0; i < allSteps.length; i++) {
-    const step = allSteps[i];
-    if (step.tripletSlot === 'unused' || !step.active || step.note === '───') continue;
-    const endIdx = findLastTiedStepIndex(allSteps, i);
-    if ((step.melodynePullPct ?? 0) > 0) {
-      const { startSec: bStart, endSec: bEnd } = getStepTimeWindowSec(allSteps, i, tGridStart, beatDur);
-      ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 3;
-      for (let p = 0; p < pitchCurve.length - 1; p++) {
-        const p1 = pitchCurve[p], p2 = pitchCurve[p + 1];
-        if (p1.timeSec < bStart || p2.timeSec > bEnd || Math.abs(p2.timeSec - p1.timeSec) > 0.04) continue;
-        const x1 = ((p1.timeSec - tGridStart) / gridDur) * width, y1 = (maxMidi - p1.midiFloat) * rowHeight + rowHeight / 2;
-        const x2 = ((p2.timeSec - tGridStart) / gridDur) * width, y2 = (maxMidi - p2.midiFloat) * rowHeight + rowHeight / 2;
-        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
-      }
-    }
-    i = endIdx;
-  }
-}
+  _ctx: CanvasRenderingContext2D, _allSteps: VocalStepData[], _pitchCurve: PitchCurvePoint[],
+  _tGridStart: number, _gridDur: number, _width: number, _maxMidi: number, _rowHeight: number
+): void {}

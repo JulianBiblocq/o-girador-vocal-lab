@@ -11,7 +11,7 @@ import { useWaveformZoom } from '../../hooks/useWaveformZoom'; import { usePlayh
 import { computeAlignmentMeta } from '../../utils/alignmentMath'; import { getPatternT1OffsetSec } from '../../utils/anacrusisTimingHelper';
 import { generateVocalPack } from '../../utils/packGenerator'; import { autoSnapT1ToVocalOnset } from '../../audio/vocalOnsetDetector';
 import { useLanguage } from '../../i18n/LanguageContext';
-import type { TimeSignatureString, VocalPackExport } from '../../types/vocalPack.types';
+import type { TimeSignatureString, VocalPackExport, VocalStepData } from '../../types/vocalPack.types';
 import type { PatternHarmonyGrid, HarmonyConfig } from '../../types/harmony.types';
 import type { TimeAnchor } from '../../types/toadaDocument.types';
 
@@ -19,7 +19,7 @@ export interface WaveformTrimEditorProps {
   rawPCM: Float32Array; sampleRate: number; bpm: number; timeSignature: TimeSignatureString;
   measuresCount: number; beatsPerMeasure: number; beatResolutions: number[]; referencePitch: string;
   initialTrimStartSec?: number; initialTrimEndSec?: number; initialT1OffsetSec?: number; hasAnacrusis?: boolean; outputDeviceId?: string;
-  timeAnchors?: TimeAnchor[]; harmonyGrid?: PatternHarmonyGrid; harmonyConfig?: HarmonyConfig; pitchShiftSemitones?: number;
+  timeAnchors?: TimeAnchor[]; anacrusisSteps?: VocalStepData[]; mainSteps?: VocalStepData[]; harmonyGrid?: PatternHarmonyGrid; harmonyConfig?: HarmonyConfig; pitchShiftSemitones?: number;
   onUpdateGrid?: (newGrid: PatternHarmonyGrid) => void; onUpdateHarmonyConfig?: (config: HarmonyConfig) => void;
   onReset: () => void; onTrimChange?: (startSec: number, endSec: number) => void; onT1OffsetChange?: (t1Sec: number) => void;
   onPackReady: (pack: VocalPackExport, calageMeta?: { trimStartSec: number; trimEndSec: number; t1OffsetSec: number }) => void;
@@ -29,7 +29,7 @@ export const WaveformTrimEditor: React.FC<WaveformTrimEditorProps> = (props) => 
   const {
     rawPCM, sampleRate, bpm, timeSignature, measuresCount, beatsPerMeasure,
     beatResolutions, referencePitch, initialTrimStartSec, initialTrimEndSec, initialT1OffsetSec,
-    hasAnacrusis = true, outputDeviceId, timeAnchors, harmonyGrid, harmonyConfig, pitchShiftSemitones = 0,
+    hasAnacrusis = true, outputDeviceId, timeAnchors, anacrusisSteps, mainSteps, harmonyGrid, harmonyConfig, pitchShiftSemitones = 0,
     onReset, onTrimChange, onT1OffsetChange, onPackReady,
   } = props;
   const { t } = useLanguage(), containerRef = useRef<HTMLDivElement>(null);
@@ -71,8 +71,8 @@ export const WaveformTrimEditor: React.FC<WaveformTrimEditorProps> = (props) => 
 
   const handleAutoSnapT1 = useCallback(() => {
     const expectedT1Sec = getPatternT1OffsetSec(hasAnacrusis, measureDurationSec, t1OffsetSec);
-    commitT1Offset(autoSnapT1ToVocalOnset({ pcm: rawPCM, sampleRate, bpm, timeAnchors, hasAnacrusis, beatsPerMeasure, expectedT1Sec }));
-  }, [rawPCM, sampleRate, bpm, timeAnchors, hasAnacrusis, beatsPerMeasure, measureDurationSec, t1OffsetSec, commitT1Offset]);
+    commitT1Offset(autoSnapT1ToVocalOnset({ pcm: rawPCM, sampleRate, bpm, timeAnchors, anacrusisSteps, mainSteps, subdivPerBeat: beatResolutions[0] || 4, hasAnacrusis, beatsPerMeasure, expectedT1Sec }));
+  }, [rawPCM, sampleRate, bpm, timeAnchors, anacrusisSteps, mainSteps, beatResolutions, hasAnacrusis, beatsPerMeasure, measureDurationSec, t1OffsetSec, commitT1Offset]);
 
   const handleTogglePlay = useCallback(async () => {
     if (isPlaying) { player.stop(); setIsPlaying(false); return; }

@@ -38,11 +38,12 @@ export function computeBeatSyllableSubdivs(
   const hasRestBetween = (sIdxA: number, sIdxB: number) =>
     sylPositions[sIdxA] !== undefined && sylPositions[sIdxB] !== undefined && sylPositions[sIdxB] - sylPositions[sIdxA] > 1;
   const hasTrailingRest = tokens.length > 0 && tokens[tokens.length - 1] === 'rest';
+  const hasExplicitSilenceEnd = /(?:0|𝄽)\s*$/.test(cleaned);
 
   if (!hasLeadingRest) {
     if (k === 1) return [0];
     if (k === 2) {
-      if (hasTrailingRest && !hasRestBetween(0, 1)) return [0, 1];
+      if (hasExplicitSilenceEnd && !hasRestBetween(0, 1)) return [0, 1];
       if (hasTrailingPickup && hasRestBetween(0, 1)) return [0, 3];
       return [0, 2];
     }
@@ -57,6 +58,7 @@ export function computeBeatSyllableSubdivs(
   // Cas B : hasLeadingRest === true (s = 0 est occupé par le soupir ou la liaison ───)
   if (k === 1) return [hasTrailingPickup ? 3 : 2];
   if (k === 2) {
+    if (sylPositions[0] >= 2) return [2, 3];
     if (hasRestBetween(0, 1) || hasTrailingPickup) return [1, 3];
     return [1, 2];
   }

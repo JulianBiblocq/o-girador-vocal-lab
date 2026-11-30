@@ -1,9 +1,11 @@
 /**
  * melodynePitchCorrector.ts
- * Processeur DSP non-destructif Melodyne Studio / Cubase VariAudio par brique :
- * Résolution locale brique par brique (melodynePullPct 0..100%), décomposition f0(t) C1 Hermite (35 ms) et synthèse TD-PSOLA (< 130 lignes).
+ * Processeur DSP non-destructif Melodyne Studio / VariAudio sur [audioStartSec, audioEndSec] :
+ * Résolution locale par brique (0..100%), transitions Hermite 25 ms et protection intégrale des consonnes (< 130 lignes).
  */
 import type { PitchCurvePoint, VocalStepData, MelodyneRegion } from '../types/vocalPack.types';
+import { getStepTimeWindowSec, findLastTiedStepIndex } from '../utils/tripletBeatHelper';
+import { isVoicedPitchPoint } from './pitchCurveCleaner';
 import {
   foldOctaveDistance, resolveMelodyneGridGeometry, computeIntervalMedianPitch, buildNoteBrickSpans,
   resolveLocalBrickTargetAtTime, decomposePitchAtTime, computeTargetMidiAtTime, type NoteBrickSpan,
@@ -19,27 +21,27 @@ export interface BrickPitchOffset {
 }
 
 export function buildBrickVariAudioRegions(
-  allSteps: VocalStepData[], totalDurationSec: number, tGridStart?: number, gridDur?: number
+  allSteps: VocalStepData[], totalDurationSec: number, tGridStart?: number, gridDur?: number, useGridBounds = false
 ): MelodyneRegion[] {
-  if (!allSteps || allSteps.length === 0 || totalDurationSec <= 0) return [];
+  if (!allSteps?.length || totalDurationSec <= 0) return [];
   const geom = resolveMelodyneGridGeometry(allSteps, totalDurationSec, tGridStart, gridDur);
-  const out: MelodyneRegion[] = [];
+  const beatDur = (geom.gridDur / allSteps.length) * 4, out: MelodyneRegion[] = [];
   for (let i = 0; i < allSteps.length; i++) {
     const st = allSteps[i];
-    if (!st.active || st.note === '───') continue;
-    let ties = 0;
-    while (i + 1 + ties < allSteps.length && (allSteps[i + 1 + ties].note === '───' || allSteps[i + 1 + ties].isTie)) ties++;
-    const pull = Math.max(0, Math.min(100, Math.round(st.melodynePullPct ?? 0)));
+    if (st.tripletSlot === 'unused' || !st.active || st.note === '───' || st.isTie) continue;
+    const endIdx = findLastTiedStepIndex(allSteps, i), pull = Math.max(0, Math.min(100, Math.round(st.melodynePullPct ?? 0)));
     if (pull > 0) {
-      const bStart = Math.max(0, Math.round((geom.tGridStart + (i / allSteps.length) * geom.gridDur) * 1000) / 1000);
-      const bEnd = Math.min(totalDurationSec, Math.round((geom.tGridStart + ((i + 1 + ties) / allSteps.length) * geom.gridDur) * 1000) / 1000);
+      const nom = getStepTimeWindowSec(allSteps, i, geom.tGridStart, beatDur);
+      const hasAudio = !useGridBounds && st.audioStartSec !== undefined && st.audioEndSec !== undefined && st.audioEndSec > st.audioStartSec;
+      const bStart = Math.max(0, Math.round((hasAudio ? st.audioStartSec! : nom.startSec) * 1000) / 1000);
+      const bEnd = Math.min(totalDurationSec, Math.round((hasAudio ? st.audioEndSec! : nom.endSec) * 1000) / 1000);
       out.push({
-        id: `variaudio_brk_${i}`, startSec: bStart, endSec: Math.max(bStart + 0.04, bEnd),
-        pitchCenterPct: pull, driftCorrectionPct: Math.round(pull * 0.85), flattenPct: Math.round(pull * 0.35),
+        id: `variaudio_brk_${i}`, startSec: bStart, endSec: Math.max(bStart + 0.03, bEnd),
+        pitchCenterPct: pull, driftCorrectionPct: Math.round(pull * 0.85), flattenPct: Math.round(pull * 0.45),
         targetMidiOverride: st.midiNumber ?? undefined,
       });
     }
-    i += ties;
+    i = endIdx;
   }
   return out;
 }
@@ -49,29 +51,23 @@ export function findTargetMidiForRegion(
   fallbackMidi = 60, tGridStart?: number, gridDur?: number, queryTimeSec?: number
 ): number {
   if (r.targetMidiOverride && r.targetMidiOverride > 0) return r.targetMidiOverride;
-  if (!allSteps || allSteps.length === 0 || totalDurationSec <= 0) return fallbackMidi;
+  if (!allSteps?.length || totalDurationSec <= 0) return fallbackMidi;
   const bricks = buildNoteBrickSpans(allSteps, [], totalDurationSec, tGridStart, gridDur);
-  const t = queryTimeSec !== undefined ? queryTimeSec : (r.startSec + r.endSec) / 2;
-  return resolveLocalBrickTargetAtTime(bricks, t, fallbackMidi, r.targetMidiOverride).targetMidi;
+  return resolveLocalBrickTargetAtTime(bricks, queryTimeSec ?? (r.startSec + r.endSec) / 2, fallbackMidi, r.targetMidiOverride).targetMidi;
 }
 
-export function computeRegionMedianPitch(
-  rawPitchCurve: PitchCurvePoint[], startSec: number, endSec: number, fallbackMidi = 60
-): number {
+export function computeRegionMedianPitch(rawPitchCurve: PitchCurvePoint[], startSec: number, endSec: number, fallbackMidi = 60): number {
   return computeIntervalMedianPitch(rawPitchCurve, startSec, endSec, fallbackMidi);
 }
 
-function isRegionActive(r: MelodyneRegion): boolean {
-  return (r.pitchCenterPct ?? 0) > 0 || (r.driftCorrectionPct ?? 0) > 0 || (r.flattenPct ?? 0) > 0;
-}
+const isRegionActive = (r: MelodyneRegion) => (r.pitchCenterPct ?? 0) > 0 || (r.driftCorrectionPct ?? 0) > 0 || (r.flattenPct ?? 0) > 0;
 
-function hermiteBorderWeight(timeSec: number, startSec: number, endSec: number, rampSec = 0.035): number {
-  const dur = endSec - startSec;
-  if (dur <= 0 || timeSec < startSec || timeSec > endSec) return 0;
-  const effRamp = Math.min(rampSec, dur * 0.35);
-  if (effRamp <= 1e-4) return 1;
-  if (timeSec < startSec + effRamp) { const u = (timeSec - startSec) / effRamp; return u * u * (3 - 2 * u); }
-  if (timeSec > endSec - effRamp) { const u = (endSec - timeSec) / effRamp; return u * u * (3 - 2 * u); }
+function hermiteBorderWeight(t: number, s: number, e: number, ramp = 0.025, hasPrev = false, hasNext = false): number {
+  const dur = e - s, eff = Math.min(ramp, dur * 0.35);
+  if (dur <= 0 || t < s || t > e) return 0;
+  if (eff <= 1e-4) return 1;
+  if (!hasPrev && t < s + eff) { const u = (t - s) / eff; return u * u * (3 - 2 * u); }
+  if (!hasNext && t > e - eff) { const u = (e - t) / eff; return u * u * (3 - 2 * u); }
   return 1;
 }
 
@@ -79,26 +75,30 @@ export function computeCorrectedPitchCurve(
   rawPitchCurve: PitchCurvePoint[], allSteps: VocalStepData[], totalDurationSec: number,
   regions: MelodyneRegion[] = [], tGridStart?: number, gridDur?: number
 ): PitchCurvePoint[] {
-  if (!rawPitchCurve || rawPitchCurve.length === 0) return rawPitchCurve;
-  const brickRegions = buildBrickVariAudioRegions(allSteps, totalDurationSec, tGridStart, gridDur);
-  const activeRegions = [...brickRegions, ...(regions || [])].filter(isRegionActive);
-  if (activeRegions.length === 0) return rawPitchCurve;
-
-  const bricks = buildNoteBrickSpans(allSteps, rawPitchCurve, totalDurationSec, tGridStart, gridDur);
-  const rawShifts = new Float32Array(rawPitchCurve.length);
-  const activeMask = new Uint8Array(rawPitchCurve.length);
+  if (!rawPitchCurve?.length) return rawPitchCurve;
+  const isWarped = rawPitchCurve.some((p) => p.audioTimeSec !== undefined && Math.abs(p.audioTimeSec - p.timeSec) > 0.006);
+  const stepsForCurve = isWarped ? allSteps.map((s) => ({ ...s, audioStartSec: undefined, audioEndSec: undefined })) : allSteps;
+  const activeRegions = [...buildBrickVariAudioRegions(stepsForCurve, totalDurationSec, tGridStart, gridDur, isWarped), ...(regions || [])].filter(isRegionActive);
+  if (!activeRegions.length) return rawPitchCurve;
+  const bricks = buildNoteBrickSpans(stepsForCurve, rawPitchCurve, totalDurationSec, tGridStart, gridDur);
+  const rawShifts = new Float32Array(rawPitchCurve.length), activeMask = new Uint8Array(rawPitchCurve.length);
   for (let i = 0; i < rawPitchCurve.length; i++) {
     const pt = rawPitchCurve[i];
-    if (pt.midiFloat < 36) continue;
+    if (!isVoicedPitchPoint(pt)) continue;
     const r = activeRegions.find((reg) => pt.timeSec >= reg.startSec && pt.timeSec <= reg.endSec);
     if (!r) continue;
     activeMask[i] = 1;
+    const hasPrev = activeRegions.some((o) => o !== r && Math.abs(o.endSec - r.startSec) <= 0.035);
+    const hasNext = activeRegions.some((o) => o !== r && Math.abs(o.startSec - r.endSec) <= 0.035);
     const decomp = decomposePitchAtTime(rawPitchCurve, bricks, pt.timeSec, Math.round(pt.midiFloat), r.targetMidiOverride);
-    const w = hermiteBorderWeight(pt.timeSec, r.startSec, r.endSec, 0.035);
-    rawShifts[i] = computeTargetMidiAtTime(decomp, r).shiftSemitones * w;
+    rawShifts[i] = computeTargetMidiAtTime(decomp, r).shiftSemitones * hermiteBorderWeight(pt.timeSec, r.startSec, r.endSec, 0.025, hasPrev, hasNext);
   }
   const smoothed = smoothShiftFramesZeroPhase(rawShifts, 1);
-  return rawPitchCurve.map((pt, i) => (pt.midiFloat < 36 || !activeMask[i] ? pt : { timeSec: pt.timeSec, midiFloat: Math.round((pt.midiFloat + smoothed[i]) * 100) / 100 }));
+  return rawPitchCurve.map((pt, i) => {
+    if (!isVoicedPitchPoint(pt) || !activeMask[i]) return pt;
+    const m = Math.round((pt.midiFloat + smoothed[i]) * 100) / 100;
+    return { ...pt, midiFloat: m, midi: m, voiced: true };
+  });
 }
 
 export function correctAudioPitchWithMelodyne(
@@ -106,32 +106,26 @@ export function correctAudioPitchWithMelodyne(
   rawPitchCurve: PitchCurvePoint[], allSteps: VocalStepData[], regions: MelodyneRegion[],
   tGridStart?: number, gridDur?: number, precomputedAnalysis?: TdPsolaAnalysis, precomputedBricks?: NoteBrickSpan[]
 ): Float32Array {
-  if (!rawAudio || rawAudio.length === 0) return new Float32Array(rawAudio);
-  const brickRegions = buildBrickVariAudioRegions(allSteps, totalDurationSec, tGridStart, gridDur);
-  const activeRegions = [...brickRegions, ...(regions || [])].filter(isRegionActive);
-  if (activeRegions.length === 0) return new Float32Array(rawAudio);
-
-  const bricks = precomputedBricks ?? buildNoteBrickSpans(allSteps, rawPitchCurve, totalDurationSec, tGridStart, gridDur);
-  const analysis = precomputedAnalysis ?? analyzeVoicingAndEpochs(rawAudio, sampleRate, rawPitchCurve, bricks);
-
-  const targets: TdPsolaRegionTarget[] = activeRegions.map((r) => ({
-    startSec: r.startSec,
-    endSec: r.endSec,
-    shiftSemitonesAt: (timeSec: number) => {
-      const decomp = decomposePitchAtTime(rawPitchCurve, bricks, timeSec, 60, r.targetMidiOverride);
-      const w = hermiteBorderWeight(timeSec, r.startSec, r.endSec, 0.035);
-      return computeTargetMidiAtTime(decomp, r).shiftSemitones * w;
-    },
-  }));
-
+  if (!rawAudio?.length) return new Float32Array(rawAudio);
+  const audioCurve = rawPitchCurve.some((p) => p.audioTimeSec !== undefined)
+    ? rawPitchCurve.map((p) => (p.audioTimeSec !== undefined ? { ...p, timeSec: p.audioTimeSec } : p))
+    : rawPitchCurve;
+  const activeRegions = [...buildBrickVariAudioRegions(allSteps, totalDurationSec, tGridStart, gridDur), ...(regions || [])].filter(isRegionActive);
+  if (!activeRegions.length) return new Float32Array(rawAudio);
+  const bricks = precomputedBricks ?? buildNoteBrickSpans(allSteps, audioCurve, totalDurationSec, tGridStart, gridDur);
+  const analysis = precomputedAnalysis ?? analyzeVoicingAndEpochs(rawAudio, sampleRate, audioCurve, bricks);
+  const targets: TdPsolaRegionTarget[] = activeRegions.map((r) => {
+    const hasPrev = activeRegions.some((o) => o !== r && Math.abs(o.endSec - r.startSec) <= 0.035);
+    const hasNext = activeRegions.some((o) => o !== r && Math.abs(o.startSec - r.endSec) <= 0.035);
+    return {
+      startSec: r.startSec, endSec: r.endSec,
+      shiftSemitonesAt: (tSec: number) => computeTargetMidiAtTime(decomposePitchAtTime(audioCurve, bricks, tSec, 60, r.targetMidiOverride), r).shiftSemitones * hermiteBorderWeight(tSec, r.startSec, r.endSec, 0.025, hasPrev, hasNext),
+    };
+  });
   return applyTdPsolaPitchCorrection(rawAudio, sampleRate, analysis, targets);
 }
 
-export function ensureRegionForMovedBrick(
-  regions: MelodyneRegion[], allSteps: VocalStepData[], rootIdx: number,
-  totalDurationSec: number, tGridStart?: number, gridDur?: number
-): MelodyneRegion[] {
+export function ensureRegionForMovedBrick(regions: MelodyneRegion[], allSteps: VocalStepData[], rootIdx: number, totalDurationSec: number, tGridStart?: number, gridDur?: number): MelodyneRegion[] {
   if (!allSteps || rootIdx < 0 || rootIdx >= allSteps.length || totalDurationSec <= 0) return regions;
-  // Si melodynePullPct === 0 (défaut), bouger la brique ajuste uniquement la note MIDI sans toucher à la voix !
   return buildBrickVariAudioRegions(allSteps, totalDurationSec, tGridStart, gridDur);
 }

@@ -17,11 +17,13 @@ interface UseMelodyneOptions {
   totalDurationSec: number;
   rawPitchCurve: PitchCurvePoint[];
   allSteps: VocalStepData[];
+  tGridStart?: number;
+  gridDur?: number;
   onAudioUpdated: (pcm: Float32Array | null, regions: MelodyneRegion[]) => void;
 }
 
 export function useMelodyneAudioProcessor(options: UseMelodyneOptions) {
-  const { patternId = 'default', initialRegions = [], rawAudio, sampleRate, totalDurationSec, rawPitchCurve, allSteps, onAudioUpdated } = options;
+  const { patternId = 'default', initialRegions = [], rawAudio, sampleRate, totalDurationSec, rawPitchCurve, allSteps, tGridStart, gridDur, onAudioUpdated } = options;
   const [regions, setRegions] = useState<MelodyneRegion[]>(initialRegions);
   const [selectedRegionId, setSelectedRegionId] = useState<string | null>(initialRegions[0]?.id ?? null);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -29,7 +31,7 @@ export function useMelodyneAudioProcessor(options: UseMelodyneOptions) {
   const jobTokenRef = useRef(0);
 
   const selectedRegion = useMemo(() => regions.find((r) => r.id === selectedRegionId) ?? null, [regions, selectedRegionId]);
-  const displayedCurve = useMemo(() => computeCorrectedPitchCurve(rawPitchCurve, allSteps, totalDurationSec, regions), [rawPitchCurve, allSteps, totalDurationSec, regions]);
+  const displayedCurve = useMemo(() => computeCorrectedPitchCurve(rawPitchCurve, allSteps, totalDurationSec, regions, tGridStart, gridDur), [rawPitchCurve, allSteps, totalDurationSec, regions, tGridStart, gridDur]);
 
   const triggerAudioProcessing = useCallback((updatedRegions: MelodyneRegion[], stepsOverride?: VocalStepData[]) => {
     if (debounceTimerRef.current) window.clearTimeout(debounceTimerRef.current);
@@ -44,7 +46,7 @@ export function useMelodyneAudioProcessor(options: UseMelodyneOptions) {
     debounceTimerRef.current = window.setTimeout(() => {
       renderVoiceDspInWorker({
         mode: 'melodyne', pcm: rawAudio, sampleRate, totalDurationSec,
-        rawPitchCurve, allSteps: targetSteps, regions: updatedRegions,
+        rawPitchCurve, allSteps: targetSteps, regions: updatedRegions, tGridStart, gridDur,
       }, { dedupeKey: `melodyne_preview_${patternId}` }).then((res) => {
         if (jobTokenRef.current !== token) return;
         onAudioUpdated(res.processedPCM, updatedRegions);
@@ -54,7 +56,7 @@ export function useMelodyneAudioProcessor(options: UseMelodyneOptions) {
         if (jobTokenRef.current === token) setIsProcessing(false);
       });
     }, 60);
-  }, [patternId, rawAudio, sampleRate, totalDurationSec, rawPitchCurve, allSteps, onAudioUpdated]);
+  }, [patternId, rawAudio, sampleRate, totalDurationSec, rawPitchCurve, allSteps, tGridStart, gridDur, onAudioUpdated]);
 
   const addRegion = useCallback((startSec: number, endSec: number) => {
     const newReg = createNewMelodyneRegion(startSec, endSec, totalDurationSec);

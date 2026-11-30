@@ -13,17 +13,18 @@ export interface TdPsolaAnalysis {
 
 function findNearestCurveMidi(curve: PitchCurvePoint[], timeSec: number): { found: boolean; midi: number } {
   if (!curve || curve.length === 0) return { found: false, midi: 60 };
+  const tOf = (p: PitchCurvePoint) => p.audioTimeSec ?? p.timeSec;
   let left = 0, right = curve.length - 1;
   while (left <= right) {
     const mid = (left + right) >> 1;
-    if (curve[mid].timeSec < timeSec) left = mid + 1;
+    if (tOf(curve[mid]) < timeSec) left = mid + 1;
     else right = mid - 1;
   }
   let bestDiff = Infinity, bestMidi = 60;
   for (let k = Math.max(0, left - 2); k <= Math.min(curve.length - 1, left + 2); k++) {
     const pt = curve[k];
-    if (pt.midiFloat < 36) continue;
-    const diff = Math.abs(pt.timeSec - timeSec);
+    if (pt.voiced === false || pt.isBridge === true || pt.midi === null || pt.midiFloat < 36) continue;
+    const diff = Math.abs(tOf(pt) - timeSec);
     if (diff < bestDiff) { bestDiff = diff; bestMidi = pt.midiFloat; }
   }
   return { found: bestDiff <= 0.018, midi: bestMidi };

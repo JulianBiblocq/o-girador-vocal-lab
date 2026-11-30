@@ -72,8 +72,8 @@ export function alignAudioStepsWithTimeAnchors(steps: VocalStepData[], timeAncho
 
     const detectedHeads: number[] = [];
     for (let i = beatStart + (anchor.hasLeadingRest ? 1 : 0); i < beatEnd; i++) if (origAttacks[i]) detectedHeads.push(i);
-    const forceExplicit = Boolean((anchor.hasLeadingRest || anchor.isDownbeatLocked || anchor.textSlice?.includes('_')) && anchor.syllableSubdivs?.length === syls.length);
-    const useDetected = !forceExplicit && detectedHeads.length >= 1 && detectedHeads.length <= syls.length;
+    const hasLockedSubdivs = Boolean(anchor.syllableSubdivs && anchor.syllableSubdivs.length === syls.length);
+    const useDetected = !hasLockedSubdivs && detectedHeads.length >= 1 && detectedHeads.length <= syls.length;
     const subdivs = useDetected ? detectedHeads.map((h) => h - beatStart) : (anchor.syllableSubdivs?.length === syls.length ? anchor.syllableSubdivs : computeBeatSyllableSubdivs(anchor.textSlice || '', syls, Boolean(anchor.hasLeadingRest), Boolean(anchor.hasTrailingPickup)));
     const firstSub = anchor.isDownbeatLocked ? 0 : Math.max(0, Math.min(stepsPerBeat - 1, subdivs[0] ?? (anchor.hasLeadingRest ? 1 : 0)));
     const nextAct = result.find((s, idx) => idx >= beatStart && s.active && (s.midiNumber ?? 0) > 0);

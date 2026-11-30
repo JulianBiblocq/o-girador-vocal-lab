@@ -1,10 +1,26 @@
 /**
- * timeAnchorTwoLineHelper.ts — Utilitaires notation 2-lignes et clés de motifs pour timeAnchorParser (< 70 lignes).
+ * timeAnchorTwoLineHelper.ts — Utilitaires notation 2-lignes (recalage d'attaque V-CV portugais) et clés de motifs (< 75 lignes).
  */
 import type { TimeAnchor } from '../types/toadaDocument.types';
+import { isVowelAt } from './syllableSplitter';
+
+const ONSET_PAIR_RE = /^(nh|lh|ch|qu|gu|[bcdfgptv][rl])$/i;
+const LETTER_RE = /[\p{L}\p{M}]/u;
 
 export function isAnchorOnlyLine(line: string): boolean {
   return Boolean(line.trim() && /^[\d\s_𝄽M•·\.:\[\]]+$/.test(line) && /\b([1-9]|1[0-2])\b/.test(line));
+}
+
+function snapIntraWordColToPortugueseOnset(line: string, col: number, minCol: number): number {
+  if (col <= minCol || col >= line.length || !isVowelAt(line, col)) return col;
+  if (col - 2 >= minCol && ONSET_PAIR_RE.test(line.slice(col - 2, col)) && (col - 3 < 0 || !LETTER_RE.test(line[col - 3]) || isVowelAt(line, col - 3) || LETTER_RE.test(line[col - 3]))) {
+    return col - 2;
+  }
+  if (col - 1 >= minCol && LETTER_RE.test(line[col - 1]) && !isVowelAt(line, col - 1)) {
+    const prevSameDouble = col - 2 >= 0 && /^(rr|ss)$/i.test(line.slice(col - 2, col));
+    if (!prevSameDouble) return col - 1;
+  }
+  return col;
 }
 
 export function convertTwoLineNotationToBrackets(anchorLine: string, lyricsLine: string): string {
@@ -13,6 +29,10 @@ export function convertTwoLineNotationToBrackets(anchorLine: string, lyricsLine:
   while ((m = regex.exec(anchorLine)) !== null) matches.push({ beat: parseInt(m[1], 10), col: m.index });
   if (matches.length === 0) return lyricsLine;
   matches.sort((a, b) => a.col - b.col);
+  for (let k = 0; k < matches.length; k++) {
+    const minC = k === 0 ? 0 : matches[k - 1].col + 1;
+    matches[k].col = snapIntraWordColToPortugueseOnset(lyricsLine, matches[k].col, minC);
+  }
   let result = matches[0].col > 0 && lyricsLine.slice(0, matches[0].col).trim() ? lyricsLine.slice(0, matches[0].col) : '';
   let seenLex = Boolean(result.trim());
   for (let k = 0; k < matches.length; k++) {

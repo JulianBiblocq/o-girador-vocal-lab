@@ -17,6 +17,7 @@ import { TakeRecoveryModal } from './components/recovery/TakeRecoveryModal';
 import { useGlobalTransportShortcuts } from './hooks/useGlobalTransportShortcuts';
 import { useVocalLabMidi } from './hooks/useVocalLabMidi';
 import { usePwaInstall } from './hooks/usePwaInstall';
+import { useVocalTransportStore } from './stores/useVocalTransportStore';
 
 const AppContent: React.FC = () => {
   useGlobalTransportShortcuts();
@@ -24,6 +25,12 @@ const AppContent: React.FC = () => {
   const { locale } = useLanguage();
   const { isInstalled, triggerInstall } = usePwaInstall(locale);
   const { project, setActivePatternId } = useToadaProject();
+  const activeLivret = useVocalTransportStore((s) => s.activeLivret);
+  const viewRoleMode = useVocalTransportStore((s) => s.viewRoleMode);
+  const isWideStudio = viewRoleMode !== 'eleve' && (activeLivret === 'calage' || activeLivret === 'melodia');
+  const shellWidthClass = isWideStudio
+    ? 'w-full max-w-[96vw] 2xl:max-w-[1860px] mx-auto px-2 sm:px-4 lg:px-6'
+    : 'w-full max-w-[1440px] mx-auto';
 
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
     try {
@@ -71,9 +78,9 @@ const AppContent: React.FC = () => {
   }, [project.patterns, project.activePatternId, setActivePatternId]);
 
   return (
-    <div className="relative min-h-screen bg-theme-bg text-theme-ink flex flex-col px-2.5 sm:px-5 md:px-8 py-2.5 sm:py-4 transition-colors duration-200 overflow-x-hidden">
+    <div className={`relative min-h-screen bg-theme-bg text-theme-ink flex flex-col ${isWideStudio ? 'px-0' : 'px-2.5 sm:px-5 md:px-8'} py-2.5 sm:py-4 transition-colors duration-200 overflow-x-hidden`}>
       <div className="fixed inset-0 pointer-events-none z-0 wallpaper-surface-bg" aria-hidden="true" />
-      <div className="relative z-40 w-full max-w-[1440px] mx-auto">
+      <div className={`relative z-40 ${shellWidthClass}`}>
         <CompactStudioHeader
           theme={theme}
           onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
@@ -82,7 +89,7 @@ const AppContent: React.FC = () => {
         />
       </div>
 
-      <main className="relative z-10 flex-1 flex flex-col items-center justify-start w-full max-w-[1440px] mx-auto pb-8">
+      <main className={`relative z-10 flex-1 flex flex-col items-center justify-start ${shellWidthClass} pb-8`}>
         <BandeirolasNavbar />
         <LivretContentRenderer />
       </main>

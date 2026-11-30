@@ -1,13 +1,12 @@
 /**
  * PianoRollSyllablesRow.tsx
- * Ligne épinglée (Docked Footer) d'édition directe des syllabes sous les briques MIDI
- * (positionnées aux abscisses binaires ou aux tiers exacts 0%, 33.3%, 66.7% en triolet) (< 105 lignes).
+ * Ligne épinglée (Docked Footer) d'édition directe des syllabes sous les briques MIDI :
+ * Champs dégagés à 100 % et couture de fusion `<->` visible uniquement au survol exact de la jonction (< 115 lignes).
  */
 import React, { useRef, useMemo } from 'react';
 import type { VocalStepData } from '../../types/vocalPack.types';
 import { getStepHorizontalBoundsPx, findLastTiedStepIndex } from '../../utils/tripletBeatHelper';
 import { joinSyllableWithPrevious } from '../../utils/syllableImpulseMerger';
-import { Link2 } from 'lucide-react';
 import { useLanguage } from '../../i18n/LanguageContext';
 
 interface PianoRollSyllablesRowProps {
@@ -24,7 +23,7 @@ export const PianoRollSyllablesRow: React.FC<PianoRollSyllablesRowProps> = ({
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
 
   const activeNotes = useMemo(() => {
-    const list: { stepIndex: number; note: string; syllable: string; spanSteps: number; width: number; x: number }[] = [];
+    const list: { stepIndex: number; note: string; syllable: string; spanSteps: number; rawWidth: number; x: number }[] = [];
     for (let i = 0; i < allSteps.length; i++) {
       const s = allSteps[i];
       if (s.tripletSlot === 'unused') continue;
@@ -37,7 +36,7 @@ export const PianoRollSyllablesRow: React.FC<PianoRollSyllablesRowProps> = ({
             note: s.note,
             syllable: s.syllable || '',
             spanSteps: endIdx - i + 1,
-            width: Math.max(bounds.widthPx, 24),
+            rawWidth: bounds.widthPx,
             x: bounds.xPx,
           });
         }
@@ -74,35 +73,46 @@ export const PianoRollSyllablesRow: React.FC<PianoRollSyllablesRowProps> = ({
         </span>
       </div>
       <div className="relative h-full" style={{ width: `${gridWidth}px` }}>
-        {activeNotes.map((n, idx) => (
-          <React.Fragment key={n.stepIndex}>
-            <input
-              ref={(el) => { inputRefs.current[idx] = el; }}
-              type="text"
-              disabled={readOnly}
-              value={n.syllable}
-              placeholder={n.note}
-              onChange={(e) => handleSyllableChange(n.stepIndex, e.target.value)}
-              onBlur={() => onUpdateSteps(allSteps, true)}
-              onKeyDown={(e) => handleKeyDown(e, idx)}
-              style={{ left: `${n.x}px`, width: `${Math.max(20, n.width - 2)}px` }}
-              className="letra-syllable-input absolute top-1 bottom-1 text-center text-[10.5px] font-mono font-bold px-0.5 focus:outline-none transition-colors rounded-xs"
-              title={t('syllableInputTitle', { note: n.note })}
-            />
-            {!readOnly && idx < activeNotes.length - 1 && (
-              <button
-                type="button"
-                tabIndex={-1}
-                onClick={() => onUpdateSteps(joinSyllableWithPrevious(allSteps, activeNotes[idx + 1].stepIndex), true)}
-                style={{ left: `${n.x + n.width - 8}px` }}
-                className="absolute top-1.5 z-10 w-4 h-4 rounded-full bg-[#9a3412] hover:bg-amber-600 text-white flex items-center justify-center shadow-xs cursor-pointer"
-                title={language === 'br' ? 'Unir esta sílaba com a seguinte em um único bloco' : 'Souder cette syllabe avec la suivante sur une seule brique'}
-              >
-                <Link2 className="w-2.5 h-2.5" />
-              </button>
-            )}
-          </React.Fragment>
-        ))}
+        {activeNotes.map((n, idx) => {
+          const nextNote = idx < activeNotes.length - 1 ? activeNotes[idx + 1] : null;
+          const seamX = nextNote ? Math.round((n.x + n.rawWidth + nextNote.x) / 2) : 0;
+          return (
+            <React.Fragment key={n.stepIndex}>
+              <input
+                ref={(el) => { inputRefs.current[idx] = el; }}
+                type="text"
+                disabled={readOnly}
+                value={n.syllable}
+                placeholder={n.note}
+                onChange={(e) => handleSyllableChange(n.stepIndex, e.target.value)}
+                onBlur={() => onUpdateSteps(allSteps, true)}
+                onKeyDown={(e) => handleKeyDown(e, idx)}
+                style={{ left: `${n.x + 0.5}px`, width: `${Math.max(18, n.rawWidth - 1)}px` }}
+                className="letra-syllable-input absolute top-1 bottom-1 min-w-0 px-1 text-center text-[11px] font-semibold tracking-tight leading-none focus:outline-none focus:z-30 focus:ring-1 focus:ring-amber-500 transition-colors rounded-xs"
+                title={t('syllableInputTitle', { note: n.note })}
+              />
+              {!readOnly && nextNote && (
+                <div
+                  style={{ left: `${seamX - 5}px` }}
+                  className="group/seam absolute top-0 bottom-0 z-20 w-[10px] flex items-center justify-center"
+                >
+                  <span className="w-[1px] h-3 bg-[var(--cordel-border-panel)] opacity-45 group-hover/seam:opacity-0 transition-opacity pointer-events-none" aria-hidden="true" />
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    onClick={() => onUpdateSteps(joinSyllableWithPrevious(allSteps, nextNote.stepIndex), true)}
+                    title={t('syllableJoinSeamTitle')}
+                    className="opacity-0 scale-75 pointer-events-none group-hover/seam:opacity-100 group-hover/seam:scale-100 group-hover/seam:pointer-events-auto focus:opacity-100 focus:pointer-events-auto transition-all w-4 h-4 shrink-0 rounded-full bg-[#9a3412] hover:bg-amber-600 text-white flex items-center justify-center shadow-xs cursor-pointer"
+                  >
+                    <svg viewBox="0 0 14 14" className="w-2.5 h-2.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M4.5 4.5L2 7l2.5 2.5M9.5 4.5L12 7 9.5 9.5M3 7h8" />
+                    </svg>
+                  </button>
+                </div>
+              )}
+            </React.Fragment>
+          );
+        })}
       </div>
     </div>
   );

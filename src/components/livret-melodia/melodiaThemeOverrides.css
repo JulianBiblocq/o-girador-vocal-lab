@@ -45,15 +45,15 @@
 
 /* Zone 3.1 : Champs input des syllabes */
 .letra-syllable-input {
-  background-color: rgba(0, 0, 0, 0.6);
-  border: 1px solid rgba(244, 236, 216, 0.4);
+  background-color: rgba(0, 0, 0, 0.55);
+  border: 1px solid rgba(244, 236, 216, 0.25);
   color: var(--cordel-text);
 }
 [data-theme='light'] .letra-syllable-input {
   background-color: #f4ecd8 !important;
   color: #1a1a1a !important;
-  font-weight: 700 !important;
-  border: 1px solid #1a1a1a !important;
+  font-weight: 600 !important;
+  border: 1px solid rgba(26, 26, 26, 0.35) !important;
 }
 
 /* Zone 3.2 : Bouton Espace actif (texte blanc crème forcé) */

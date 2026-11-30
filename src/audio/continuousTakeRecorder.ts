@@ -71,7 +71,7 @@ export class ContinuousTakeSession {
     const audioCtxStart = ctx.currentTime + 0.1;
     this.m0StartTime = audioCtxStart + marginBeforeM0Sec;
     const latencySec = getSavedLatencyOffsetMs(buildDeviceSignature(selectedDeviceId, selectedOutputDeviceId, sampleRate)) / 1000;
-    recorder.start(this.m0StartTime + latencySec, totalTakeSec);
+    recorder.start(this.m0StartTime - latencySec, totalTakeSec);
     if (counterRoleCueEnabled) this.cueHandle = scheduleContinuousCounterRole(ctx, project, targetRole, audioCtxStart, marginBeforeM0Sec);
 
     const callInBeats = new Set<number>(), sungBeats = new Set<number>();

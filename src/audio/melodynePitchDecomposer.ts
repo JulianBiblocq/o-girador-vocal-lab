@@ -1,11 +1,11 @@
 /**
  * melodynePitchDecomposer.ts
- * Résolution locale multi-briques (transitions Hermite C1 de 35 ms), protection des consonnes
- * de liaison (m, n, nh, l, lh, r) par stabilité instantanée et décomposition f0(t) à 3 DDL (< 138 lignes).
+ * Résolution locale multi-briques sur [audioStartSec, audioEndSec], transitions Hermite C1 de 25 ms
+ * entre notes liées et protection intégrale des consonnes aux jonctions (< 138 lignes).
  */
 import type { PitchCurvePoint, VocalStepData, MelodyneRegion } from '../types/vocalPack.types';
 import { getStepTimeWindowSec, findLastTiedStepIndex } from '../utils/tripletBeatHelper';
-import { filterConsonantPitchDips } from './pitchStepSegmentation';
+import { cleanPitchCurve, isVoicedPitchPoint } from './pitchCurveCleaner';
 
 export interface NoteBrickSpan {
   rootIndex: number; startSec: number; endSec: number; attackEndSec: number;
@@ -34,7 +34,7 @@ export function resolveMelodyneGridGeometry(
 export function computeIntervalMedianPitch(
   rawPitchCurve: PitchCurvePoint[], startSec: number, endSec: number, fallbackMidi = 60
 ): number {
-  const pts = rawPitchCurve.filter((p) => p.timeSec >= startSec - 0.005 && p.timeSec <= endSec + 0.005 && p.midiFloat >= 36);
+  const pts = rawPitchCurve.filter((p) => isVoicedPitchPoint(p) && p.timeSec >= startSec - 0.005 && p.timeSec <= endSec + 0.005);
   if (pts.length === 0) return fallbackMidi;
   const sorted = pts.map((p) => p.midiFloat).sort((a, b) => a - b), mid = Math.floor(sorted.length / 2);
   return sorted.length % 2 === 1 ? sorted[mid] : 0.5 * (sorted[mid - 1] + sorted[mid]);
@@ -44,7 +44,7 @@ export function buildNoteBrickSpans(
   allSteps: VocalStepData[], rawPitchCurve: PitchCurvePoint[], totalDurationSec: number, tGridStart?: number, gridDur?: number
 ): NoteBrickSpan[] {
   if (!allSteps || allSteps.length === 0 || totalDurationSec <= 0) return [];
-  const cleanCurve = filterConsonantPitchDips(rawPitchCurve);
+  const cleanCurve = cleanPitchCurve(rawPitchCurve);
   const geom = resolveMelodyneGridGeometry(allSteps, totalDurationSec, tGridStart, gridDur);
   const spans: NoteBrickSpan[] = [];
   const beatDur = (geom.gridDur / allSteps.length) * 4;
@@ -52,10 +52,14 @@ export function buildNoteBrickSpans(
     const step = allSteps[i], stepMidi = step.midiNumber ?? 0;
     if (step.tripletSlot === 'unused' || !step.active || step.note === '───' || step.isTie || stepMidi <= 0) continue;
     const endIdx = findLastTiedStepIndex(allSteps, i);
-    const { startSec, endSec } = getStepTimeWindowSec(allSteps, i, geom.tGridStart, beatDur);
+    const nomWin = getStepTimeWindowSec(allSteps, i, geom.tGridStart, beatDur);
+    const hasAudioBounds = step.audioStartSec !== undefined && step.audioEndSec !== undefined && step.audioEndSec > step.audioStartSec;
+    const startSec = hasAudioBounds ? Math.max(0, step.audioStartSec!) : nomWin.startSec;
+    const endSec = hasAudioBounds ? Math.min(totalDurationSec, step.audioEndSec!) : nomWin.endSec;
     const cutRatio = step.melodyneStartRatio !== undefined ? Math.max(0, Math.min(0.85, step.melodyneStartRatio)) : 0;
     const attackEndSec = startSec + (endSec - startSec) * cutRatio;
-    const rawMed = computeIntervalMedianPitch(cleanCurve, Math.min(endSec, attackEndSec), endSec, stepMidi);
+    const fbVoice = step.originalVoiceMidi && step.originalVoiceMidi >= 30 ? step.originalVoiceMidi : stepMidi;
+    const rawMed = computeIntervalMedianPitch(cleanCurve, Math.min(endSec, attackEndSec), endSec, fbVoice);
     const sungMedian = rawMed + Math.round((stepMidi - rawMed) / 12) * 12;
     spans.push({ rootIndex: i, startSec, endSec, attackEndSec, targetMidi: stepMidi, sungMedian, isManualMove: Boolean(step.manualPitchMoved) });
     i = endIdx;
@@ -79,10 +83,10 @@ export function resolveLocalBrickTargetAtTime(
   }
   const brick = bricks[Math.max(0, idx)];
   let targetMidi = overrideMidi && overrideMidi > 0 ? overrideMidi : brick.targetMidi;
-  if (!overrideMidi && idx > 0) {
+  if (idx > 0) {
     const prev = bricks[idx - 1], dt = timeSec - brick.startSec;
-    if (dt >= 0 && dt < 0.035 && brick.startSec - prev.endSec <= 0.04 && prev.targetMidi !== brick.targetMidi) {
-      targetMidi = prev.targetMidi + hermiteStep01(dt / 0.035) * (brick.targetMidi - prev.targetMidi);
+    if (dt >= 0 && dt < 0.025 && brick.startSec - prev.endSec <= 0.04 && prev.targetMidi !== targetMidi) {
+      targetMidi = prev.targetMidi + hermiteStep01(dt / 0.025) * (targetMidi - prev.targetMidi);
     }
   }
   const effStart = Math.max(brick.startSec, brick.attackEndSec);
@@ -90,8 +94,8 @@ export function resolveLocalBrickTargetAtTime(
   let attackRamp = inAttackZone ? 0 : 1;
   if (!inAttackZone) {
     const dtStart = timeSec - effStart, dtEnd = brick.endSec - timeSec;
-    if (dtStart < 0.035) attackRamp = Math.min(attackRamp, hermiteStep01(dtStart / 0.035));
-    if (dtEnd < 0.035) attackRamp = Math.min(attackRamp, hermiteStep01(dtEnd / 0.035));
+    if (dtStart < 0.025) attackRamp = Math.min(attackRamp, hermiteStep01(dtStart / 0.025));
+    if (dtEnd < 0.025) attackRamp = Math.min(attackRamp, hermiteStep01(dtEnd / 0.025));
   }
   return { brick, targetMidi, sungMedian: brick.sungMedian, inAttackZone, attackRamp, isManualMove: brick.isManualMove };
 }
@@ -101,19 +105,22 @@ export function decomposePitchAtTime(
 ): PitchDecompositionPoint {
   const loc = resolveLocalBrickTargetAtTime(bricks, timeSec, fallbackMidi, overrideMidi);
   if (!rawPitchCurve || rawPitchCurve.length === 0) return { hasVoicedPitch: false, rawMidi: loc.targetMidi, ...loc, driftSemitones: 0, vibratoSemitones: 0 };
-  let nearestDiff = Infinity, rawMidi = loc.sungMedian, nearestIdx = 0;
+  let nearestDiff = Infinity, rawMidi = loc.sungMedian, nearestIdx = -1;
   for (let i = 0; i < rawPitchCurve.length; i++) {
     const p = rawPitchCurve[i], d = Math.abs(p.timeSec - timeSec);
-    if (p.midiFloat >= 36 && d < nearestDiff) { nearestDiff = d; rawMidi = p.midiFloat; nearestIdx = i; }
+    if (isVoicedPitchPoint(p) && d < nearestDiff) { nearestDiff = d; rawMidi = p.midiFloat; nearestIdx = i; }
   }
-  const hasVoicedPitch = nearestDiff <= 0.018;
-  const pPrev = rawPitchCurve[Math.max(0, nearestIdx - 1)], pNext = rawPitchCurve[Math.min(rawPitchCurve.length - 1, nearestIdx + 1)];
-  const slopeStPerSec = pNext && pPrev && pNext.timeSec > pPrev.timeSec ? Math.abs(pNext.midiFloat - pPrev.midiFloat) / (pNext.timeSec - pPrev.timeSec) : 0;
-  const liaisonStability = slopeStPerSec > 16 ? Math.exp(-((slopeStPerSec - 16) * (slopeStPerSec - 16)) / 900) : 1;
+  const hasVoicedPitch = nearestIdx >= 0 && nearestDiff <= 0.018;
+  const pPrev = nearestIdx > 0 ? rawPitchCurve[nearestIdx - 1] : null;
+  const pNext = nearestIdx >= 0 && nearestIdx + 1 < rawPitchCurve.length ? rawPitchCurve[nearestIdx + 1] : null;
+  const slopeStPerSec = pNext && pPrev && isVoicedPitchPoint(pPrev) && isVoicedPitchPoint(pNext) && pNext.timeSec > pPrev.timeSec
+    ? Math.abs(pNext.midiFloat - pPrev.midiFloat) / (pNext.timeSec - pPrev.timeSec)
+    : 0;
+  const liaisonStability = slopeStPerSec > 18 ? Math.exp(-((slopeStPerSec - 18) * (slopeStPerSec - 18)) / 700) : 1;
 
   const bStart = loc.brick ? loc.brick.startSec : Math.max(0, timeSec - 0.25), bEnd = loc.brick ? loc.brick.endSec : timeSec + 0.25;
   const halfW = 0.091, wStart = Math.max(bStart, Math.min(bEnd - 2 * halfW, timeSec - halfW)), wEnd = Math.min(bEnd, Math.max(bStart + 2 * halfW, timeSec + halfW));
-  const winPts = rawPitchCurve.filter((p) => p.timeSec >= wStart && p.timeSec <= wEnd && p.midiFloat >= 36);
+  const winPts = rawPitchCurve.filter((p) => isVoicedPitchPoint(p) && p.timeSec >= wStart && p.timeSec <= wEnd);
   let slowPitch = rawMidi;
   if (winPts.length >= 2) {
     const n = winPts.length, meanT = winPts.reduce((a, p) => a + p.timeSec, 0) / n, meanY = winPts.reduce((a, p) => a + p.midiFloat, 0) / n;

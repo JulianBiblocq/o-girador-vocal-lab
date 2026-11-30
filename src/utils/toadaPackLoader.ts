@@ -6,6 +6,8 @@
 import type { ToadaProject, VocalPatternItem, VocalAudioVariant } from '../types/toadaProject.types';
 import { createDefaultToadaProject, DEFAULT_TOADA_BPM } from '../types/toadaProject.types';
 import { resolveFreshTimeAnchors } from './timeAnchorParser';
+import { rebuildCanonicalCleanAudio } from '../audio/melodicExtractionHelper';
+import { getBeatsPerMeasure } from './musicalMath';
 
 export function decodeBase64Wav(rawB64: string): { pcm: Float32Array; sampleRate: number } | null {
   try {
@@ -61,15 +63,22 @@ export function parseToadaPack(jsonText: string): ToadaProject {
       const activeKey = p.activeVariantKey || Object.keys(variants)[0] || 'spd100_pit0';
       const activeV = variants[activeKey] ?? Object.values(variants)[0];
       const patBpm = p.bpm ?? p.baseBpm ?? data.project?.bpm ?? DEFAULT_TOADA_BPM;
+      const hasAnac = p.hasAnacrusis ?? (p.anacrusisSteps && p.anacrusisSteps.length > 0 ? true : (p.anacrusisSteps !== undefined ? false : true));
+      const beatsPerM = getBeatsPerMeasure(data.project?.timeSignature || '4/4');
+      const mCount = (p.measuresCount ?? 2) as 1 | 2 | 3 | 4;
+      const rawT1 = activeV?.t1OffsetSec ?? p.t1OffsetSec;
+      const canonPcm = activeV?.recordingResult?.pcm?.length
+        ? rebuildCanonicalCleanAudio({ rawPCM: activeV.recordingResult.pcm, sampleRate: activeV.recordingResult.sampleRate, bpm: patBpm, measuresCount: mCount, beatsPerMeasure: beatsPerM, hasAnacrusis: hasAnac, trimStartSec: activeV.trimStartSec, trimEndSec: activeV.trimEndSec, t1OffsetSec: rawT1, lowCutEnabled: activeV.lowCutEnabled, enableTonePolish: activeV.enableTonePolish })
+        : null;
       return {
         id: p.id, cardIndex: p.cardIndex ?? idx, rawLineCode: p.rawLineCode,
-        name: p.name, role: p.role, measuresCount: p.measuresCount ?? 2,
-        hasAnacrusis: p.hasAnacrusis ?? (p.anacrusisSteps && p.anacrusisSteps.length > 0 ? true : (p.anacrusisSteps !== undefined ? false : true)),
+        name: p.name, role: p.role, measuresCount: mCount,
+        hasAnacrusis: hasAnac,
         anacrusisBeats: p.anacrusisBeats,
         baseBpm: patBpm, bpm: patBpm, referencePitch: p.referencePitch ?? 'C4',
         pitchCorrectionAmount: p.pitchCorrectionAmount ?? 0, linkedSourcePatternId: p.linkedSourcePatternId ?? null,
         activeVariantKey: activeKey, variants, recordingResult: activeV?.recordingResult ?? null,
-        rawAudioSamples: activeV?.recordingResult?.pcm ?? null, correctedAudioSamples: null,
+        rawAudioSamples: canonPcm, correctedAudioSamples: null,
         trimStartSec: activeV?.trimStartSec ?? 0, trimEndSec: activeV?.trimEndSec ?? 0, t1OffsetSec: activeV?.t1OffsetSec ?? p.t1OffsetSec,
         lowCutEnabled: activeV?.lowCutEnabled ?? true, enableTonePolish: activeV?.enableTonePolish ?? true,
         anacrusisSteps: p.anacrusisSteps || [], mainSteps: p.mainSteps || [], pitchCurve: p.pitchCurve || [],

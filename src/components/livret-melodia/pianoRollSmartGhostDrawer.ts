@@ -58,7 +58,15 @@ export function drawSmartToolHoverGhost(params: {
   const rootMidi = allSteps[smartHover.rootIndex]?.midiNumber ?? 60;
   const by = midiToRowY(rootMidi, maxMidi, rowHeight) + 1.5, bh = Math.max(4, rowHeight - 3);
 
-  if (smartHover.zone === 'split_bottom' && smartHover.splitStepIndex !== null) {
+  if (smartHover.zone === 'variaudio_top') {
+    const bw = Math.max(4, bounds.widthPx - 2);
+    ctx.save();
+    ctx.fillStyle = 'rgba(253, 224, 71, 0.30)';
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.roundRect(bounds.xPx + 1, by - 4, bw - 2, 10, 2.5); ctx.fill(); ctx.stroke();
+    ctx.restore();
+  } else if (smartHover.zone === 'split_bottom' && smartHover.splitStepIndex !== null) {
     const sx = getStepHorizontalBoundsPx(allSteps, smartHover.splitStepIndex, width, false).xPx;
     ctx.save();
     ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2; ctx.setLineDash([2, 2]);

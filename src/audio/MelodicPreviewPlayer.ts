@@ -87,9 +87,9 @@ export class MelodicPreviewPlayer {
   }
 
   public setPlayMode(mode: MelodicPlayMode, clickEnabled = true): void { this.applyGains(mode, clickEnabled); }
-  public async playNotePreview(midi: number, referencePitchHz?: number): Promise<void> {
+  public async playNotePreview(midi: number, referencePitchHz?: number, durationSec = 0.18): Promise<void> {
     const ctx = await getSharedAudioContext();
-    playSingleSynthNote(ctx, ctx.destination, midi, ctx.currentTime, 0.18, referencePitchHz ?? this.referencePitchHz);
+    playSingleSynthNote(ctx, ctx.destination, midi, ctx.currentTime, durationSec, referencePitchHz ?? this.referencePitchHz);
   }
 
   public updateVoiceBuffer(newPCM: Float32Array, sampleRate: number): void {

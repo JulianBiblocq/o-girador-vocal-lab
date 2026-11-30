@@ -65,4 +65,13 @@ export const finishingPolishTranslationsBr: FinishingPolishTranslations = {
   ambitusNeedleWaiting: 'Aguardando...',
   ambitusNeedleSweetSpotTitle: 'Faixa afinada ±45 cents',
   melodiaFullSongAnalyzedToast: 'Melodia analisada em {phrases} frases (ritmo preservado) — {doubts} nota(s) em dúvida para verificar.',
+  pianoRollDirectHelpHint: 'Duplo clique = 0%/100% • Shift+Arrastar = Dosar • Alt+Clique = Nota cantada • Clique direito = Ferramentas',
+  rhythmChooseHover: 'Escolher ritmo ▾',
+  rhythmChooseShortHover: 'Ritmo ▾',
+  rhythmSilenceBtn: 'Silêncio',
+  rhythmSilenceTitle: 'Silenciar este tempo',
+  rhythmTripletPopoverBtn: '³ Tercina (1-2-3)',
+  rhythmPadToggleTitle: 'T{beat}.{sub} : Ativar / desativar esta subdivisão em 1 clique',
+  rhythmOpenPopoverTitle: 'T{beat} ({label}) : Abrir a paleta de figuras rítmicas',
+  syllableJoinSeamTitle: 'Unir esta sílaba com a seguinte em um único bloco',
 };

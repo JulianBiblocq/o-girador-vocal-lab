@@ -58,7 +58,7 @@ export const LivretCalage: React.FC = () => {
     const file = e.target.files?.[0];
     if (!file) return;
     const res = await decodeAudioFile(file), trimEnd = res.durationSec;
-    const snappedT1 = autoSnapT1ToVocalOnset({ pcm: res.pcm, sampleRate: res.sampleRate, bpm: effectiveBpm, timeAnchors: activePattern.timeAnchors, hasAnacrusis, beatsPerMeasure, expectedT1Sec: getPatternT1OffsetSec(hasAnacrusis, measureDuration) });
+    const snappedT1 = autoSnapT1ToVocalOnset({ pcm: res.pcm, sampleRate: res.sampleRate, bpm: effectiveBpm, timeAnchors: activePattern.timeAnchors, anacrusisSteps: activePattern.anacrusisSteps, mainSteps: activePattern.mainSteps, hasAnacrusis, beatsPerMeasure, expectedT1Sec: getPatternT1OffsetSec(hasAnacrusis, measureDuration) });
     const cleanPCM = rebuildCanonicalCleanAudio({ rawPCM: res.pcm, sampleRate: res.sampleRate, bpm: effectiveBpm, measuresCount, beatsPerMeasure, hasAnacrusis, trimStartSec: 0, trimEndSec: trimEnd, t1OffsetSec: snappedT1 });
     const rec = { pcm: res.pcm, sampleRate: res.sampleRate, recordedBpm: effectiveBpm, t1OffsetSec: snappedT1 };
     updatePatternAndVariant(activePattern.id, activeVariant.variantKey, { recordingResult: rec, trimStartSec: 0, trimEndSec: trimEnd, t1OffsetSec: snappedT1, rawAudioSamples: cleanPCM, hasCanonicalAlignment: false as any, correctedAudioSamples: null, melodyneRegions: [] }, { recordingResult: rec, trimStartSec: 0, trimEndSec: trimEnd, t1OffsetSec: snappedT1 });
@@ -78,7 +78,7 @@ export const LivretCalage: React.FC = () => {
   }, [rawPCM, sampleRate, effectiveBpm, timeSignature, measuresCount, beatsPerMeasure, beatResolutions, hasAnacrusis, activeVariant, curT1, effectivePitch, activePattern, updatePatternAndVariant, setActiveLivret]);
 
   return (
-    <div className="flex flex-col gap-5 w-full max-w-5xl mx-auto my-2">
+    <div className="flex flex-col gap-5 w-full max-w-[96vw] 2xl:max-w-[1860px] mx-auto my-2">
       <TwinPatternsManagerBar />
       {isLongAudio && <LongAudioSlicerBanner durationSec={audioDurationSec} onOpenSlicer={() => setIsSlicerOpen(true)} />}
       <input ref={fileInputRef} type="file" accept="audio/*" className="hidden" onChange={handleFileChange} />
@@ -105,7 +105,7 @@ export const LivretCalage: React.FC = () => {
             measuresCount={measuresCount} beatsPerMeasure={beatsPerMeasure} beatResolutions={beatResolutions}
             referencePitch={effectivePitch} outputDeviceId={selectedOutputDeviceId}
             initialTrimStartSec={activeVariant.trimStartSec} initialTrimEndSec={activeVariant.trimEndSec}
-            initialT1OffsetSec={curT1} hasAnacrusis={hasAnacrusis} timeAnchors={activePattern.timeAnchors}
+            initialT1OffsetSec={curT1} hasAnacrusis={hasAnacrusis} timeAnchors={activePattern.timeAnchors} anacrusisSteps={activePattern.anacrusisSteps} mainSteps={activePattern.mainSteps}
             harmonyGrid={activePattern.harmonyGrid} harmonyConfig={project.harmonyConfig ?? { enabled: true, profile: 'maracatu', volume: 0.7 }}
             pitchShiftSemitones={activeVariant.pitchShiftSemitones}
             onUpdateGrid={(g) => updatePattern(activePattern.id, { harmonyGrid: g })} onUpdateHarmonyConfig={updateHarmonyConfig}

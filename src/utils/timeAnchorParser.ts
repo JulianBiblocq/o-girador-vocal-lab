@@ -13,6 +13,8 @@ import {
 export { isAnchorOnlyLine, convertTwoLineNotationToBrackets, preprocessTwoLineLyrics, buildBeatLyricsMap, buildNormalizedPatternKey };
 export const TIME_ANCHOR_REGEX = /\[(?:M(\d+)[•·\.:])?([1-9]|1[0-2])\]/gi;
 const REST_OR_HOLD_SUB_RE = /(?<![\p{L}\d])0(?![\p{L}\d])|[_𝄽]/gu;
+// Recalage phonologique PT-BR V-CV sur badge intra-mot mal posé (ex: vir[1]ado -> vi[1]rado, jamais ter[1]ra ni pas[1]so)
+const MISPLACED_VC_BADGE_RE = /([aáàâãeéêèëiíïoóôõuúü])(nh|lh|ch|qu|gu|[bcdfgptv][rl]|[rlmnvdtbpccçgfzjx])(\[(?:M\d+[•·\.:])?(?:[1-9]|1[0-2])\])(?=[aáàâãeéêèëiíïoóôõuúü])/gi;
 
 export function computeMeasuresCountFromAnchors(timeAnchors: TimeAnchor[] | undefined, hasAnacrusis = false, fallbackMeasures: 1 | 2 | 3 | 4 = 1): 1 | 2 | 3 | 4 {
   if (!timeAnchors || timeAnchors.length === 0) return fallbackMeasures;
@@ -28,7 +30,7 @@ export interface ExtractedAnchorsResult {
 }
 
 export function extractTimeAnchors(rawInput: string, beatsPerMeasure = 4, forceThetic = false, grammarVersion = 1): ExtractedAnchorsResult {
-  const rawText = normalizeToadaTextV1ToV2(rawInput, { grammarVersion });
+  const rawText = normalizeToadaTextV1ToV2(rawInput, { grammarVersion }).replace(MISPLACED_VC_BADGE_RE, '$1$3$2');
   const matches: Array<{ beat: number; absMeasure?: number; index: number; fullLength: number }> = [], regex = /\[(?:M(\d+)[•·\.:])?([1-9]|1[0-2])\]/gi;
   let m: RegExpExecArray | null;
   while ((m = regex.exec(rawText)) !== null) matches.push({ absMeasure: m[1] ? parseInt(m[1], 10) : undefined, beat: parseInt(m[2], 10), index: m.index, fullLength: m[0].length });
@@ -64,7 +66,9 @@ export function extractTimeAnchors(rawInput: string, beatsPerMeasure = 4, forceT
     const isGluedToSyl = /^[\p{L}\p{M}]/u.test(chunk.replace(/\*/g, '').replace(/<\/?u\b[^>]*>/gi, ''));
     const isDownbeatLocked = !hasLeadingRest && !isRestSymbol && (isIntraWordBadgeBoundary(rawText, cur.index, cur.fullLength) || Boolean(prevAnchor?.hasLeadingRest) || isGluedToSyl);
     const hasTrailingPickup = k + 1 < matches.length && isIntraWordBadgeBoundary(rawText, matches[k + 1].index, matches[k + 1].fullLength);
-    const restCount = (trimmedChunk.match(REST_OR_HOLD_SUB_RE) || []).length, maxSlots = Math.max(1, 4 - restCount);
+    const explicitSilences = (trimmedChunk.match(/(?<![\p{L}\d])0(?![\p{L}\d])|𝄽/gu) || []).length;
+    const hasVowelPair = /\b[aáàâãeéêèëiíïoóôõuúü]+\s+[aáàâãeéêèëiíïoóôõuúü]+\b/i.test(trimmedChunk);
+    const maxSlots = Math.max(1, 4 - Math.max(explicitSilences, hasLeadingRest ? 1 : 0) - (hasVowelPair && trimmedChunk.includes('_') ? 1 : 0));
     const rawSlice = isRestSymbol ? '' : trimmedChunk.replace(REST_OR_HOLD_SUB_RE, ' ').replace(/\s+/g, ' ').trim();
     const rawSylls = rawSlice ? splitTextIntoLetraSyllables(rawSlice) : [];
     const syllables = rawSylls.length > maxSlots ? mergeSyllablesToImpulseCount(rawSylls, maxSlots) : rawSylls;
