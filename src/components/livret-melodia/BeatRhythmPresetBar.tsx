@@ -1,13 +1,13 @@
 /**
  * BeatRhythmPresetBar.tsx
- * Afficheur de Cellule Rythmique Clair par Temps (Docked Footer) :
- * - Temps 100 % silencieux : `· · · ·` calme + `Choisir rythme ▾` au survol
- * - Temps actif : 4 (ou 3) mini-pavés 1-clic au-dessus + badge 1 ligne + pop-over Cordel (< 125 lignes).
+ * Afficheur de Cellule Rythmique Clair par Temps (Docked Footer) avec ré-analyse 100 % Worker v3.0
+ * transmettant PCM, `beatDurationSec`, `vocalBounds`, `referenceMidiNotes` et `(grooveOffsetSec, alphaRubato)` (< 120 lignes).
  */
 import React, { useState, useCallback } from 'react';
 import type { VocalStepData, PitchCurvePoint } from '../../types/vocalPack.types';
 import type { ScaleType } from '../../audio/scaleQuantizer';
-import { reanalyzeNotesOnAlignedSyllables } from '../../audio/syllableGuidedPitchReanalyzer';
+import type { EffectiveVocalBounds } from '../../utils/ambitusStorage';
+import { reanalyzeSyllablesInWorker, isVocalDspCancelled } from '../../workers/vocalDspWorkerClient';
 import { useLanguage } from '../../i18n/LanguageContext';
 import {
   MARACATU_BEAT_PRESETS, applyBeatRhythmPreset, clearBeatToSilence, toggleBeatSubdivision, analyzeBeatRhythmCell,
@@ -20,7 +20,10 @@ export type { BeatRhythmPreset };
 
 interface BeatRhythmPresetBarProps {
   allSteps: VocalStepData[]; gridWidth: number; resPerBeat?: number; readOnly?: boolean;
-  pitchCurve?: PitchCurvePoint[]; gridStartSec?: number; stepDurationSec?: number;
+  pitchCurve?: PitchCurvePoint[]; rawPCM?: Float32Array; sampleRate?: number;
+  gridStartSec?: number; stepDurationSec?: number; beatDurationSec?: number; t1OffsetSec?: number;
+  vocalBounds?: Partial<EffectiveVocalBounds>; referenceMidiNotes?: number[] | null;
+  grooveOffsetSec?: number; alphaRubato?: number; referencePitchHz?: number; patternId?: string;
   tonic?: string; scaleType?: ScaleType; allowedPitchClasses?: Set<number> | null;
   onUpdateSteps: (newSteps: VocalStepData[], commit?: boolean) => void;
 }
@@ -33,18 +36,53 @@ function padClassName(state: SubdivVisualState): string {
 
 export const BeatRhythmPresetBar: React.FC<BeatRhythmPresetBarProps> = ({
   allSteps, gridWidth, resPerBeat = 4, readOnly = false,
-  pitchCurve, gridStartSec = 0, stepDurationSec = 0.17, tonic = 'C', scaleType = 'chromatic', allowedPitchClasses,
-  onUpdateSteps,
+  pitchCurve, rawPCM, sampleRate = 48000, gridStartSec = 0, stepDurationSec = 0.17, beatDurationSec, t1OffsetSec,
+  vocalBounds, referenceMidiNotes, grooveOffsetSec, alphaRubato, referencePitchHz, patternId,
+  tonic = 'C', scaleType = 'chromatic', allowedPitchClasses, onUpdateSteps,
 }) => {
   const { t, language } = useLanguage();
   const [openPop, setOpenPop] = useState<{ beatIndex: number; rect: DOMRect } | null>(null);
 
   const commitWithReanalysis = useCallback((updatedSteps: VocalStepData[]) => {
-    const reanalyzed = pitchCurve && pitchCurve.length > 0
-      ? reanalyzeNotesOnAlignedSyllables({ steps: updatedSteps, pitchCurve, gridStartSec, stepDurationSec, tonic, scaleType, allowedPitchClasses })
-      : updatedSteps;
-    onUpdateSteps(reanalyzed, true);
-  }, [pitchCurve, gridStartSec, stepDurationSec, tonic, scaleType, allowedPitchClasses, onUpdateSteps]);
+    const effBeatDur = beatDurationSec ?? stepDurationSec * resPerBeat;
+    const hasPcm = Boolean(rawPCM && rawPCM.length > 0);
+    const hasCurve = Boolean(pitchCurve && pitchCurve.length > 0);
+    if (!hasPcm && !hasCurve) {
+      onUpdateSteps(updatedSteps, true);
+      return;
+    }
+    reanalyzeSyllablesInWorker([{
+      id: patternId || 'beat_rhythm_bar',
+      steps: updatedSteps,
+      pitchCurve: pitchCurve || [],
+      extractCurveFromPcm: hasPcm && !hasCurve,
+      pcm: hasPcm ? rawPCM : null,
+      sampleRate,
+      gridStartSec,
+      stepDurationSec: effBeatDur / resPerBeat,
+      beatDurationSec: effBeatDur,
+      tonic,
+      scaleType,
+      allowedPitchClasses: allowedPitchClasses ? Array.from(allowedPitchClasses) : null,
+      vocalBounds,
+      referenceMidiNotes,
+      t1Sec: t1OffsetSec,
+      grooveOffsetSec,
+      alphaRubato,
+      referencePitchHz,
+    }], { dedupeKey: `beat_rhythm_${patternId || 'active'}` })
+      .then((res) => {
+        const out = res.items[0];
+        onUpdateSteps(out ? out.steps : updatedSteps, true);
+      })
+      .catch((err) => {
+        if (!isVocalDspCancelled(err)) onUpdateSteps(updatedSteps, true);
+      });
+  }, [
+    beatDurationSec, stepDurationSec, resPerBeat, rawPCM, pitchCurve, patternId, sampleRate,
+    gridStartSec, tonic, scaleType, allowedPitchClasses, vocalBounds, referenceMidiNotes,
+    t1OffsetSec, grooveOffsetSec, alphaRubato, referencePitchHz, onUpdateSteps,
+  ]);
 
   const togglePopover = (bIdx: number, btn: HTMLButtonElement) => {
     setOpenPop((prev) => (prev?.beatIndex === bIdx ? null : { beatIndex: bIdx, rect: btn.getBoundingClientRect() }));

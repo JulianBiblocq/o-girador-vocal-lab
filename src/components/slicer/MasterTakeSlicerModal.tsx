@@ -32,7 +32,7 @@ export const MasterTakeSlicerModal: React.FC<SlicerModalProps> = ({ isOpen, onCl
   const [isAssigning, setIsAssigning] = useState(false), [assignProgress, setAssignProgress] = useState<{ current: number; total: number } | null>(null);
   const [gridOffsetSec, setGridOffsetSec] = useState(0.1), [postAssignBanner, setPostAssignBanner] = useState<PostAssignBannerState | null>(null);
   const engine = useMemo(() => new SlicerAudioEngine(), []), fileInputRef = useRef<HTMLInputElement>(null), pendingLoadRoleRef = useRef<VocalRole>(defaultRole);
-  const single = useSlicerSingleController({ audio, defaultRole, engine, addPattern, updatePattern });
+  const single = useSlicerSingleController({ project, audio, defaultRole, engine, addPattern, updatePattern });
   const roleCounts = useMemo(() => computeRoleReadinessCounts(project.patterns), [project.patterns]);
   const hasPuxadorMaster = Boolean(getRoleSlicerSession(project.id, 'puxador')), hasCoroMaster = Boolean(getRoleSlicerSession(project.id, 'coro'));
 

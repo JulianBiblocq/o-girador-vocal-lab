@@ -1,10 +1,14 @@
 /**
  * commitTakeAsyncHelper.ts
  * Validation instantanée d'une prise vocale en Cabine (0 ms de gel UI sur A Fita)
- * suivie de l'analyse mélodique asynchrone en arrière-plan via le Web Worker DSP (< 85 lignes).
+ * suivie de l'analyse mélodique asynchrone complète v3.0 via le Web Worker DSP (< 95 lignes).
  */
 import type { TimeSignatureString } from '../../types/vocalPack.types';
 import type { VocalPatternItem, VocalAudioVariant } from '../../types/toadaProject.types';
+import type { EffectiveVocalBounds } from '../../utils/ambitusStorage';
+import type { ScaleType } from '../../audio/scaleQuantizer';
+import { resolveFreshTimeAnchors } from '../../utils/timeAnchorParser';
+import { buildPatternAnalysisFingerprint } from '../../utils/projectExtractionOptions';
 import { autoSnapT1ToVocalOnset } from '../../audio/vocalOnsetDetector';
 import { mergePunchInMeasure } from '../../audio/punchInMerger';
 import { getDefaultBeatResolutions } from '../../utils/alignmentMath';
@@ -25,6 +29,12 @@ export interface CommitRecordedTakeParams {
   hasAnacrusis: boolean;
   beatsPerMeasure: number;
   beatDuration: number;
+  vocalBounds?: Partial<EffectiveVocalBounds>;
+  referencePitchHz?: number;
+  tonic?: string;
+  scaleType?: ScaleType;
+  allowedPitchClasses?: number[] | null;
+  rawTxtCode?: string;
   updateVariant: (patternId: string, variantKey: string, partial: Partial<VocalAudioVariant>) => void;
   updatePattern?: (patternId: string, partial: Partial<VocalPatternItem>) => void;
   updatePatternAndVariant?: (patternId: string, variantKey: string, p: Partial<VocalPatternItem>, v: Partial<VocalAudioVariant>) => void;
@@ -49,10 +59,13 @@ export function commitRecordedTakeNonBlocking(params: CommitRecordedTakeParams):
     : rawCapturedPcm;
 
   const finalTotalSec = isPunchIn && existingRec ? existingRec.pcm.length / sr : totalRecordedSec;
+  const freshAnchors = resolveFreshTimeAnchors(
+    activePattern.rawLineCode, activePattern.timeAnchors, beatsPerMeasure, !hasAnacrusis, activePattern.assignedLyricsText, params.rawTxtCode
+  );
   const snappedT1 = isPunchIn && existingRec?.t1OffsetSec !== undefined
     ? existingRec.t1OffsetSec
     : autoSnapT1ToVocalOnset({
-        pcm, sampleRate: sr, bpm: effectiveBpm, timeAnchors: activePattern.timeAnchors,
+        pcm, sampleRate: sr, bpm: effectiveBpm, timeAnchors: freshAnchors,
         anacrusisSteps: activePattern.anacrusisSteps, mainSteps: activePattern.mainSteps,
         hasAnacrusis, beatsPerMeasure, expectedT1Sec: t1OffsetSec,
       });
@@ -62,7 +75,7 @@ export function commitRecordedTakeNonBlocking(params: CommitRecordedTakeParams):
   const isMainTake = activeVariant.speedRatio === 1.0 && activeVariant.pitchShiftSemitones === 0;
   const patUpdates: Partial<VocalPatternItem> = {
     ...(isMainTake ? { recordingResult: recResult, t1OffsetSec: snappedT1, trimStartSec: 0, trimEndSec: finalTotalSec, rawAudioSamples: pcm } : { t1OffsetSec: snappedT1 }),
-    pack: null, isMidiInitialized: false, midiLocked: false, hasCanonicalAlignment: false as any, correctedAudioSamples: null,
+    pack: null, isMidiInitialized: false, midiLocked: false, hasCanonicalAlignment: false, correctedAudioSamples: null,
   };
 
   if (updatePatternAndVariant) updatePatternAndVariant(activePattern.id, activeVariant.variantKey, patUpdates, varUpdates);
@@ -73,14 +86,23 @@ export function commitRecordedTakeNonBlocking(params: CommitRecordedTakeParams):
     rawPCM: pcm, sampleRate: sr, bpm: effectiveBpm, timeSignature, measuresCount, beatsPerMeasure,
     beatResolutions: activePattern.pack?.metadata.beatResolutions || getDefaultBeatResolutions(timeSignature),
     hasAnacrusis, trimStartSec: 0, trimEndSec: finalTotalSec, t1OffsetSec: snappedT1,
-    referencePitch: effectivePitch, pitchShiftSemitones: activeVariant.pitchShiftSemitones,
-    tessitura: activePattern.tessitura, assignedLyricsText: activePattern.assignedLyricsText,
-    timeAnchors: activePattern.timeAnchors, lowCutEnabled: activeVariant.lowCutEnabled,
-    enableTonePolish: activeVariant.enableTonePolish !== false, referenceMidiNotes: activePattern.referenceMidiNotes,
+    referencePitch: effectivePitch, referencePitchHz: params.referencePitchHz,
+    tonic: params.tonic, scaleType: params.scaleType, allowedPitchClasses: params.allowedPitchClasses,
+    pitchShiftSemitones: activeVariant.pitchShiftSemitones,
+    tessitura: activePattern.tessitura, vocalBounds: params.vocalBounds,
+    assignedLyricsText: activePattern.assignedLyricsText, timeAnchors: freshAnchors,
+    lowCutEnabled: activeVariant.lowCutEnabled, enableTonePolish: activeVariant.enableTonePolish !== false,
+    referenceMidiNotes: activePattern.referenceMidiNotes,
   }, { dedupeKey: `prise_extract_${activePattern.id}` }).then((res) => {
+    const fp = buildPatternAnalysisFingerprint({
+      pcmLength: pcm.length, t1OffsetSec: snappedT1, trimStartSec: 0, trimEndSec: finalTotalSec,
+      vocalBounds: params.vocalBounds, referencePitchHz: params.referencePitchHz,
+    });
     updatePattern?.(activePattern.id, {
       pack: res.pack, rawAudioSamples: res.cleanPCM, rawPitchCurve: res.pitchCurve, pitchCurve: res.pitchCurve,
-      anacrusisSteps: res.anacrusisSteps, mainSteps: res.mainSteps, isMidiInitialized: true,
+      anacrusisSteps: res.anacrusisSteps, mainSteps: res.mainSteps, timeAnchors: freshAnchors,
+      grooveOffsetSec: res.grooveOffsetSec, alphaRubato: res.alphaRubato, analysisFingerprint: fp,
+      hasCanonicalAlignment: true, isMidiInitialized: true, correctedAudioSamples: null,
     });
   }).catch((err) => { if (!isVocalDspCancelled(err)) console.warn('[commitTakeAsync] Worker error:', err); });
 }

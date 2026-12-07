@@ -4,6 +4,7 @@
  * Couvre les 4 familles : EXTRACT_MELODIC_DATA, REANALYZE_ALIGNED_SYLLABLES, RENDER_CORRECTED_OR_SHIFTED_VOICE, ENCODE_WAV.
  */
 import type { PitchCurvePoint, VocalStepData, MelodyneRegion } from '../types/vocalPack.types';
+import type { TimeAnchor } from '../types/toadaDocument.types';
 import type { TessituraRange } from '../types/tessitura.types';
 import type { EffectiveVocalBounds } from '../utils/ambitusStorage';
 import type { ScaleType } from '../audio/scaleQuantizer';
@@ -30,6 +31,7 @@ export interface ReanalyzeSyllablesBatchItem {
   totalDurationSec?: number;
   tessitura?: TessituraRange;
   vocalBounds?: Partial<EffectiveVocalBounds>;
+  referencePitchHz?: number;
   gridStartSec?: number;
   stepDurationSec?: number;
   beatDurationSec?: number;
@@ -39,7 +41,21 @@ export interface ReanalyzeSyllablesBatchItem {
   referenceMidiNotes?: number[] | null;
   t1Sec?: number;
   deltaT0Sec?: number;
+  grooveOffsetSec?: number;
   alphaRubato?: number;
+  estimateGrooveInWorker?: boolean;
+  reuseAnalyticalCurveIfAvailable?: boolean;
+  rawRecordingPcm?: Float32Array | null;
+  recordingSampleRate?: number;
+  recordingT1OffsetSec?: number;
+  trimStartSec?: number;
+  trimEndSec?: number;
+  bpm?: number;
+  beatsPerMeasure?: number;
+  measuresCount?: number;
+  hasAnacrusis?: boolean;
+  subdivPerBeat?: number;
+  timeAnchors?: TimeAnchor[];
 }
 
 export interface ReanalyzeSyllablesTaskPayload {
@@ -50,6 +66,8 @@ export interface ReanalyzeSyllablesItemResult {
   id: string;
   steps: VocalStepData[];
   pitchCurve: PitchCurvePoint[];
+  grooveOffsetSec?: number;
+  alphaRubato?: number;
 }
 
 export interface ReanalyzeSyllablesTaskResult {

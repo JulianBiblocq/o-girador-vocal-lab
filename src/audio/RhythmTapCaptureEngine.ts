@@ -6,7 +6,7 @@
 import type { PitchCurvePoint, VocalStepData } from '../types/vocalPack.types';
 import type { TimeAnchor } from '../types/toadaDocument.types';
 import type { RhythmTapEvent } from '../hooks/useWebMidiInput';
-import { computeTrimmedMedianMidi } from './pitchStepSegmentation';
+import { computeVowelCoreMidi } from './pitchStepSegmentation';
 import { snapMidiToScale } from './scaleQuantizer';
 import { assignSyllablesStrictlyToExistingBricks } from '../utils/syllableAligner';
 import { midiToNoteName } from '../utils/noteUtils';
@@ -62,7 +62,7 @@ export function convertTapsToSteps(params: ConvertTapsToStepsParams): { steps: V
     if (useMidiPitches && tap.midiNote && tap.midiNote >= 24 && tap.midiNote <= 108) targetMidi = tap.midiNote;
     else {
       const s0 = gridStartSec + startStep * stepDurationSec, s1 = gridStartSec + Math.max(startStep + 1, endStep + 1) * stepDurationSec;
-      const local = computeTrimmedMedianMidi(pitchCurve, s0, s1, 0.15) ?? computeTrimmedMedianMidi(pitchCurve, s0 - 0.04, s1 + 0.04, 0.15);
+      const local = computeVowelCoreMidi(pitchCurve, s0, s1) ?? computeVowelCoreMidi(pitchCurve, s0 - 0.04, s1 + 0.04);
       const rawMidiFloat = local ? local.midiFloat : lastFallbackMidi;
       targetMidi = allowedPitchClasses && allowedPitchClasses.size > 0 ? snapMidiToScale(rawMidiFloat, allowedPitchClasses) : Math.round(rawMidiFloat);
     }

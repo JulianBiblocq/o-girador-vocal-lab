@@ -1,16 +1,18 @@
 /**
  * toadaSyncService.ts
- * Service de re-synchronisation unifiée non destructive depuis Firestore Organizador & Sequenciador `/toada_packs` (< 140 lignes).
- * Apparie par cardIndex (puis clé normalisée), recalcule l'alignement syllabique et synchronise transpositionSemitones / troupeKey.
+ * Service de re-synchronisation unifiée non destructive depuis Firestore Organizador & Sequenciador `/toada_packs` (< 170 lignes).
+ * Préserve `referenceMidiNotes`, transmet `vocalBounds`/`referencePitchHz`/`allowedPitchClasses` et délègue au Worker v3.0 côté navigateur.
  */
-import { type ToadaProject, DEFAULT_TOADA_BPM } from '../types/toadaProject.types';
+import { type ToadaProject, type VocalPatternItem, DEFAULT_TOADA_BPM } from '../types/toadaProject.types';
 import { fetchOrganizadorToadas, fetchOrganizadorToadaById, fetchToadaPackById, type ToadaDocument } from '../services/firebaseClient';
 import { normalizeSongTitle } from './varalSongFilter';
 import { parseToadaDocument } from './toadaSheetParser';
 import { generateToadaFromSheet } from './toadaConductorGenerator';
 import { getBeatsPerMeasure } from './musicalMath';
 import { getDefaultBeatResolutions } from './alignmentMath';
-import { extractPatternMelodicData } from '../audio/melodicExtractionHelper';
+import { resolveProjectExtractionOptions, buildPatternAnalysisFingerprint } from './projectExtractionOptions';
+import { extractPatternMelodicData, type ExtractMelodicParams, type ExtractMelodicResult } from '../audio/melodicExtractionHelper';
+import { extractMelodicDataInWorker } from '../workers/vocalDspWorkerClient';
 import { parseStoredScaleString } from '../audio/projectScaleAnalyzer';
 import { applyDualScaleToProject, computeSemitoneDistance, resolveProjectDualScale } from './scaleTranspositionHelper';
 import { buildSyncedPatternMatchMap, mergeCloudOnlyMatchedPattern } from './patternTakeMatcher';
@@ -33,55 +35,64 @@ export function applySequenciadorPackTranspositionToProject(
   return applyDualScaleToProject(project, sungRoot, sungMode, nextSt ?? currentDual.transpositionSemitones, currentDual.sungReferencePitch, 'fr');
 }
 
-export function mergeSyncedToadaDocIntoProject(
-  project: ToadaProject,
-  doc: ToadaDocument
-): { updatedProject: ToadaProject; toastMessage: string } {
+function buildSyncedBaseProject(project: ToadaProject, doc: ToadaDocument): { freshProject: ToadaProject; targetBpm: number; beatsPerMeasure: number; defaultResolutions: number[]; matchMap: Map<string, VocalPatternItem> } {
   const parsed = parseToadaDocument(doc, 'puxador');
   const targetBpm = Number(doc.bpmDefaut || (doc as any).bpm || (doc as any).tempo || parsed.docMeta?.bpmDefaut || project.bpm || DEFAULT_TOADA_BPM);
   const freshProject = generateToadaFromSheet(project, parsed, { bpm: targetBpm });
   freshProject.bpm = targetBpm;
+  return {
+    freshProject, targetBpm,
+    beatsPerMeasure: getBeatsPerMeasure(freshProject.timeSignature),
+    defaultResolutions: getDefaultBeatResolutions(freshProject.timeSignature),
+    matchMap: buildSyncedPatternMatchMap(freshProject.patterns, project.patterns),
+  };
+}
 
-  const beatsPerMeasure = getBeatsPerMeasure(freshProject.timeSignature);
-  const defaultResolutions = getDefaultBeatResolutions(freshProject.timeSignature);
-  const matchMap = buildSyncedPatternMatchMap(freshProject.patterns, project.patterns);
-
-  freshProject.patterns = freshProject.patterns.map((newPat) => {
-    const matched = matchMap.get(newPat.id);
-
-    if (matched && matched.recordingResult && matched.recordingResult.pcm?.length > 0) {
-      const rec = matched.recordingResult;
-      const hasAnacrusis = newPat.hasAnacrusis !== false;
-      const beatResolutions = matched.pack?.metadata.beatResolutions || defaultResolutions;
-      const melodic = extractPatternMelodicData({
-        rawPCM: rec.pcm, sampleRate: rec.sampleRate, bpm: targetBpm,
-        timeSignature: freshProject.timeSignature, measuresCount: newPat.measuresCount,
-        beatsPerMeasure, beatResolutions, hasAnacrusis,
-        trimStartSec: matched.trimStartSec, trimEndSec: matched.trimEndSec,
-        referencePitch: matched.referencePitch || 'C4', tessitura: matched.tessitura,
-        assignedLyricsText: newPat.assignedLyricsText, timeAnchors: newPat.timeAnchors,
-        lowCutEnabled: matched.lowCutEnabled !== false, enableTonePolish: matched.enableTonePolish !== false,
-        t1OffsetSec: matched.t1OffsetSec ?? rec.t1OffsetSec,
-      });
-
-      return {
-        ...newPat, baseBpm: targetBpm, bpm: targetBpm,
-        referencePitch: matched.referencePitch || newPat.referencePitch, tessitura: matched.tessitura,
-        variants: matched.variants, activeVariantKey: matched.activeVariantKey,
-        recordingResult: matched.recordingResult, rawAudioSamples: melodic.cleanPCM,
-        correctedAudioSamples: matched.correctedAudioSamples, melodyneRegions: matched.melodyneRegions,
-        trimStartSec: matched.trimStartSec, trimEndSec: matched.trimEndSec,
-        t1OffsetSec: matched.t1OffsetSec ?? rec.t1OffsetSec,
-        lowCutEnabled: matched.lowCutEnabled, enableTonePolish: matched.enableTonePolish,
-        pack: melodic.pack, rawPitchCurve: melodic.pitchCurve, pitchCurve: melodic.pitchCurve,
-        anacrusisSteps: melodic.anacrusisSteps, mainSteps: melodic.mainSteps,
-        isMidiInitialized: true, midiLocked: true,
-      };
-    }
-    if (matched) return mergeCloudOnlyMatchedPattern(newPat, matched, targetBpm);
-    return { ...newPat, baseBpm: targetBpm, bpm: targetBpm };
+function buildSyncedPatternExtractParams(
+  freshProject: ToadaProject, newPat: VocalPatternItem, matched: VocalPatternItem, targetBpm: number, beatsPerMeasure: number, defaultResolutions: number[]
+): { extractParams: ExtractMelodicParams; fingerprint: string } {
+  const rec = matched.recordingResult!;
+  const opts = resolveProjectExtractionOptions(freshProject, matched);
+  const t1 = matched.t1OffsetSec ?? rec.t1OffsetSec;
+  const extractParams: ExtractMelodicParams = {
+    rawPCM: rec.pcm, sampleRate: rec.sampleRate, bpm: targetBpm,
+    timeSignature: freshProject.timeSignature, measuresCount: newPat.measuresCount,
+    beatsPerMeasure, beatResolutions: matched.pack?.metadata.beatResolutions || defaultResolutions,
+    hasAnacrusis: newPat.hasAnacrusis !== false, trimStartSec: matched.trimStartSec, trimEndSec: matched.trimEndSec,
+    referencePitch: matched.referencePitch || 'C4', referencePitchHz: opts.referencePitchHz,
+    tonic: opts.tonic, scaleType: opts.scaleType, allowedPitchClasses: opts.allowedPitchClasses,
+    tessitura: matched.tessitura, vocalBounds: opts.vocalBounds,
+    assignedLyricsText: newPat.assignedLyricsText, timeAnchors: newPat.timeAnchors,
+    lowCutEnabled: matched.lowCutEnabled !== false, enableTonePolish: matched.enableTonePolish !== false,
+    t1OffsetSec: t1, referenceMidiNotes: matched.referenceMidiNotes,
+  };
+  const fingerprint = buildPatternAnalysisFingerprint({
+    pcmLength: rec.pcm.length, t1OffsetSec: t1, trimStartSec: matched.trimStartSec, trimEndSec: matched.trimEndSec,
+    vocalBounds: opts.vocalBounds, referencePitchHz: opts.referencePitchHz,
   });
+  return { extractParams, fingerprint };
+}
 
+function applySyncedPatternMelodic(newPat: VocalPatternItem, matched: VocalPatternItem, targetBpm: number, melodic: ExtractMelodicResult, fingerprint: string): VocalPatternItem {
+  const rec = matched.recordingResult!;
+  return {
+    ...newPat, baseBpm: targetBpm, bpm: targetBpm,
+    referencePitch: matched.referencePitch || newPat.referencePitch, tessitura: matched.tessitura,
+    referenceMidiNotes: matched.referenceMidiNotes,
+    variants: matched.variants, activeVariantKey: matched.activeVariantKey,
+    recordingResult: matched.recordingResult, rawAudioSamples: melodic.cleanPCM,
+    correctedAudioSamples: null, melodyneRegions: [],
+    trimStartSec: matched.trimStartSec, trimEndSec: matched.trimEndSec,
+    t1OffsetSec: matched.t1OffsetSec ?? rec.t1OffsetSec,
+    lowCutEnabled: matched.lowCutEnabled, enableTonePolish: matched.enableTonePolish,
+    pack: melodic.pack, rawPitchCurve: melodic.pitchCurve, pitchCurve: melodic.pitchCurve,
+    anacrusisSteps: melodic.anacrusisSteps, mainSteps: melodic.mainSteps,
+    grooveOffsetSec: melodic.grooveOffsetSec, alphaRubato: melodic.alphaRubato, analysisFingerprint: fingerprint,
+    hasCanonicalAlignment: true, isMidiInitialized: true, midiLocked: true,
+  };
+}
+
+function finalizeSyncedProject(project: ToadaProject, freshProject: ToadaProject, doc: ToadaDocument, targetBpm: number): { updatedProject: ToadaProject; toastMessage: string } {
   freshProject.toadaMeta = { ...(project.toadaMeta || {}), ...doc, bpmDefaut: targetBpm };
   const withDual = applySequenciadorPackTranspositionToProject(freshProject, {
     transpositionSemitones: doc.transpositionSemitones ?? project.transpositionSemitones,
@@ -91,19 +102,44 @@ export function mergeSyncedToadaDocIntoProject(
     sungScaleMode: doc.sungScaleMode || project.sungScaleMode,
     troupeScaleRoot: doc.troupeScaleRoot || project.troupeScaleRoot,
   });
-  const toastMessage = `Toada « ${doc.titre} » synchronisée (${withDual.patterns.length} blocs • Troupe : ${withDual.toadaMeta?.tonaliteDefaut || 'Auto'}) !`;
-  return { updatedProject: withDual, toastMessage };
+  return { updatedProject: withDual, toastMessage: `Toada « ${doc.titre} » synchronisée (${withDual.patterns.length} blocs • Troupe : ${withDual.toadaMeta?.tonaliteDefaut || 'Auto'}) !` };
+}
+
+export function mergeSyncedToadaDocIntoProject(project: ToadaProject, doc: ToadaDocument): { updatedProject: ToadaProject; toastMessage: string } {
+  const { freshProject, targetBpm, beatsPerMeasure, defaultResolutions, matchMap } = buildSyncedBaseProject(project, doc);
+  freshProject.patterns = freshProject.patterns.map((newPat) => {
+    const matched = matchMap.get(newPat.id);
+    if (matched && matched.recordingResult && matched.recordingResult.pcm?.length > 0) {
+      const { extractParams, fingerprint } = buildSyncedPatternExtractParams(freshProject, newPat, matched, targetBpm, beatsPerMeasure, defaultResolutions);
+      return applySyncedPatternMelodic(newPat, matched, targetBpm, extractPatternMelodicData(extractParams), fingerprint);
+    }
+    if (matched) return mergeCloudOnlyMatchedPattern(newPat, matched, targetBpm);
+    return { ...newPat, baseBpm: targetBpm, bpm: targetBpm };
+  });
+  return finalizeSyncedProject(project, freshProject, doc, targetBpm);
+}
+
+export async function mergeSyncedToadaDocIntoProjectAsync(project: ToadaProject, doc: ToadaDocument): Promise<{ updatedProject: ToadaProject; toastMessage: string }> {
+  const { freshProject, targetBpm, beatsPerMeasure, defaultResolutions, matchMap } = buildSyncedBaseProject(project, doc);
+  freshProject.patterns = await Promise.all(freshProject.patterns.map(async (newPat) => {
+    const matched = matchMap.get(newPat.id);
+    if (matched && matched.recordingResult && matched.recordingResult.pcm?.length > 0) {
+      const { extractParams, fingerprint } = buildSyncedPatternExtractParams(freshProject, newPat, matched, targetBpm, beatsPerMeasure, defaultResolutions);
+      return applySyncedPatternMelodic(newPat, matched, targetBpm, await extractMelodicDataInWorker(extractParams), fingerprint);
+    }
+    if (matched) return mergeCloudOnlyMatchedPattern(newPat, matched, targetBpm);
+    return { ...newPat, baseBpm: targetBpm, bpm: targetBpm };
+  }));
+  return finalizeSyncedProject(project, freshProject, doc, targetBpm);
 }
 
 export async function syncProjectWithOrganizador(
-  project: ToadaProject,
-  groupId?: string | null
+  project: ToadaProject, groupId?: string | null
 ): Promise<{ updatedProject: ToadaProject; toastMessage: string } | null> {
   const targetId = project.toadaMeta?.id || project.id;
   const projectTitle = project.title || project.toadaMeta?.titre;
   const effectiveGroupId = groupId || project.toadaMeta?.groupId;
   let doc: ToadaDocument | null = null;
-
   try {
     if (targetId) doc = await fetchOrganizadorToadaById(targetId, effectiveGroupId, projectTitle);
     if (!doc && projectTitle) {
@@ -122,6 +158,5 @@ export async function syncProjectWithOrganizador(
   } catch (err) {
     console.warn('[toadaSyncService] Échec récupération Organizador :', err);
   }
-
-  return doc ? mergeSyncedToadaDocIntoProject(project, doc) : null;
+  return doc ? mergeSyncedToadaDocIntoProjectAsync(project, doc) : null;
 }

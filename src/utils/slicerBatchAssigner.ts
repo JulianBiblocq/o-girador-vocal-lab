@@ -10,6 +10,8 @@ import { getDefaultBeatResolutions } from './alignmentMath';
 import { extractPatternMelodicData, type ExtractMelodicParams, type ExtractMelodicResult } from '../audio/melodicExtractionHelper';
 import { extractMelodicDataInWorker } from '../workers/vocalDspWorkerClient';
 import { calculateSliceMetricT1Sec } from './slicerAlignmentHelper';
+import { resolveFreshTimeAnchors } from './timeAnchorParser';
+import { resolveProjectExtractionOptions, buildPatternAnalysisFingerprint } from './projectExtractionOptions';
 import { applyUpdateVariant } from './variantContextOps';
 import { propagateSourceUpdatesToLinkedPatterns } from './patternMirrorHelper';
 
@@ -27,6 +29,7 @@ interface PreparedBatchJob {
   targetId: string; targetPattern: VocalPatternItem; segment: SliceSegment; slicedPCM: Float32Array;
   bpm: number; measuresCount: 1 | 2 | 3 | 4; hasAnacrusis: boolean;
   trimStartSec: number; trimEndSec: number; t1OffsetSec: number; extractParams: ExtractMelodicParams;
+  analysisFingerprint: string; effectiveAnchors: any;
 }
 
 function prepareBatchJobs(options: BatchAssignOptions) {
@@ -69,13 +72,21 @@ function prepareBatchJobs(options: BatchAssignOptions) {
     const slicedPCM = masterPCM.slice(sStart, sEnd), bufferStartSec = sStart / sampleRate;
     const t1OffsetSec = Math.max(0, metricT1Sec - bufferStartSec), trimStartSec = Math.max(0, segment.startSec - bufferStartSec);
     const trimEndSec = Math.min(slicedPCM.length / sampleRate, Math.max(trimStartSec + 0.1, segment.endSec - bufferStartSec));
+    const opts = resolveProjectExtractionOptions(workingProject, targetPattern);
+    const effectiveAnchors = resolveFreshTimeAnchors(targetPattern.rawLineCode, targetPattern.timeAnchors, beatsPerMeasure, !hasAnacrusis, targetPattern.assignedLyricsText);
+    const analysisFingerprint = buildPatternAnalysisFingerprint({
+      pcmLength: slicedPCM.length, t1OffsetSec, trimStartSec, trimEndSec, vocalBounds: opts.vocalBounds, referencePitchHz: opts.referencePitchHz,
+    });
     jobs.push({
       targetId, targetPattern, segment, slicedPCM, bpm, measuresCount, hasAnacrusis, trimStartSec, trimEndSec, t1OffsetSec,
+      analysisFingerprint, effectiveAnchors,
       extractParams: {
         rawPCM: slicedPCM, sampleRate, bpm, timeSignature: workingProject.timeSignature, measuresCount, beatsPerMeasure,
         beatResolutions: targetPattern.pack?.metadata.beatResolutions || defaultResolutions, hasAnacrusis,
-        trimStartSec, trimEndSec, referencePitch: targetPattern.referencePitch ?? 'C4', pitchShiftSemitones: 0,
-        tessitura: targetPattern.tessitura, assignedLyricsText: targetPattern.assignedLyricsText, timeAnchors: targetPattern.timeAnchors,
+        trimStartSec, trimEndSec, referencePitch: targetPattern.referencePitch ?? 'C4', referencePitchHz: opts.referencePitchHz,
+        tonic: opts.tonic, scaleType: opts.scaleType, allowedPitchClasses: opts.allowedPitchClasses, pitchShiftSemitones: 0,
+        tessitura: targetPattern.tessitura, vocalBounds: opts.vocalBounds,
+        assignedLyricsText: targetPattern.assignedLyricsText, timeAnchors: effectiveAnchors,
         lowCutEnabled: targetPattern.lowCutEnabled !== false, enableTonePolish: targetPattern.enableTonePolish !== false,
         t1OffsetSec, referenceMidiNotes: targetPattern.referenceMidiNotes,
       },
@@ -85,14 +96,15 @@ function prepareBatchJobs(options: BatchAssignOptions) {
 }
 
 function commitJobToProject(workingProject: ToadaProject, job: PreparedBatchJob, res: ExtractMelodicResult, options: BatchAssignOptions): ToadaProject {
-  const { targetId, targetPattern, segment, slicedPCM, bpm, measuresCount, hasAnacrusis, trimStartSec, trimEndSec, t1OffsetSec } = job;
+  const { targetId, targetPattern, segment, slicedPCM, bpm, measuresCount, hasAnacrusis, trimStartSec, trimEndSec, t1OffsetSec, analysisFingerprint, effectiveAnchors } = job;
   const activeVarKey = targetPattern.activeVariantKey || 'spd100_pit0';
   const varPartial = { recordingResult: { pcm: slicedPCM, sampleRate: options.sampleRate, t1OffsetSec, recordedBpm: bpm }, trimStartSec, trimEndSec, t1OffsetSec };
   const patPartial: Partial<VocalPatternItem> = {
     baseBpm: bpm, bpm, measuresCount, hasAnacrusis, anacrusisBeats: segment.anacrusisBeats, pack: res.pack, rawAudioSamples: res.cleanPCM,
     recordingResult: varPartial.recordingResult, trimStartSec, trimEndSec, t1OffsetSec, rawPitchCurve: res.pitchCurve, pitchCurve: res.pitchCurve,
-    anacrusisSteps: res.anacrusisSteps, mainSteps: res.mainSteps, isMidiInitialized: true, midiLocked: true,
-    hasCanonicalAlignment: true as any, correctedAudioSamples: null, melodyneRegions: [],
+    anacrusisSteps: res.anacrusisSteps, mainSteps: res.mainSteps, timeAnchors: effectiveAnchors ?? targetPattern.timeAnchors,
+    grooveOffsetSec: res.grooveOffsetSec, alphaRubato: res.alphaRubato, analysisFingerprint,
+    isMidiInitialized: true, midiLocked: true, hasCanonicalAlignment: true, correctedAudioSamples: null, melodyneRegions: [],
     stepStatus: { ...(targetPattern.stepStatus || {}), recorded: true, trimmed: true },
   };
   let nextProj = applyUpdateVariant(workingProject, targetId, activeVarKey, varPartial);

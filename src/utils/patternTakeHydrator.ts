@@ -8,8 +8,10 @@ import type { RecoveryTake } from './takeRecoveryTypes';
 import { getBeatsPerMeasure } from './musicalMath';
 import { getDefaultBeatResolutions } from './alignmentMath';
 import { getPatternT1OffsetSec } from './anacrusisTimingHelper';
+import { resolveFreshTimeAnchors } from './timeAnchorParser';
+import { resolveProjectExtractionOptions, buildPatternAnalysisFingerprint } from './projectExtractionOptions';
 import { autoSnapT1ToVocalOnset } from '../audio/vocalOnsetDetector';
-import { extractPatternMelodicData } from '../audio/melodicExtractionHelper';
+import { extractMelodicDataInWorker } from '../workers/vocalDspWorkerClient';
 import { propagateSourceUpdatesToLinkedPatterns } from './patternMirrorHelper';
 
 export async function decodeRemoteWavToMonoPcm(url: string): Promise<{ pcm: Float32Array; sampleRate: number; durationSec: number }> {
@@ -54,13 +56,20 @@ export async function hydratePatternWithRecoveryTake(
 
   const trimStartSec = 0, trimEndSec = durationSec;
   const beatResolutions = pattern.pack?.metadata.beatResolutions || getDefaultBeatResolutions(project.timeSignature);
-  const melodic = extractPatternMelodicData({
+  const freshAnchors = resolveFreshTimeAnchors(pattern.rawLineCode, pattern.timeAnchors, beatsPerMeasure, !hasAnacrusis, pattern.assignedLyricsText);
+  const opts = resolveProjectExtractionOptions(project, pattern);
+  const melodic = await extractMelodicDataInWorker({
     rawPCM: pcm, sampleRate, bpm, timeSignature: project.timeSignature, measuresCount: pattern.measuresCount,
     beatsPerMeasure, beatResolutions, hasAnacrusis, trimStartSec, trimEndSec, t1OffsetSec,
-    referencePitch: pattern.referencePitch || 'C4', tessitura: pattern.tessitura,
-    assignedLyricsText: pattern.assignedLyricsText, timeAnchors: pattern.timeAnchors,
+    referencePitch: pattern.referencePitch || 'C4', referencePitchHz: opts.referencePitchHz,
+    tonic: opts.tonic, scaleType: opts.scaleType, allowedPitchClasses: opts.allowedPitchClasses,
+    tessitura: pattern.tessitura, vocalBounds: opts.vocalBounds,
+    assignedLyricsText: pattern.assignedLyricsText, timeAnchors: freshAnchors,
     lowCutEnabled: pattern.lowCutEnabled !== false, enableTonePolish: pattern.enableTonePolish !== false,
     referenceMidiNotes: pattern.referenceMidiNotes,
+  });
+  const analysisFingerprint = buildPatternAnalysisFingerprint({
+    pcmLength: pcm.length, t1OffsetSec, trimStartSec, trimEndSec, vocalBounds: opts.vocalBounds, referencePitchHz: opts.referencePitchHz,
   });
 
   const rec = { pcm, sampleRate, recordedBpm: bpm, t1OffsetSec };
@@ -82,6 +91,10 @@ export async function hydratePatternWithRecoveryTake(
     pitchCurve: melodic.pitchCurve,
     anacrusisSteps: melodic.anacrusisSteps,
     mainSteps: melodic.mainSteps,
+    timeAnchors: freshAnchors,
+    grooveOffsetSec: melodic.grooveOffsetSec,
+    alphaRubato: melodic.alphaRubato,
+    analysisFingerprint,
     isMidiInitialized: true,
     hasCanonicalAlignment: true,
     stepStatus: { ...(pattern.stepStatus || {}), recorded: true, trimmed: true },

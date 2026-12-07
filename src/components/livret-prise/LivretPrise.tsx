@@ -27,6 +27,7 @@ import { ContinuousPrompterBanner } from './ContinuousPrompterBanner';
 import { useContinuousTakeController } from './useContinuousTakeController';
 import { usePriseRecorder } from './usePriseRecorder';
 import { getBeatsPerMeasure, transposePitchNote } from '../../utils/musicalMath';
+import { resolveProjectExtractionOptions } from '../../utils/projectExtractionOptions';
 
 export const LivretPrise: React.FC = () => {
   const { project, activePattern, activeVariant, updatePattern, updateVariant, updatePatternAndVariant, cueMode, getPreviousConductorPattern, loadProject } = useToadaProject();
@@ -50,6 +51,7 @@ export const LivretPrise: React.FC = () => {
   const timeSignature = project.timeSignature, measuresCount = activePattern.measuresCount, hasAnacrusis = activePattern.hasAnacrusis !== false;
   const beatsPerMeasure = getBeatsPerMeasure(timeSignature), effectiveBpm = Math.max(30, Math.round(bpm * activeVariant.speedRatio));
   const effectivePitch = useMemo(() => transposePitchNote(referencePitch, activeVariant.pitchShiftSemitones), [referencePitch, activeVariant.pitchShiftSemitones]);
+  const extractionOpts = useMemo(() => resolveProjectExtractionOptions(project, activePattern), [project, activePattern]);
   const beatDuration = 60 / effectiveBpm;
 
   const { isCycleActive, handleToggleRecord, peakDb, registerPeakListener, hasClipped, resetClipIndicator } = usePriseRecorder({
@@ -57,7 +59,7 @@ export const LivretPrise: React.FC = () => {
     projectPatterns: project.patterns, timeSignature, measuresCount, hasAnacrusis,
     beatsPerMeasure, beatDuration, effectiveBpm, effectivePitch, listeningMode,
     selectedDeviceId, selectedOutputDeviceId, updateVariant, updatePattern, updatePatternAndVariant, recordedSampleRate,
-    setRecordedSampleRate, activeLivret, harmonyConfig: project.harmonyConfig, referencePitchHz: project.referencePitchHz,
+    setRecordedSampleRate, activeLivret, harmonyConfig: project.harmonyConfig, referencePitchHz: project.referencePitchHz, extractionOpts,
     comfortPreset, comfortMix, backingInHeadphones, punchMeasureIndex,
   });
 

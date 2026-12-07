@@ -10,7 +10,11 @@ import {
   SCALE_DEFINITIONS, buildAllowedPitchClasses, estimateGlobalTuningOffset,
   applyScaleToSteps, getTonicSemitone, type ScaleType,
 } from './scaleQuantizer';
-import { recalibrateBricksToLocalPitchCurve } from './pitchStepSegmentation';
+import { reanalyzeNotesOnAlignedSyllables } from './syllableGuidedPitchReanalyzer';
+import { getEffectiveVocalBounds } from '../utils/ambitusStorage';
+import { getPatternT1OffsetSec } from '../utils/anacrusisTimingHelper';
+import { getBeatsPerMeasure } from '../utils/musicalMath';
+import { sanitizePitchHz } from '../utils/pitchHzContract';
 import { NOTE_NAMES } from '../utils/noteUtils';
 import {
   SOLFEGE_NOTE_NAMES, SOLFEGE_NOTE_NAMES_BR,
@@ -31,7 +35,7 @@ export interface ProjectScaleAnalysisResult {
   analyzedPatternsCount: number; totalVoicedFrames: number; updatedPatterns: VocalPatternItem[];
 }
 
-export function analyzeFullProjectScale(patterns: VocalPatternItem[], lang: 'fr' | 'br' = 'fr'): ProjectScaleAnalysisResult {
+export function analyzeFullProjectScale(patterns: VocalPatternItem[], lang: 'fr' | 'br' = 'fr', referencePitchHz?: number): ProjectScaleAnalysisResult {
   const allPoints: PitchCurvePoint[] = [], phraseCurves: PitchCurvePoint[][] = [];
   let analyzedPatternsCount = 0;
 
@@ -43,7 +47,11 @@ export function analyzeFullProjectScale(patterns: VocalPatternItem[], lang: 'fr'
       const sr = pat.recordingResult?.sampleRate || varRec?.sampleRate || 44100;
       if (pcm && pcm.length > 0) {
         const dur = pcm.length / sr;
-        curve = extractContinuousPitchCurve(pcm, { sampleRate: sr, totalDurationSec: dur, trimStartSec: pat.trimStartSec || 0, trimEndSec: pat.trimEndSec > 0 ? pat.trimEndSec : dur, tessitura: pat.tessitura });
+        curve = extractContinuousPitchCurve(pcm, {
+          sampleRate: sr, totalDurationSec: dur, trimStartSec: pat.trimStartSec || 0,
+          trimEndSec: pat.trimEndSec > 0 ? pat.trimEndSec : dur, tessitura: pat.tessitura,
+          vocalBounds: getEffectiveVocalBounds(pat.tessitura), referencePitchHz,
+        });
       }
     }
     const valid = curve.filter((p) => p.midiFloat >= 36 && p.midiFloat <= 96);
@@ -106,12 +114,32 @@ export function applyDetectedScaleToProject(project: ToadaProject, tonic: string
   const sungLabel = formatProjectScaleLabel(cleanTonic, scaleType, lang);
   const troupeLabel = formatProjectScaleLabel(troupeTonic, scaleType, lang);
   const allowed = scaleType === 'chromatic' ? null : buildAllowedPitchClasses(cleanTonic, scaleType);
+  const beatsPerMeasure = getBeatsPerMeasure(project.timeSignature);
+  const refPitchHz = sanitizePitchHz(project.referencePitchHz ?? project.toadaMeta?.referencePitchHz);
   const patterns = project.patterns.map((pat) => {
     const hasAnac = pat.hasAnacrusis !== false, all = hasAnac ? [...(pat.anacrusisSteps || []), ...(pat.mainSteps || [])] : (pat.mainSteps || []);
     if (all.length === 0) return { ...pat, referencePitch: refPitch };
-    const bpm = pat.bpm ?? pat.baseBpm ?? project.bpm ?? 88, stepDur = (60 / bpm) / 4, t1Off = hasAnac ? 4 * (60 / bpm) : 0.15;
-    const curve = pat.rawPitchCurve?.length ? pat.rawPitchCurve : (pat.pitchCurve || []);
-    const req = curve.length > 0 ? recalibrateBricksToLocalPitchCurve(all, curve, hasAnac ? 0 : t1Off, stepDur, cleanTonic, scaleType, 0, allowed) : applyScaleToSteps(all, cleanTonic, scaleType);
+    const bpm = pat.bpm ?? pat.baseBpm ?? project.bpm ?? 88;
+    const resPerBeat = pat.pack?.metadata.beatResolutions?.[0] || 4;
+    const beatDurationSec = 60 / Math.max(30, bpm);
+    const measureDurationSec = beatsPerMeasure * beatDurationSec;
+    const t1Off = getPatternT1OffsetSec(hasAnac, measureDurationSec, !pat.recordingResult?.pcm?.length ? pat.t1OffsetSec : undefined);
+    const gridStartSec = hasAnac ? t1Off - measureDurationSec : t1Off;
+    const pcm = pat.rawAudioSamples?.length ? pat.rawAudioSamples : null;
+    const sr = pat.pack?.audio?.sampleRate || pat.recordingResult?.sampleRate || 44100;
+    const vocalBounds = getEffectiveVocalBounds(pat.tessitura);
+    let curve = pat.rawPitchCurve?.length ? pat.rawPitchCurve : (pat.pitchCurve || []);
+    if (curve.length === 0 && pcm) {
+      curve = extractContinuousPitchCurve(pcm, { sampleRate: sr, totalDurationSec: pcm.length / sr, vocalBounds, referencePitchHz: refPitchHz });
+    }
+    const req = curve.length > 0
+      ? reanalyzeNotesOnAlignedSyllables({
+          steps: all, pitchCurve: curve, gridStartSec, stepDurationSec: beatDurationSec / resPerBeat, beatDurationSec,
+          tonic: cleanTonic, scaleType, allowedPitchClasses: allowed, vocalBounds,
+          referenceMidiNotes: pat.referenceMidiNotes, pcm, sampleRate: sr, t1Sec: t1Off,
+          grooveOffsetSec: pat.grooveOffsetSec ?? 0, alphaRubato: pat.alphaRubato ?? 1,
+        })
+      : applyScaleToSteps(all, cleanTonic, scaleType);
     const anacLen = hasAnac ? (pat.anacrusisSteps?.length ?? 0) : 0;
     return { ...pat, referencePitch: refPitch, anacrusisSteps: hasAnac ? req.slice(0, anacLen) : [], mainSteps: (hasAnac ? req.slice(anacLen) : req).map((s, idx) => ({ ...s, stepIndex: idx })) };
   });

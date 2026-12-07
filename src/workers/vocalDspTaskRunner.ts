@@ -5,7 +5,9 @@
  */
 import { extractPatternMelodicData } from '../audio/melodicExtractionHelper';
 import { extractContinuousPitchCurve } from '../audio/pitchExtractor';
-import { projectPitchCurveToMetricGrid } from '../audio/vocalGridPhaseLocker';
+import { segmentVocalAcousticEvents } from '../audio/vocalEventSegmenter';
+import { resolveCanonicalGridOrigin, lockVocalGridPhase, projectPitchCurveToMetricGrid } from '../audio/vocalGridPhaseLocker';
+import { buildLinearMelodiaAnalysisPcm } from '../audio/melodiaPhaseSnapHelper';
 import { reanalyzeNotesOnAlignedSyllables } from '../audio/syllableGuidedPitchReanalyzer';
 import { computeCorrectedPitchCurve, correctAudioPitchWithMelodyne } from '../audio/melodynePitchCorrector';
 import { shiftVocalPitchFormantPreserved } from '../audio/formantPreservingPitchShifter';
@@ -28,11 +30,55 @@ function ensureOwnedFloat32(candidate: Float32Array, source: Float32Array): Floa
 
 function executeReanalyzeBatch(payload: ReanalyzeSyllablesTaskPayload): ReanalyzeSyllablesTaskResult {
   const items = (payload.items || []).map((item) => {
-    const sr = item.sampleRate || 48000;
-    const f0Source = item.analysisPcm && item.analysisPcm.length > 0 ? item.analysisPcm : item.pcm;
+    const sr = item.recordingSampleRate || item.sampleRate || 48000;
+    const beatsPerMeasure = item.beatsPerMeasure || 4;
+    const subdivPerBeat = item.subdivPerBeat || 4;
+    const hasAnacrusis = item.hasAnacrusis !== false;
+    const origin = item.bpm
+      ? resolveCanonicalGridOrigin({
+          bpm: item.bpm,
+          beatsPerMeasure,
+          measuresCount: item.measuresCount || 2,
+          hasAnacrusis,
+          explicitT1OffsetSec: item.t1Sec,
+          subdivPerBeat,
+          totalSteps: item.steps.length,
+        })
+      : null;
+
+    let f0Source = item.analysisPcm && item.analysisPcm.length > 0 ? item.analysisPcm : null;
+    let isLinear = Boolean(item.isLinearPreConditioned && f0Source);
+    if (!f0Source && item.rawRecordingPcm && item.rawRecordingPcm.length > 0 && item.bpm) {
+      const built = buildLinearMelodiaAnalysisPcm({
+        cleanPCM: item.pcm,
+        sampleRate: item.sampleRate || sr,
+        recPcm: item.rawRecordingPcm,
+        recSampleRate: item.recordingSampleRate || sr,
+        recT1OffsetSec: item.recordingT1OffsetSec,
+        bpm: item.bpm,
+        beatsPerMeasure,
+        measuresCount: item.measuresCount || 2,
+        hasAnacrusis,
+        subdivPerBeat,
+        patternT1Sec: item.t1Sec,
+        trimStartSec: item.trimStartSec,
+        trimEndSec: item.trimEndSec,
+      });
+      f0Source = built.analysisPcm;
+      isLinear = built.isLinearAnalysis;
+    }
+    if (!f0Source) {
+      f0Source = item.pcm ?? null;
+      isLinear = Boolean(item.isLinearPreConditioned && f0Source?.length);
+    }
+
     const hasPcm = Boolean(f0Source && f0Source.length > 0);
-    const durSec = item.totalDurationSec ?? (hasPcm ? f0Source!.length / sr : 0);
-    const audioCurve = item.extractCurveFromPcm && hasPcm
+    const durSec = item.totalDurationSec ?? origin?.totalDurationSec ?? (hasPcm ? f0Source!.length / sr : 0);
+    const hasPureAnalytical = Boolean(item.pitchCurve?.length && item.pitchCurve.some((pt) => pt.vocalState !== undefined));
+    const shouldExtract = Boolean(
+      item.extractCurveFromPcm && hasPcm && (!item.reuseAnalyticalCurveIfAvailable || !hasPureAnalytical)
+    );
+    const audioCurve = shouldExtract
       ? extractContinuousPitchCurve(f0Source!, {
           sampleRate: sr,
           totalDurationSec: durSec,
@@ -40,21 +86,59 @@ function executeReanalyzeBatch(payload: ReanalyzeSyllablesTaskPayload): Reanalyz
           trimEndSec: durSec,
           tessitura: item.tessitura,
           vocalBounds: item.vocalBounds,
-          isLinearPreConditioned: Boolean(item.isLinearPreConditioned && item.analysisPcm?.length),
+          referencePitchHz: item.referencePitchHz,
+          isLinearPreConditioned: isLinear,
         })
       : (item.pitchCurve || []);
 
+    const canonicalT1 = item.t1Sec ?? origin?.canonicalT1Sec;
+    let effGroove = item.grooveOffsetSec ?? item.deltaT0Sec ?? 0;
+    let effAlpha = item.alphaRubato ?? 1;
+
+    if (item.estimateGrooveInWorker && hasPcm && item.bpm && canonicalT1 !== undefined) {
+      const anacLen = hasAnacrusis ? beatsPerMeasure * subdivPerBeat : 0;
+      const vocalEvents = segmentVocalAcousticEvents(f0Source!, sr, audioCurve);
+      const locked = lockVocalGridPhase({
+        pcm: f0Source!,
+        sampleRate: sr,
+        nominalT1Sec: canonicalT1,
+        bpm: item.bpm,
+        beatsPerMeasure,
+        hasAnacrusis,
+        timeAnchors: item.timeAnchors,
+        anacrusisSteps: hasAnacrusis ? item.steps.slice(0, anacLen) : [],
+        mainSteps: hasAnacrusis ? item.steps.slice(anacLen) : item.steps,
+        referenceMidiNotes: item.referenceMidiNotes,
+        subdivPerBeat,
+        vocalEvents,
+      });
+      effGroove = locked.grooveOffsetSec;
+      effAlpha = locked.alphaRubato;
+    }
+
+    const beatDurationSec = item.beatDurationSec ?? origin?.beatDurationSec;
     const steps = reanalyzeNotesOnAlignedSyllables({
-      steps: item.steps, pitchCurve: audioCurve, gridStartSec: item.gridStartSec,
-      stepDurationSec: item.stepDurationSec, beatDurationSec: item.beatDurationSec,
-      tonic: item.tonic, scaleType: item.scaleType, allowedPitchClasses: item.allowedPitchClasses,
-      vocalBounds: item.vocalBounds, referenceMidiNotes: item.referenceMidiNotes, pcm: f0Source, sampleRate: sr,
-      t1Sec: item.t1Sec, deltaT0Sec: item.deltaT0Sec, alphaRubato: item.alphaRubato,
+      steps: item.steps,
+      pitchCurve: audioCurve,
+      gridStartSec: item.gridStartSec ?? origin?.gridStartSec,
+      stepDurationSec: item.stepDurationSec,
+      beatDurationSec,
+      tonic: item.tonic,
+      scaleType: item.scaleType,
+      allowedPitchClasses: item.allowedPitchClasses,
+      vocalBounds: item.vocalBounds,
+      referenceMidiNotes: item.referenceMidiNotes,
+      pcm: f0Source,
+      sampleRate: sr,
+      t1Sec: canonicalT1,
+      deltaT0Sec: effGroove,
+      grooveOffsetSec: effGroove,
+      alphaRubato: effAlpha,
     });
-    const curve = item.extractCurveFromPcm && hasPcm && item.t1Sec !== undefined
-      ? projectPitchCurveToMetricGrid(audioCurve, item.t1Sec, item.deltaT0Sec ?? 0, item.alphaRubato ?? 1)
+    const curve = canonicalT1 !== undefined && audioCurve.length > 0
+      ? projectPitchCurveToMetricGrid(audioCurve, canonicalT1, effGroove, effAlpha)
       : audioCurve;
-    return { id: item.id, steps, pitchCurve: curve };
+    return { id: item.id, steps, pitchCurve: curve, grooveOffsetSec: effGroove, alphaRubato: effAlpha };
   });
   return { items };
 }

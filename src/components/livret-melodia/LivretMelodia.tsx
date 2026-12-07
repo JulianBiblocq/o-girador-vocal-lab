@@ -16,6 +16,7 @@ import { analyzeFullProjectScale, applyDetectedScaleToProject, type ProjectScale
 import type { ScaleType } from '../../audio/scaleQuantizer';
 import { extractMelodicDataInWorker, isVocalDspCancelled } from '../../workers/vocalDspWorkerClient';
 import { extractProjectRawLyricsSource } from '../../audio/livretResetHelper';
+import { resolveProjectExtractionOptions, buildPatternAnalysisFingerprint } from '../../utils/projectExtractionOptions';
 import { resolveFreshTimeAnchors } from '../../utils/timeAnchorParser';
 import { getBeatsPerMeasure, transposePitchNote } from '../../utils/musicalMath';
 import { getDefaultBeatResolutions } from '../../utils/alignmentMath';
@@ -35,7 +36,7 @@ export const LivretMelodia: React.FC<LivretMelodiaProps> = (props) => {
   const [scaleProposal, setScaleProposal] = useState<ProjectScaleAnalysisResult | null>(null);
 
   const handleAnalyzeFullProjectScale = useCallback(() => {
-    const res = analyzeFullProjectScale(project.patterns);
+    const res = analyzeFullProjectScale(project.patterns, 'fr', project.referencePitchHz);
     setScaleProposal(res);
     loadProject({ ...project, patterns: res.updatedPatterns.map((p) => ({ ...p, referencePitch: res.referencePitch })) });
   }, [project, loadProject]);
@@ -59,27 +60,37 @@ export const LivretMelodia: React.FC<LivretMelodiaProps> = (props) => {
     const hasAnacrusis = activePattern.hasAnacrusis !== false;
     const rawT1 = activeVariant?.t1OffsetSec ?? activePattern.t1OffsetSec ?? activePattern.recordingResult?.t1OffsetSec;
     const freshAnchors = resolveFreshTimeAnchors(activePattern.rawLineCode, activePattern.timeAnchors, beatsPerMeasure, !hasAnacrusis, activePattern.assignedLyricsText, extractProjectRawLyricsSource(project, activePattern));
+    const extractionOpts = resolveProjectExtractionOptions(project, activePattern);
+    const trimStartSec = activeVariant?.trimStartSec ?? activePattern.trimStartSec ?? 0;
+    const trimEndSec = activeVariant?.trimEndSec ?? activePattern.trimEndSec ?? (resolvedPCM.length / sampleRate);
 
     let cancelled = false;
     extractMelodicDataInWorker({
       rawPCM: resolvedPCM, sampleRate, bpm: effectiveBpm, timeSignature: project.timeSignature,
       measuresCount: activePattern.measuresCount, beatsPerMeasure, beatResolutions,
-      hasAnacrusis, trimStartSec: activeVariant?.trimStartSec ?? activePattern.trimStartSec ?? 0,
-      trimEndSec: activeVariant?.trimEndSec ?? activePattern.trimEndSec ?? (resolvedPCM.length / sampleRate),
-      t1OffsetSec: rawT1, referencePitch: effectivePitch, pitchShiftSemitones: activeVariant?.pitchShiftSemitones ?? 0,
-      tessitura: activePattern.tessitura, assignedLyricsText: activePattern.assignedLyricsText,
+      hasAnacrusis, trimStartSec, trimEndSec, t1OffsetSec: rawT1,
+      referencePitch: effectivePitch, referencePitchHz: extractionOpts.referencePitchHz,
+      tonic: extractionOpts.tonic, scaleType: extractionOpts.scaleType, allowedPitchClasses: extractionOpts.allowedPitchClasses,
+      pitchShiftSemitones: activeVariant?.pitchShiftSemitones ?? 0,
+      tessitura: activePattern.tessitura, vocalBounds: extractionOpts.vocalBounds,
+      assignedLyricsText: activePattern.assignedLyricsText,
       timeAnchors: freshAnchors, lowCutEnabled: activeVariant?.lowCutEnabled ?? activePattern.lowCutEnabled ?? true,
       enableTonePolish: (activeVariant?.enableTonePolish ?? activePattern.enableTonePolish) !== false,
       referenceMidiNotes: activePattern.referenceMidiNotes,
     }, { dedupeKey: `melodia_init_${activePattern.id}` }).then((res) => {
       if (cancelled) return;
       const preserveMidi = Boolean(activePattern.midiLocked && checkPatternHasMidi(activePattern));
+      const fp = buildPatternAnalysisFingerprint({
+        pcmLength: resolvedPCM.length, t1OffsetSec: rawT1 ?? res.canonicalT1Sec,
+        trimStartSec, trimEndSec, vocalBounds: extractionOpts.vocalBounds, referencePitchHz: extractionOpts.referencePitchHz,
+      });
       updatePattern(activePattern.id, {
         pack: res.pack, rawAudioSamples: res.cleanPCM, rawPitchCurve: res.pitchCurve,
         pitchCurve: res.pitchCurve, timeAnchors: freshAnchors,
         anacrusisSteps: preserveMidi ? (activePattern.anacrusisSteps || []) : res.anacrusisSteps,
         mainSteps: preserveMidi ? (activePattern.mainSteps || []) : res.mainSteps,
-        isMidiInitialized: true, midiLocked: preserveMidi, correctedAudioSamples: null,
+        grooveOffsetSec: res.grooveOffsetSec, alphaRubato: res.alphaRubato, analysisFingerprint: fp,
+        hasCanonicalAlignment: true, isMidiInitialized: true, midiLocked: preserveMidi, correctedAudioSamples: null,
       }, { silent: true });
     }).catch((err) => { if (!isVocalDspCancelled(err)) console.warn('[LivretMelodia] Worker error:', err); });
     return () => { cancelled = true; };

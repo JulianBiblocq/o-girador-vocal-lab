@@ -1,20 +1,16 @@
 /**
  * pitchStepSegmentation.ts
  * Estimateur du « Cœur de Voyelle » par intégrateur Prosogram (sigma = 0.18 st)
- * et nettoyage physiologique des consonnes (< 75 lignes).
- * Le découpage glouton trame-par-trame (`segmentPitchCurve`) a été démonté au Lot 3
- * au profit du segmenteur continu « Event-First » (`vocalEventSegmenter.ts`).
+ * et nettoyage physiologique des consonnes (< 60 lignes).
  */
-import type { PitchCurvePoint, VocalStepData } from '../types/vocalPack.types';
+import type { PitchCurvePoint } from '../types/vocalPack.types';
 import {
   snapMidiWithBayesianScalePrior,
   estimateGlobalTuningOffset,
   inferBestDiatonicScale,
-  type ScaleType,
 } from './scaleQuantizer';
 import { cleanPitchCurve } from './pitchCurveCleaner';
 import { estimateVowelPlateauKdeMode } from './vowelCorePitchEstimator';
-import { reanalyzeNotesOnAlignedSyllables } from './syllableGuidedPitchReanalyzer';
 
 export { estimateGlobalTuningOffset, inferBestDiatonicScale };
 
@@ -47,36 +43,4 @@ export function computeVowelCoreMidi(
     ? snapMidiWithBayesianScalePrior(calibrated, allowedPitchClasses, 0, 0.32)
     : Math.round(calibrated);
   return { midi, midiFloat: calibrated };
-}
-
-export function computeTrimmedMedianMidi(
-  pitchCurve: PitchCurvePoint[],
-  startSec: number,
-  endSec: number,
-  _trimRatio = 0.15,
-  tuningOffset = 0,
-  allowedPitchClasses?: Set<number> | null
-): { midi: number; midiFloat: number } | null {
-  return computeVowelCoreMidi(pitchCurve, startSec, endSec, tuningOffset, allowedPitchClasses);
-}
-
-export function recalibrateBricksToLocalPitchCurve(
-  steps: VocalStepData[],
-  pitchCurve: PitchCurvePoint[],
-  gridStartSec: number,
-  stepDurationSec: number,
-  tonic = 'C',
-  scaleType: ScaleType = 'chromatic',
-  _smoothingLevel = 0,
-  allowedPitchClasses?: Set<number> | number[] | null
-): VocalStepData[] {
-  return reanalyzeNotesOnAlignedSyllables({
-    steps,
-    pitchCurve,
-    gridStartSec,
-    stepDurationSec,
-    tonic,
-    scaleType,
-    allowedPitchClasses,
-  });
 }

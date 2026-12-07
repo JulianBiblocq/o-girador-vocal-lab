@@ -18,6 +18,7 @@ import { getActiveBackingTrack } from '../../utils/backingTrackStorage';
 import { scheduleBackingTrackOnContext, type BackingTrackPlaybackHandle } from '../../audio/BackingTrackEngine';
 import { schedulePunchInLeadInAudio } from '../../audio/punchInMerger';
 import { commitRecordedTakeNonBlocking } from './commitTakeAsyncHelper';
+import type { ProjectExtractionOptions } from '../../utils/projectExtractionOptions';
 
 export interface UsePriseRecorderParams {
   engine: MetronomeEngine; recorder: VocalRecorderEngine; activePattern: VocalPatternItem; activeVariant: VocalAudioVariant;
@@ -29,7 +30,7 @@ export interface UsePriseRecorderParams {
   updatePattern?: (patternId: string, partial: Partial<VocalPatternItem>) => void;
   updatePatternAndVariant?: (patternId: string, variantKey: string, p: Partial<VocalPatternItem>, v: Partial<VocalAudioVariant>) => void;
   recordedSampleRate: number; setRecordedSampleRate: (sr: number) => void; activeLivret: string;
-  harmonyConfig?: import('../../types/harmony.types').HarmonyConfig; referencePitchHz?: number;
+  harmonyConfig?: import('../../types/harmony.types').HarmonyConfig; referencePitchHz?: number; extractionOpts?: ProjectExtractionOptions;
   comfortPreset?: ComfortMonitoringPreset; comfortMix?: number; backingInHeadphones?: boolean; punchMeasureIndex?: number | null;
 }
 
@@ -38,7 +39,7 @@ export function usePriseRecorder(params: UsePriseRecorderParams) {
     engine, recorder, activePattern, activeVariant, cueMode, getPreviousConductorPattern, projectPatterns,
     timeSignature, measuresCount, hasAnacrusis, beatsPerMeasure, beatDuration, effectiveBpm, effectivePitch,
     listeningMode, selectedDeviceId, selectedOutputDeviceId, updateVariant, updatePattern, updatePatternAndVariant,
-    recordedSampleRate, setRecordedSampleRate, activeLivret, harmonyConfig, referencePitchHz,
+    recordedSampleRate, setRecordedSampleRate, activeLivret, harmonyConfig, referencePitchHz, extractionOpts,
     comfortPreset = 'off', comfortMix = 0.35, backingInHeadphones = true, punchMeasureIndex = null,
   } = params;
   const [isCycleActive, setIsCycleActive] = useState(false), [hasClipped, setHasClipped] = useState(false);
@@ -62,9 +63,10 @@ export function usePriseRecorder(params: UsePriseRecorderParams) {
     commitRecordedTakeNonBlocking({
       rawCapturedPcm, sampleRate: sr, t1OffsetSec, totalRecordedSec, activePattern, activeVariant,
       punchMeasureIndex, effectiveBpm, effectivePitch, timeSignature, measuresCount, hasAnacrusis,
-      beatsPerMeasure, beatDuration, updateVariant, updatePattern, updatePatternAndVariant,
+      beatsPerMeasure, beatDuration, ...extractionOpts, referencePitchHz: referencePitchHz ?? extractionOpts?.referencePitchHz,
+      updateVariant, updatePattern, updatePatternAndVariant,
     });
-  }, [activePattern, activeVariant, punchMeasureIndex, effectiveBpm, effectivePitch, timeSignature, hasAnacrusis, beatsPerMeasure, beatDuration, measuresCount, updatePatternAndVariant, updateVariant, updatePattern]);
+  }, [activePattern, activeVariant, punchMeasureIndex, effectiveBpm, effectivePitch, timeSignature, measuresCount, hasAnacrusis, beatsPerMeasure, beatDuration, extractionOpts, referencePitchHz, updatePatternAndVariant, updateVariant, updatePattern]);
 
   const handleToggleRecord = useCallback(async () => {
     const measureDuration = beatsPerMeasure * beatDuration;

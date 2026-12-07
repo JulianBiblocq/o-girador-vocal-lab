@@ -13,8 +13,8 @@ import { getPatternT1OffsetSec } from '../utils/anacrusisTimingHelper';
 import {
   filterConsonantPitchDips,
   computeVowelCoreMidi,
-  recalibrateBricksToLocalPitchCurve,
 } from './pitchStepSegmentation';
+import { reanalyzeNotesOnAlignedSyllables } from './syllableGuidedPitchReanalyzer';
 import { maskSibilantsInPitchCurve, annotateBricksConsonantAndEnvelope } from './sibilantBreathMasker';
 import { buildBeatLyricsMap } from '../utils/timeAnchorParser';
 import { segmentVocalAcousticEvents, segmentVocalEventsFromCurveOnly } from './vocalEventSegmenter';
@@ -176,7 +176,19 @@ export function quantizePitchToSteps(params: QuantizerParams): QuantizedGridResu
   const annotated = annotateBricksConsonantAndEnvelope(rawSteps, pcm, sampleRate, gridStartSec, beatDuration, pitchCurve);
   const calibrated =
     timeAnchors.length > 0 && !hasPcm
-      ? recalibrateBricksToLocalPitchCurve(annotated, pitchCurve, gridStartSec, baseStepDur, tonic, scaleType, params.smoothingLevel ?? 0.15, allowedPitchClasses)
+      ? reanalyzeNotesOnAlignedSyllables({
+          steps: annotated,
+          pitchCurve,
+          gridStartSec,
+          stepDurationSec: baseStepDur,
+          beatDurationSec: beatDuration,
+          tonic,
+          scaleType,
+          allowedPitchClasses,
+          t1Sec: t1,
+          grooveOffsetSec: effGroove,
+          alphaRubato: effAlpha,
+        })
       : annotated;
 
   const anacrusisCount = hasAnac ? beatsPerMeasure * (beatResolutions[0] || 4) : 0;
@@ -234,5 +246,10 @@ export function requantizeStepsInTimeRange(
       decay: stepDurationSec,
     };
   }
-  return recalibrateBricksToLocalPitchCurve(result, curve, tGridStart, stepDurationSec);
+  return reanalyzeNotesOnAlignedSyllables({
+    steps: result,
+    pitchCurve: curve,
+    gridStartSec: tGridStart,
+    stepDurationSec,
+  });
 }

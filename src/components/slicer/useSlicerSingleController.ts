@@ -4,19 +4,20 @@
  */
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import type { DecodedAudioResult } from '../../utils/directAudioImporter';
-import type { VocalPatternItem, VocalRole } from '../../types/toadaProject.types';
+import type { ToadaProject, VocalPatternItem, VocalRole } from '../../types/toadaProject.types';
 import { SlicerAudioEngine } from '../../audio/slicerAudioEngine';
 import { analyzeBeatPegs, piecewiseTimeWarp } from '../../audio/piecewiseTimeWarper';
 import { applySingleSliceExtraction } from './slicerSingleExtractHelper';
 
 export function useSlicerSingleController(params: {
+  project?: ToadaProject;
   audio: DecodedAudioResult | null;
   defaultRole: VocalRole;
   engine: SlicerAudioEngine;
   addPattern: (role: VocalRole, name?: string) => string;
   updatePattern: (id: string, partial: Partial<VocalPatternItem>) => void;
 }) {
-  const { audio, defaultRole, engine, addPattern, updatePattern } = params;
+  const { project, audio, defaultRole, engine, addPattern, updatePattern } = params;
   const [trimIn, setTrimIn] = useState(0);
   const [trimOut, setTrimOut] = useState(8);
   const [beatPegs, setBeatPegs] = useState<number[]>([]);
@@ -62,9 +63,9 @@ export function useSlicerSingleController(params: {
   const handleSingleExtract = useCallback(async () => {
     if (!audio || isExtracting || beatPegs.length < 2) return;
     setIsExtracting(true);
-    try { setLastExtracted(applySingleSliceExtraction({ audio, trimIn, trimOut, beatPegs, warpPct, phraseBpm, role, patternName, targetPatternId, measures, hasAnacrusis, addPattern, updatePattern })); }
+    try { setLastExtracted(await applySingleSliceExtraction({ project, audio, trimIn, trimOut, beatPegs, warpPct, phraseBpm, role, patternName, targetPatternId, measures, hasAnacrusis, addPattern, updatePattern })); }
     finally { setIsExtracting(false); }
-  }, [audio, isExtracting, beatPegs, trimIn, trimOut, warpPct, phraseBpm, role, patternName, targetPatternId, measures, hasAnacrusis, addPattern, updatePattern]);
+  }, [project, audio, isExtracting, beatPegs, trimIn, trimOut, warpPct, phraseBpm, role, patternName, targetPatternId, measures, hasAnacrusis, addPattern, updatePattern]);
 
   return {
     trimIn, setTrimIn, trimOut, setTrimOut, beatPegs, setBeatPegs, warpPct, setWarpPct,

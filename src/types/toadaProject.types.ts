@@ -76,6 +76,9 @@ export interface VocalPatternItem {
   hasCanonicalAlignment?: boolean;
   anacrusisBeats?: number;
   melodyneRegions?: MelodyneRegion[]; assignedLyricsText?: string; assignedPhoneticText?: string;
+  grooveOffsetSec?: number;
+  alphaRubato?: number;
+  analysisFingerprint?: string;
   variantPitchesConfig?: VariantPitchesConfig; variantSpeedsConfig?: VariantSpeedsConfig;
   harmonyGrid?: PatternHarmonyGrid;
   timeAnchors?: TimeAnchor[]; exitBeat?: number; hasTailBeat?: boolean;

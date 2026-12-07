@@ -67,6 +67,7 @@ function cloneNodeFallbackPayload<T extends VocalDspTaskType>(taskType: T, paylo
         ...it,
         pcm: it.pcm ? new Float32Array(it.pcm) : it.pcm,
         analysisPcm: it.analysisPcm ? new Float32Array(it.analysisPcm) : it.analysisPcm,
+        rawRecordingPcm: it.rawRecordingPcm ? new Float32Array(it.rawRecordingPcm) : it.rawRecordingPcm,
       })),
     } as VocalDspPayloadMap[T];
   }
@@ -110,7 +111,10 @@ export function dispatchVocalDspTask<T extends VocalDspTaskType>(
 
 export function extractMelodicDataInWorker(params: ExtractMelodicTaskPayload, options?: VocalDspCallOptions): Promise<ExtractMelodicTaskResult> {
   const vocalBounds = params.vocalBounds ?? getEffectiveVocalBounds(params.tessitura);
-  return dispatchVocalDspTask('EXTRACT_MELODIC_DATA', { ...params, vocalBounds }, options);
+  const allowedPitchClasses = params.allowedPitchClasses instanceof Set
+    ? Array.from(params.allowedPitchClasses)
+    : (params.allowedPitchClasses ?? null);
+  return dispatchVocalDspTask('EXTRACT_MELODIC_DATA', { ...params, vocalBounds, allowedPitchClasses }, options);
 }
 
 export function reanalyzeSyllablesInWorker(items: Array<Omit<ReanalyzeSyllablesBatchItem, 'allowedPitchClasses'> & { allowedPitchClasses?: Set<number> | number[] | null }>, options?: VocalDspCallOptions): Promise<ReanalyzeSyllablesTaskResult> {

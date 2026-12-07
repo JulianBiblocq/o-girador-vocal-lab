@@ -6,6 +6,7 @@ import React, { useRef, useState, useEffect, useMemo, useCallback } from 'react'
 import type { PitchCurvePoint, VocalStepData, MelodyneRegion } from '../../types/vocalPack.types';
 import type { ScaleType } from '../../audio/scaleQuantizer';
 import type { PatternHarmonyGrid } from '../../types/harmony.types';
+import type { EffectiveVocalBounds } from '../../utils/ambitusStorage';
 import { calculateTessitura, midiToNoteName } from '../../utils/noteUtils';
 import { getPatternT1OffsetSec } from '../../utils/anacrusisTimingHelper';
 import { useLanguage } from '../../i18n/LanguageContext';
@@ -20,6 +21,8 @@ import type { PianoRollTool } from './pianoRollInteractions';
 
 export interface PianoRollEditorProps {
   allSteps: VocalStepData[]; pitchCurve: PitchCurvePoint[]; rawPitchCurve?: PitchCurvePoint[];
+  rawPCM?: Float32Array; sampleRate?: number; vocalBounds?: Partial<EffectiveVocalBounds>;
+  referenceMidiNotes?: number[] | null; grooveOffsetSec?: number; alphaRubato?: number; referencePitchHz?: number;
   totalDurationSec: number; anacrusisDurationSec: number; beatsPerMeasure: number; beatResolutions: number[];
   seekStartSec: number; isPlaying: boolean; tonic: string; scaleType: ScaleType; smoothingLevel: number;
   canUndo?: boolean; canRedo?: boolean; historyCount?: number; regions?: MelodyneRegion[]; selectedRegionId?: string | null;
@@ -125,7 +128,7 @@ export const PianoRollEditor: React.FC<PianoRollEditorProps> = (p) => {
             </div>
           </div>
           <PianoRollSyllablesRow allSteps={p.allSteps} gridWidth={gridWidth} readOnly={p.readOnly} onUpdateSteps={p.onUpdateSteps} />
-          <BeatRhythmPresetBar allSteps={p.allSteps} gridWidth={gridWidth} resPerBeat={subdivPerBeat} readOnly={p.readOnly} pitchCurve={p.rawPitchCurve?.length ? p.rawPitchCurve : p.pitchCurve} gridStartSec={hasAnac ? 0 : t1OffsetSec} stepDurationSec={stepDurSec} tonic={p.tonic} scaleType={p.scaleType} allowedPitchClasses={p.allowedPitchClasses} onUpdateSteps={p.onUpdateSteps} />
+          <BeatRhythmPresetBar allSteps={p.allSteps} gridWidth={gridWidth} resPerBeat={subdivPerBeat} readOnly={p.readOnly} pitchCurve={p.rawPitchCurve?.length ? p.rawPitchCurve : p.pitchCurve} rawPCM={p.rawPCM} sampleRate={p.sampleRate} gridStartSec={tGridStart} stepDurationSec={stepDurSec} beatDurationSec={beatDur} t1OffsetSec={t1OffsetSec} vocalBounds={p.vocalBounds} referenceMidiNotes={p.referenceMidiNotes} grooveOffsetSec={p.grooveOffsetSec} alphaRubato={p.alphaRubato} referencePitchHz={p.referencePitchHz} patternId={p.patternId} tonic={p.tonic} scaleType={p.scaleType} allowedPitchClasses={p.allowedPitchClasses} onUpdateSteps={p.onUpdateSteps} />
         </div>
       </div>
       {palettePos && <PianoRollContextMenu x={palettePos.x} y={palettePos.y} activeTool={activeTool} onSelectTool={setActiveTool} onClose={() => setPalettePos(null)} />}

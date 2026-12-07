@@ -17,6 +17,7 @@ import { alignAndDecodeVocalHsmm } from './vocalHsmmAligner';
 import { resolveFreshTimeAnchors } from '../utils/timeAnchorParser';
 import { getPatternT1OffsetSec } from '../utils/anacrusisTimingHelper';
 import { computeAlignmentMeta } from '../utils/alignmentMath';
+import type { ScaleType } from './scaleQuantizer';
 import { resolveCanonicalGridOrigin, lockVocalGridPhase, projectPitchCurveToMetricGrid } from './vocalGridPhaseLocker';
 
 export interface ExtractMelodicParams {
@@ -31,6 +32,10 @@ export interface ExtractMelodicParams {
   trimStartSec?: number;
   trimEndSec?: number;
   referencePitch: string;
+  referencePitchHz?: number;
+  tonic?: string;
+  scaleType?: ScaleType;
+  allowedPitchClasses?: Set<number> | number[] | null;
   pitchShiftSemitones?: number;
   tessitura?: TessituraRange;
   vocalBounds?: Partial<EffectiveVocalBounds>;
@@ -44,6 +49,10 @@ export interface ExtractMelodicParams {
   referenceMidiNotes?: number[] | null;
   hardwareLatencyMs?: number;
   enablePhaseLock?: boolean;
+  grooveOffsetSec?: number;
+  alphaRubato?: number;
+  precomputedAnalysisPcm?: Float32Array;
+  isAlreadyProcessedCleanPcm?: boolean;
   createdAt?: string;
 }
 
@@ -136,29 +145,33 @@ export function extractPatternMelodicData(params: ExtractMelodicParams): Extract
   const cleanTrimStart = Math.max(0, rawTrimStart + deltaT);
   const cleanTrimEnd = Math.min(totalDurationSec, Math.max(cleanTrimStart + 0.1, rawTrimEnd + deltaT));
 
-  const cleanPCM = createPaddedPreviewBuffer(
-    rawPCM,
-    sampleRate,
-    totalDurationSec,
-    rawTrimStart,
-    rawTrimEnd,
-    0,
-    lowCutEnabled,
-    true,
-    enableTonePolish,
-    nominalRawT1,
-    cleanT1OffsetSec
-  );
-  const analysisPCM = createLinearAnalysisBuffer(
-    rawPCM,
-    sampleRate,
-    totalDurationSec,
-    rawTrimStart,
-    rawTrimEnd,
-    0,
-    nominalRawT1,
-    cleanT1OffsetSec
-  );
+  const cleanPCM = params.isAlreadyProcessedCleanPcm
+    ? new Float32Array(rawPCM)
+    : createPaddedPreviewBuffer(
+        rawPCM,
+        sampleRate,
+        totalDurationSec,
+        rawTrimStart,
+        rawTrimEnd,
+        0,
+        lowCutEnabled,
+        true,
+        enableTonePolish,
+        nominalRawT1,
+        cleanT1OffsetSec
+      );
+  const analysisPCM = params.precomputedAnalysisPcm?.length
+    ? params.precomputedAnalysisPcm
+    : createLinearAnalysisBuffer(
+        rawPCM,
+        sampleRate,
+        totalDurationSec,
+        rawTrimStart,
+        rawTrimEnd,
+        0,
+        nominalRawT1,
+        cleanT1OffsetSec
+      );
 
   const analyticalCurve = extractContinuousPitchCurve(analysisPCM, {
     sampleRate,
@@ -167,6 +180,7 @@ export function extractPatternMelodicData(params: ExtractMelodicParams): Extract
     trimEndSec: cleanTrimEnd,
     tessitura,
     vocalBounds: params.vocalBounds,
+    referencePitchHz: params.referencePitchHz,
     isLinearPreConditioned: true,
   });
 
@@ -178,8 +192,17 @@ export function extractPatternMelodicData(params: ExtractMelodicParams): Extract
     pCenterProfile,
   });
 
-  const phaseLock =
-    params.enablePhaseLock !== false
+  const hasExplicitGroove =
+    params.grooveOffsetSec !== undefined || params.alphaRubato !== undefined;
+  const phaseLock = hasExplicitGroove
+    ? {
+        grooveOffsetSec: params.grooveOffsetSec ?? 0,
+        deltaPhaseSec: params.grooveOffsetSec ?? 0,
+        lockedT1Sec: cleanT1OffsetSec,
+        alphaRubato: params.alphaRubato ?? 1,
+        confidence: 1,
+      }
+    : params.enablePhaseLock !== false
       ? lockVocalGridPhase({
           pcm: analysisPCM,
           sampleRate,
@@ -216,8 +239,9 @@ export function extractPatternMelodicData(params: ExtractMelodicParams): Extract
     alphaRubato,
     trimStartSec: cleanTrimStart,
     trimEndSec: cleanTrimEnd,
-    tonic: referencePitch.replace(/\d+$/, '') || 'C',
-    scaleType: 'chromatic',
+    tonic: params.tonic ?? (referencePitch.replace(/\d+$/, '') || 'C'),
+    scaleType: params.scaleType ?? 'chromatic',
+    allowedPitchClasses: params.allowedPitchClasses,
     vocalBounds: params.vocalBounds,
     referenceMidiNotes,
     timeAnchors: effectiveAnchors,
@@ -235,6 +259,7 @@ export function extractPatternMelodicData(params: ExtractMelodicParams): Extract
       measuresCount,
       beatResolutions,
       referencePitch,
+      ...(params.referencePitchHz ? { referencePitchHz: params.referencePitchHz } : {}),
       createdAt: params.createdAt ?? new Date().toISOString(),
     },
     alignment: {
