@@ -7,7 +7,7 @@ import type { VocalPackExport, PitchCurvePoint, VocalStepData, TimeSignatureStri
 import type { TessituraRange } from '../types/tessitura.types';
 import type { TimeAnchor } from '../types/toadaDocument.types';
 import type { EffectiveVocalBounds } from '../utils/ambitusStorage';
-import { createPaddedPreviewBuffer, audioBufferToWavBase64 } from '../utils/wavEncoder';
+import { createLinearAnalysisBuffer, createPaddedPreviewBuffer, audioBufferToWavBase64 } from '../utils/wavEncoder';
 import { extractContinuousPitchCurve } from './pitchExtractor';
 import { quantizePitchToSteps } from './pitchToStepsQuantizer';
 import { reanalyzeNotesOnAlignedSyllables } from './syllableGuidedPitchReanalyzer';
@@ -15,8 +15,6 @@ import { applyLyricsSyllablesToSteps } from '../utils/syllableAligner';
 import { resolveFreshTimeAnchors } from '../utils/timeAnchorParser';
 import { getPatternT1OffsetSec } from '../utils/anacrusisTimingHelper';
 import { computeAlignmentMeta } from '../utils/alignmentMath';
-import { maskSibilantsInPitchCurve } from './sibilantBreathMasker';
-import { smoothPerceptualPitchCurve } from './vocalPerceptualCurveSmoother';
 import { resolveCanonicalGridOrigin, lockVocalGridPhase, projectPitchCurveToMetricGrid } from './vocalGridPhaseLocker';
 
 export interface ExtractMelodicParams {
@@ -79,14 +77,25 @@ export function extractPatternMelodicData(params: ExtractMelodicParams): Extract
     rawPCM, sampleRate, totalDurationSec, rawTrimStart, rawTrimEnd, 0,
     lowCutEnabled, true, enableTonePolish, rawT1OffsetSec, cleanT1OffsetSec
   );
+  const analysisPCM = createLinearAnalysisBuffer(
+    rawPCM, sampleRate, totalDurationSec, rawTrimStart, rawTrimEnd, 0,
+    rawT1OffsetSec, cleanT1OffsetSec
+  );
 
-  const rawCurve = extractContinuousPitchCurve(cleanPCM, { sampleRate, totalDurationSec, trimStartSec: cleanTrimStart, trimEndSec: cleanTrimEnd, tessitura, vocalBounds: params.vocalBounds });
-  const audioPerceptualCurve = smoothPerceptualPitchCurve(maskSibilantsInPitchCurve(rawCurve, cleanPCM, sampleRate));
-  const pitchCurve = projectPitchCurveToMetricGrid(audioPerceptualCurve, cleanT1OffsetSec, 0, alphaRubato);
+  const analyticalCurve = extractContinuousPitchCurve(analysisPCM, {
+    sampleRate,
+    totalDurationSec,
+    trimStartSec: cleanTrimStart,
+    trimEndSec: cleanTrimEnd,
+    tessitura,
+    vocalBounds: params.vocalBounds,
+    isLinearPreConditioned: true,
+  });
+  const pitchCurve = projectPitchCurveToMetricGrid(analyticalCurve, cleanT1OffsetSec, 0, alphaRubato);
 
   const q = quantizePitchToSteps({
     pitchCurve, bpm, beatsPerMeasure, measuresCount, beatResolutions,
-    trimStartSec: cleanTrimStart, trimEndSec: cleanTrimEnd, pcm: cleanPCM, sampleRate,
+    trimStartSec: cleanTrimStart, trimEndSec: cleanTrimEnd, pcm: analysisPCM, sampleRate,
     hasAnacrusis, t1OffsetSec: cleanT1OffsetSec, pitchOffsetSemitones: pitchShiftSemitones, timeAnchors: effectiveAnchors,
   });
 
@@ -95,10 +104,10 @@ export function extractPatternMelodicData(params: ExtractMelodicParams): Extract
     ? applyLyricsSyllablesToSteps(rawSteps, assignedLyricsText, effectiveAnchors, beatsPerMeasure, stepsPerBeat)
     : rawSteps;
   const allSteps = reanalyzeNotesOnAlignedSyllables({
-    steps: alignedSteps, pitchCurve: audioPerceptualCurve, gridStartSec: origin.gridStartSec,
+    steps: alignedSteps, pitchCurve: analyticalCurve, gridStartSec: origin.gridStartSec,
     stepDurationSec: origin.beatDurationSec / stepsPerBeat, beatDurationSec: origin.beatDurationSec,
     tonic: referencePitch.replace(/\d+$/, '') || 'C', scaleType: 'chromatic',
-    vocalBounds: params.vocalBounds, referenceMidiNotes, pcm: cleanPCM, sampleRate,
+    vocalBounds: params.vocalBounds, referenceMidiNotes, pcm: analysisPCM, sampleRate,
     t1Sec: cleanT1OffsetSec, deltaT0Sec: 0, alphaRubato,
   });
 

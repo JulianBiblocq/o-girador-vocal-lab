@@ -54,17 +54,10 @@ export function decodeSyllableNotesViterbi(params: {
     const mCal = kde.modeMidiFloat - tuningOffset, center = Math.max(minMidi, Math.min(maxMidi, Math.round(mCal)));
     const candSet = new Set<number>();
     for (let m = Math.max(minMidi, center - 3); m <= Math.min(maxMidi, center + 3); m++) candSet.add(m);
-    if (Math.abs(mCal - phraseAnchor) >= 9.5) {
-      const folded = center + (mCal < phraseAnchor ? 12 : -12);
-      if (folded >= minMidi && folded <= maxMidi) candSet.add(folded);
-    }
     const cands = Array.from(candSet).sort((a, b) => a - b), rawLikes = new Map<number, number>();
     let sumL = 0;
     for (const m of cands) {
-      const isFolded = Math.abs(m - center) >= 10;
-      const baseL = isFolded
-        ? computeSemitoneAcousticLikelihood(pitchCurve, kde.indices, weights, m + (m > center ? -12 : 12), tuningOffset) * 0.22
-        : computeSemitoneAcousticLikelihood(pitchCurve, kde.indices, weights, m, tuningOffset);
+      const baseL = computeSemitoneAcousticLikelihood(pitchCurve, kde.indices, weights, m, tuningOffset);
       rawLikes.set(m, baseL); sumL += baseL;
     }
     const frankChromatic = !inScale(center) && Math.abs(mCal - center) < 0.20 && kde.voicedCount >= 3 && kde.avgConfidence >= 0.62;

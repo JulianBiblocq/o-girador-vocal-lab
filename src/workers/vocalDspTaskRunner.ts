@@ -5,8 +5,6 @@
  */
 import { extractPatternMelodicData } from '../audio/melodicExtractionHelper';
 import { extractContinuousPitchCurve } from '../audio/pitchExtractor';
-import { maskSibilantsInPitchCurve } from '../audio/sibilantBreathMasker';
-import { smoothPerceptualPitchCurve } from '../audio/vocalPerceptualCurveSmoother';
 import { projectPitchCurveToMetricGrid } from '../audio/vocalGridPhaseLocker';
 import { reanalyzeNotesOnAlignedSyllables } from '../audio/syllableGuidedPitchReanalyzer';
 import { computeCorrectedPitchCurve, correctAudioPitchWithMelodyne } from '../audio/melodynePitchCorrector';
@@ -31,20 +29,26 @@ function ensureOwnedFloat32(candidate: Float32Array, source: Float32Array): Floa
 function executeReanalyzeBatch(payload: ReanalyzeSyllablesTaskPayload): ReanalyzeSyllablesTaskResult {
   const items = (payload.items || []).map((item) => {
     const sr = item.sampleRate || 48000;
-    const hasPcm = Boolean(item.pcm && item.pcm.length > 0);
-    const durSec = item.totalDurationSec ?? (hasPcm ? item.pcm!.length / sr : 0);
+    const f0Source = item.analysisPcm && item.analysisPcm.length > 0 ? item.analysisPcm : item.pcm;
+    const hasPcm = Boolean(f0Source && f0Source.length > 0);
+    const durSec = item.totalDurationSec ?? (hasPcm ? f0Source!.length / sr : 0);
     const audioCurve = item.extractCurveFromPcm && hasPcm
-      ? smoothPerceptualPitchCurve(maskSibilantsInPitchCurve(extractContinuousPitchCurve(item.pcm!, {
-          sampleRate: sr, totalDurationSec: durSec, trimStartSec: 0, trimEndSec: durSec,
-          tessitura: item.tessitura, vocalBounds: item.vocalBounds,
-        }), item.pcm!, sr))
+      ? extractContinuousPitchCurve(f0Source!, {
+          sampleRate: sr,
+          totalDurationSec: durSec,
+          trimStartSec: 0,
+          trimEndSec: durSec,
+          tessitura: item.tessitura,
+          vocalBounds: item.vocalBounds,
+          isLinearPreConditioned: Boolean(item.isLinearPreConditioned && item.analysisPcm?.length),
+        })
       : (item.pitchCurve || []);
 
     const steps = reanalyzeNotesOnAlignedSyllables({
       steps: item.steps, pitchCurve: audioCurve, gridStartSec: item.gridStartSec,
       stepDurationSec: item.stepDurationSec, beatDurationSec: item.beatDurationSec,
       tonic: item.tonic, scaleType: item.scaleType, allowedPitchClasses: item.allowedPitchClasses,
-      vocalBounds: item.vocalBounds, referenceMidiNotes: item.referenceMidiNotes, pcm: item.pcm, sampleRate: sr,
+      vocalBounds: item.vocalBounds, referenceMidiNotes: item.referenceMidiNotes, pcm: f0Source, sampleRate: sr,
       t1Sec: item.t1Sec, deltaT0Sec: item.deltaT0Sec, alphaRubato: item.alphaRubato,
     });
     const curve = item.extractCurveFromPcm && hasPcm && item.t1Sec !== undefined

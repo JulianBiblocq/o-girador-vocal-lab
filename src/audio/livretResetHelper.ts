@@ -12,12 +12,10 @@ import { reanalyzeNotesOnAlignedSyllables } from './syllableGuidedPitchReanalyze
 import { applyLyricsSyllablesToSteps } from '../utils/syllableAligner';
 import { resolveFreshTimeAnchors } from '../utils/timeAnchorParser';
 import { resolveCanonicalGridOrigin, lockVocalGridPhase, projectPitchCurveToMetricGrid } from './vocalGridPhaseLocker';
-import { smoothPerceptualPitchCurve } from './vocalPerceptualCurveSmoother';
-import { maskSibilantsInPitchCurve } from './sibilantBreathMasker';
 import type { ScaleType } from './scaleQuantizer';
 
 export interface ResetLivret1Params {
-  rawAudio: Float32Array; sampleRate: number; totalDurationSec: number;
+  rawAudio: Float32Array; analysisAudio?: Float32Array; sampleRate: number; totalDurationSec: number;
   activePattern: VocalPatternItem; initialPack: VocalPackExport; beatsPerMeasure: number;
   measuresCount: number; hasAnacrusis: boolean; t1OffsetSec: number;
   smoothingLevel: number; tonic: string; scaleType: ScaleType; rawTxtCode?: string;
@@ -47,15 +45,23 @@ export function resetLivret1MelodicData(params: ResetLivret1Params): ResetLivret
     ? { deltaPhaseSec: 0, alphaRubato: params.alphaRubato }
     : lockVocalGridPhase({ pcm: rawAudio, sampleRate, nominalT1Sec: origin.effectiveT1Sec, bpm, beatsPerMeasure, hasAnacrusis, timeAnchors: freshAnchors, referenceMidiNotes: activePattern.referenceMidiNotes, subdivPerBeat: stepsPerBeat });
 
-  const rawExtracted = extractContinuousPitchCurve(rawAudio, { sampleRate, totalDurationSec, trimStartSec: 0, trimEndSec: totalDurationSec, tessitura: activePattern.tessitura });
-  const audioCurve = smoothPerceptualPitchCurve(maskSibilantsInPitchCurve(rawExtracted, rawAudio, sampleRate));
-  const freshCurve = projectPitchCurveToMetricGrid(audioCurve, origin.effectiveT1Sec, lock.deltaPhaseSec, lock.alphaRubato);
+  const hasLinearAnalysis = Boolean(params.analysisAudio && params.analysisAudio.length > 0);
+  const f0Source = hasLinearAnalysis ? params.analysisAudio! : rawAudio;
+  const analyticalCurve = extractContinuousPitchCurve(f0Source, {
+    sampleRate,
+    totalDurationSec,
+    trimStartSec: 0,
+    trimEndSec: totalDurationSec,
+    tessitura: activePattern.tessitura,
+    isLinearPreConditioned: hasLinearAnalysis,
+  });
+  const freshCurve = projectPitchCurveToMetricGrid(analyticalCurve, origin.effectiveT1Sec, lock.deltaPhaseSec, lock.alphaRubato);
 
   const q = quantizePitchToSteps({
     pitchCurve: freshCurve, bpm, beatsPerMeasure, measuresCount,
     beatResolutions: initialPack.metadata.beatResolutions, trimStartSec: 0, trimEndSec: totalDurationSec,
     hasAnacrusis, t1OffsetSec: origin.effectiveT1Sec, smoothingLevel, tonic, scaleType,
-    timeAnchors: freshAnchors, pcm: rawAudio, sampleRate,
+    timeAnchors: freshAnchors, pcm: f0Source, sampleRate,
   });
 
   const rawSteps = hasAnacrusis ? [...q.anacrusisSteps, ...q.gridSteps] : q.gridSteps;
@@ -63,9 +69,9 @@ export function resetLivret1MelodicData(params: ResetLivret1Params): ResetLivret
     ? applyLyricsSyllablesToSteps(rawSteps, activePattern.assignedLyricsText, freshAnchors, beatsPerMeasure, stepsPerBeat)
     : rawSteps;
   const newSteps = reanalyzeNotesOnAlignedSyllables({
-    steps: alignedSteps, pitchCurve: audioCurve, gridStartSec: origin.gridStartSec,
+    steps: alignedSteps, pitchCurve: analyticalCurve, gridStartSec: origin.gridStartSec,
     stepDurationSec: origin.beatDurationSec / stepsPerBeat, beatDurationSec: origin.beatDurationSec,
-    tonic, scaleType, referenceMidiNotes: activePattern.referenceMidiNotes, pcm: rawAudio, sampleRate,
+    tonic, scaleType, referenceMidiNotes: activePattern.referenceMidiNotes, pcm: f0Source, sampleRate,
     t1Sec: origin.effectiveT1Sec, deltaT0Sec: lock.deltaPhaseSec, alphaRubato: lock.alphaRubato,
   });
   const anacLen = hasAnacrusis ? q.anacrusisSteps.length : 0;

@@ -82,7 +82,23 @@ export function getEffectiveVocalBounds(projectTessitura?: TessituraRange): Effe
     const minMidi = projectTessitura.minPitchMidi, maxMidi = projectTessitura.maxPitchMidi, comfortMidi = Math.round((minMidi + maxMidi) / 2);
     return { minMidi, maxMidi, comfortMidi, minHz: midiToFrequency(minMidi), maxHz: midiToFrequency(maxMidi), isFromAmbitusTest: false };
   }
-  return { minMidi: 43, maxMidi: 69, comfortMidi: 55, minHz: midiToFrequency(43), maxHz: midiToFrequency(69), isFromAmbitusTest: false };
+  // Ambitus vocal humain universel libre [C2 (36) .. C6 (84)] sans pénalité ni repliement d'octave
+  return { minMidi: 36, maxMidi: 84, comfortMidi: 60, minHz: midiToFrequency(36), maxHz: midiToFrequency(84), isFromAmbitusTest: false };
+}
+
+/**
+ * Indique si l'utilisateur a verrouillé une tessiture explicite (profil Ambitus testé ou preset Grave/Médium/Aigu/Custom).
+ */
+export function hasRestrictiveVocalBounds(
+  projectTessitura?: TessituraRange,
+  vocalBounds?: Partial<EffectiveVocalBounds>
+): boolean {
+  if (vocalBounds?.isFromAmbitusTest) return true;
+  if (projectTessitura && projectTessitura.presetId !== 'libre') return true;
+  if (hasSavedAmbitusProfile()) return true;
+  if (typeof vocalBounds?.minMidi === 'number' && vocalBounds.minMidi > 36) return true;
+  if (typeof vocalBounds?.maxMidi === 'number' && vocalBounds.maxMidi < 84) return true;
+  return false;
 }
 
 export function analyzeToadaCompatibility(payload: VocalProfilePayload, patterns: VocalPatternItem[]) {

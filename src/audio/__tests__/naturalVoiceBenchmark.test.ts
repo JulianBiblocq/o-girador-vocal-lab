@@ -111,12 +111,14 @@ describe('Banc de Vérité Voix Humaine Naturelle (Baseline avant DSP v3.0)', ()
     const octaveUpPct = voiced.length ? Math.round((voiced.filter((p) => Math.round(p.midiFloat) >= 68).length / voiced.length) * 100) : 0;
     const errCents = Number.isFinite(medMidi) ? Math.round((medMidi - 57) * 100) : 9999;
 
-    assert.ok(curve.length > 0);
+    assert.ok(voiced.length >= 80, `Attendu >= 80 trames voisées sur « ão », obtenu ${voiced.length}`);
+    assert.ok(Math.abs(medMidi - 57.0) <= 0.15, `Lot 1 verrouillé : médiane « ão » attendue 57.00 ± 0.15 ST, reçu ${medMidi.toFixed(3)}`);
+    assert.equal(octaveUpPct, 0, `Lot 1 verrouillé : 0 % de saut +12 ST sur « ão » (H1 -36 dB), reçu ${octaveUpPct} %`);
     baselineRows.push({
       cas: '3. Nasale « ão » (H1 -36 dB)',
       cible: 'A3 (57.00), 0 % saut +12 ST',
       mesureActuelle: `médiane=${Number.isFinite(medMidi) ? medMidi.toFixed(2) : 'NaN'} (${errCents >= 0 ? '+' : ''}${errCents} cts), saut+12=${octaveUpPct}%`,
-      verdictBaseline: Math.abs(errCents) <= 35 && octaveUpPct === 0 ? 'OK' : 'DÉCROCHAGE +12 ST / H1',
+      verdictBaseline: Math.abs(errCents) <= 15 && octaveUpPct === 0 ? 'OK' : 'DÉCROCHAGE +12 ST / H1',
     });
   });
 
@@ -128,18 +130,25 @@ describe('Banc de Vérité Voix Humaine Naturelle (Baseline avant DSP v3.0)', ()
       const curve = withEmptyLocalStorage(() => extractContinuousPitchCurve(pcm, { sampleRate: SR, totalDurationSec: totalSec }));
       const voiced = curve.filter((p) => isVoicedPitchPoint(p) && p.timeSec >= 0.20 && p.timeSec <= 0.70);
       const med = medianOf(voiced.map((p) => p.midiFloat));
-      return Number.isFinite(med) ? Math.round(med) - targetMidi : 99;
+      const centsErr = Number.isFinite(med) ? Math.round((med - targetMidi) * 100) : 9999;
+      const stErr = Number.isFinite(med) ? Math.round(med) - targetMidi : 99;
+      return { stErr, centsErr, med };
     };
 
-    const errC5 = measureSolo(72);
-    const errD5 = measureSolo(74);
-    const errF2 = measureSolo(41, [0.55, 0.85, 0.65, 0.45, 0.30]);
-    assert.ok(Number.isFinite(errC5) && Number.isFinite(errD5) && Number.isFinite(errF2));
+    const resC5 = measureSolo(72);
+    const resD5 = measureSolo(74);
+    const resF2 = measureSolo(41, [0.55, 0.85, 0.65, 0.45, 0.30]);
+    assert.equal(resC5.stErr, 0, `Lot 1 verrouillé : C5 (72) attendu 0 ST, reçu ${resC5.stErr} ST`);
+    assert.equal(resD5.stErr, 0, `Lot 1 verrouillé : D5 (74) attendu 0 ST, reçu ${resD5.stErr} ST`);
+    assert.equal(resF2.stErr, 0, `Lot 1 verrouillé : F2 (41) attendu 0 ST, reçu ${resF2.stErr} ST`);
+    assert.ok(Math.abs(resC5.centsErr) < 15, `C5 attendu < 15 cts, reçu ${resC5.centsErr} cts`);
+    assert.ok(Math.abs(resD5.centsErr) < 15, `D5 attendu < 15 cts, reçu ${resD5.centsErr} cts`);
+    assert.ok(Math.abs(resF2.centsErr) < 15, `F2 attendu < 15 cts, reçu ${resF2.centsErr} cts`);
     baselineRows.push({
       cas: '4. Tessiture libre (C5, D5, F2)',
-      cible: '0 ST sur C5(72), D5(74), F2(41)',
-      mesureActuelle: `errC5=${errC5} ST, errD5=${errD5} ST, errF2=${errF2} ST`,
-      verdictBaseline: errC5 === 0 && errD5 === 0 && errF2 === 0 ? 'OK' : 'REPLI / BORNE AMBITUS',
+      cible: '0 ST (<15 cts) sur C5, D5, F2',
+      mesureActuelle: `errC5=${resC5.stErr} ST (${resC5.centsErr} cts), errD5=${resD5.stErr} ST (${resD5.centsErr} cts), errF2=${resF2.stErr} ST (${resF2.centsErr} cts)`,
+      verdictBaseline: resC5.stErr === 0 && resD5.stErr === 0 && resF2.stErr === 0 ? 'OK' : 'REPLI / BORNE AMBITUS',
     });
   });
 

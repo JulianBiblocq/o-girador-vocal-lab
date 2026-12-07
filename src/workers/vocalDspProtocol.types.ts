@@ -24,6 +24,8 @@ export interface ReanalyzeSyllablesBatchItem {
   pitchCurve?: PitchCurvePoint[];
   extractCurveFromPcm?: boolean;
   pcm?: Float32Array | null;
+  analysisPcm?: Float32Array | null;
+  isLinearPreConditioned?: boolean;
   sampleRate?: number;
   totalDurationSec?: number;
   tessitura?: TessituraRange;

@@ -62,7 +62,13 @@ function cloneNodeFallbackPayload<T extends VocalDspTaskType>(taskType: T, paylo
   }
   if (taskType === 'REANALYZE_ALIGNED_SYLLABLES') {
     const p = payload as VocalDspPayloadMap['REANALYZE_ALIGNED_SYLLABLES'];
-    return { items: p.items.map((it) => ({ ...it, pcm: it.pcm ? new Float32Array(it.pcm) : it.pcm })) } as VocalDspPayloadMap[T];
+    return {
+      items: p.items.map((it) => ({
+        ...it,
+        pcm: it.pcm ? new Float32Array(it.pcm) : it.pcm,
+        analysisPcm: it.analysisPcm ? new Float32Array(it.analysisPcm) : it.analysisPcm,
+      })),
+    } as VocalDspPayloadMap[T];
   }
   const p = payload as RenderVoiceTaskPayload | EncodeWavTaskPayload;
   return { ...p, pcm: new Float32Array(p.pcm) } as VocalDspPayloadMap[T];

@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "test": "node --import ./scripts/resolve-ts.mjs --test src/audio/__tests__/melodynePrecisionRegression.test.ts src/audio/__tests__/monophonicVocalInfallibility.test.ts src/audio/__tests__/naturalVoiceBenchmark.test.ts",
+    "test": "node --import ./scripts/resolve-ts.mjs --test src/audio/__tests__/melodynePrecisionRegression.test.ts src/audio/__tests__/monophonicVocalInfallibility.test.ts src/audio/__tests__/naturalVoiceBenchmark.test.ts src/audio/__tests__/lot1SwipePyinF0.test.ts",
     "build": "tsc -b && vite build",
     "deploy": "tsc -b && vite build && firebase deploy --only hosting:vocal-lab",
     "lint": "oxlint",

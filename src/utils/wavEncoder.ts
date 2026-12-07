@@ -72,6 +72,12 @@ export function createPaddedPreviewBuffer(
   return fullBuffer;
 }
 
+export {
+  applyZeroPhaseHighPass50Hz,
+  conditionLinearAnalysisPcm,
+  createLinearAnalysisBuffer,
+} from '../audio/linearAnalysisBuffer';
+
 function resampleHermiteIfNeeded(pcm: Float32Array, srcRate: number, dstRate?: number): { samples: Float32Array; rate: number } {
   const outRate = dstRate && dstRate > 0 ? dstRate : srcRate;
   if (!pcm || pcm.length === 0 || srcRate <= 0 || outRate === srcRate) return { samples: pcm, rate: srcRate };

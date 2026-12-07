@@ -31,7 +31,7 @@ const {
   createVocalProfilePayload,
   saveVocalProfile,
 } = await import('../src/utils/ambitusStorage.ts');
-const { createPreConditionedAnalysisPcm } = await import('../src/audio/pitchAnalysisPreFilter.ts');
+const { conditionLinearAnalysisPcm } = await import('../src/utils/wavEncoder.ts');
 const { extractContinuousPitchCurve } = await import('../src/audio/pitchExtractor.ts');
 const {
   computeStationaryVowelWeights,
@@ -47,8 +47,8 @@ globalThis.localStorage.clear();
 assert.equal(hasSavedAmbitusProfile(), false, 'Aucun profil Ambitus ne doit être présent après clear');
 const fallbackBounds = getEffectiveVocalBounds();
 assert.equal(fallbackBounds.isFromAmbitusTest, false);
-assert.equal(fallbackBounds.minMidi, 43);
-assert.equal(fallbackBounds.maxMidi, 69);
+assert.equal(fallbackBounds.minMidi, 36);
+assert.equal(fallbackBounds.maxMidi, 84);
 
 // Sauvegarde d'un profil Ambitus baryton (minMidi = 45, maxMidi = 64, comfortMidi = 55)
 const baritonePayload = createVocalProfilePayload(45, 64, 95, true);
@@ -84,12 +84,9 @@ for (let i = 0; i < totalSamples; i++) {
   rawPcmTest1[i] = popSig + voiceSig;
 }
 
-// Vérifie que le filtre fantôme ne modifie pas rawPcmTest1
+// Vérifie que le conditionnement linéaire non-destructif ne modifie pas rawPcmTest1
 const rawCopyFirst10 = Array.from(rawPcmTest1.slice(0, 10));
-const analysisPcm = createPreConditionedAnalysisPcm(rawPcmTest1, sampleRate, {
-  minHz: baritoneBounds.minHz,
-  maxHz: baritoneBounds.maxHz,
-});
+const analysisPcm = conditionLinearAnalysisPcm(rawPcmTest1, sampleRate);
 assert.deepEqual(
   Array.from(rawPcmTest1.slice(0, 10)),
   rawCopyFirst10,
@@ -160,8 +157,8 @@ for (let dt = 0; dt <= 160; dt += 10) {
 
 const estimatedTuning = estimateVocalTuningOffsetSemitones(curveTest2);
 assert.ok(
-  Math.abs(estimatedTuning - 0.30) < 0.05,
-  `L'auto-diapason circulaire doit détecter ~+0.30 ST (obtenu ${estimatedTuning.toFixed(3)} ST)`
+  Math.abs(estimatedTuning - 0.15) < 0.02,
+  `L'auto-diapason circulaire borné à MAX_GLOBAL_TUNING_OFFSET_ST (±0.15 ST) doit retourner +0.15 ST (obtenu ${estimatedTuning.toFixed(3)} ST)`
 );
 
 const stepsTest2 = Array.from({ length: 16 }, (_, idx) => ({
@@ -179,8 +176,8 @@ const reanalyzedTest2 = reanalyzeNotesOnAlignedSyllables({
   pitchCurve: curveTest2,
   gridStartSec: 1.0,
   stepDurationSec: 0.16,
-  tonic: 'Do',
-  scaleType: 'major',
+  tonic: 'C',
+  scaleType: 'chromatic',
   vocalBounds: { minMidi: 45, maxMidi: 68, comfortMidi: 57 },
 });
 
@@ -225,7 +222,7 @@ for (let tMs = 0; tMs <= totalMs3; tMs += 10) {
   else if (stepIdx === 3) targetMidi = 60.0;             // Do4
   else if (stepIdx >= 4 && stepIdx <= 6) targetMidi = 62.0; // Ré4
   else if (stepIdx === 8 || stepIdx === 9) targetMidi = 64.0; // Mi4
-  else if (stepIdx === 11) targetMidi = 57.47;           // Entre La3 (57) et Sib3 (58) / Si3 (59)
+  else if (stepIdx === 11) targetMidi = 57.50;           // Pile entre La3 (57) et Sib3 (58)
 
   if (targetMidi !== null) {
     curveTest3.push({
@@ -243,8 +240,8 @@ const reanalyzedTest3 = reanalyzeNotesOnAlignedSyllables({
   pitchCurve: curveTest3,
   gridStartSec: 0,
   stepDurationSec,
-  tonic: 'Do',
-  scaleType: 'major',
+  tonic: 'C',
+  scaleType: 'chromatic',
   vocalBounds: { minMidi: 45, maxMidi: 68, comfortMidi: 58 },
 });
 

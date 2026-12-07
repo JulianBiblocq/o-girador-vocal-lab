@@ -7,7 +7,7 @@ import type { TimeAnchor } from '../types/toadaDocument.types';
 import type { VocalStepData } from '../types/vocalPack.types';
 import { getStepTimeWindowSec, findLastTiedStepIndex } from '../utils/tripletBeatHelper';
 import { alignSyllablesWithTimeAnchors } from '../utils/syllableAligner';
-import { createPaddedPreviewBuffer } from '../utils/wavEncoder';
+import { createLinearAnalysisBuffer, createPaddedPreviewBuffer } from '../utils/wavEncoder';
 import { resolveCanonicalGridOrigin, lockVocalGridPhase } from './vocalGridPhaseLocker';
 
 export interface PhaseTemplateBrick {
@@ -57,7 +57,14 @@ export function resolvePhaseLockedMelodiaPcm(params: {
   bpm: number; beatsPerMeasure: number; measuresCount: number; hasAnacrusis: boolean; subdivPerBeat: number;
   patternT1Sec?: number; trimStartSec?: number; trimEndSec?: number; lowCutEnabled?: boolean; enableTonePolish?: boolean;
   allSteps: VocalStepData[]; timeAnchors?: TimeAnchor[]; referenceMidiNotes?: number[] | null;
-}): { pcm: Float32Array; phaseShifted: boolean; alphaRubato: number; canonicalT1Sec: number } {
+}): {
+  pcm: Float32Array;
+  analysisPcm: Float32Array;
+  isLinearAnalysis: boolean;
+  phaseShifted: boolean;
+  alphaRubato: number;
+  canonicalT1Sec: number;
+} {
   const { cleanPCM, sampleRate, recObj, bpm, beatsPerMeasure, measuresCount, hasAnacrusis, subdivPerBeat, allSteps, timeAnchors, referenceMidiNotes } = params;
   const origin = resolveCanonicalGridOrigin({ bpm, beatsPerMeasure, measuresCount, hasAnacrusis, subdivPerBeat });
   const anacLen = hasAnacrusis ? beatsPerMeasure * subdivPerBeat : 0;
@@ -66,20 +73,22 @@ export function resolvePhaseLockedMelodiaPcm(params: {
   if (recObj?.pcm?.length) {
     const sr = recObj.sampleRate || sampleRate, nomT1 = params.patternT1Sec ?? recObj.t1OffsetSec ?? origin.canonicalT1Sec;
     const locked = lockVocalGridPhase({ pcm: recObj.pcm, sampleRate: sr, nominalT1Sec: nomT1, bpm, beatsPerMeasure, hasAnacrusis, timeAnchors, anacrusisSteps: anacSteps, mainSteps, referenceMidiNotes, subdivPerBeat });
+    const tStart = Math.max(0, params.trimStartSec ?? 0);
+    const tEnd = params.trimEndSec && params.trimEndSec > 0 ? params.trimEndSec : recObj.pcm.length / sr;
+    const analysisPcm = createLinearAnalysisBuffer(recObj.pcm, sr, origin.totalDurationSec, tStart, tEnd, 0, locked.lockedT1Sec, origin.canonicalT1Sec);
     if (Math.abs(locked.deltaPhaseSec) >= 0.012 || !cleanPCM?.length) {
-      const tEnd = params.trimEndSec && params.trimEndSec > 0 ? params.trimEndSec : recObj.pcm.length / sr;
-      const pcm = createPaddedPreviewBuffer(recObj.pcm, sr, origin.totalDurationSec, Math.max(0, params.trimStartSec ?? 0), tEnd, 0, params.lowCutEnabled ?? true, true, params.enableTonePolish !== false, locked.lockedT1Sec, origin.canonicalT1Sec);
-      return { pcm, phaseShifted: true, alphaRubato: locked.alphaRubato, canonicalT1Sec: origin.canonicalT1Sec };
+      const pcm = createPaddedPreviewBuffer(recObj.pcm, sr, origin.totalDurationSec, tStart, tEnd, 0, params.lowCutEnabled ?? true, true, params.enableTonePolish !== false, locked.lockedT1Sec, origin.canonicalT1Sec);
+      return { pcm, analysisPcm, isLinearAnalysis: true, phaseShifted: true, alphaRubato: locked.alphaRubato, canonicalT1Sec: origin.canonicalT1Sec };
     }
-    return { pcm: cleanPCM, phaseShifted: false, alphaRubato: locked.alphaRubato, canonicalT1Sec: origin.canonicalT1Sec };
+    return { pcm: cleanPCM, analysisPcm, isLinearAnalysis: true, phaseShifted: false, alphaRubato: locked.alphaRubato, canonicalT1Sec: origin.canonicalT1Sec };
   }
   if (cleanPCM?.length) {
     const locked = lockVocalGridPhase({ pcm: cleanPCM, sampleRate, nominalT1Sec: origin.canonicalT1Sec, bpm, beatsPerMeasure, hasAnacrusis, timeAnchors, anacrusisSteps: anacSteps, mainSteps, referenceMidiNotes, subdivPerBeat });
     if (Math.abs(locked.deltaPhaseSec) >= 0.015) {
       const pcm = createPaddedPreviewBuffer(cleanPCM, sampleRate, origin.totalDurationSec, 0, cleanPCM.length / sampleRate, 0, false, false, false, locked.lockedT1Sec, origin.canonicalT1Sec);
-      return { pcm, phaseShifted: true, alphaRubato: locked.alphaRubato, canonicalT1Sec: origin.canonicalT1Sec };
+      return { pcm, analysisPcm: pcm, isLinearAnalysis: false, phaseShifted: true, alphaRubato: locked.alphaRubato, canonicalT1Sec: origin.canonicalT1Sec };
     }
-    return { pcm: cleanPCM, phaseShifted: false, alphaRubato: locked.alphaRubato, canonicalT1Sec: origin.canonicalT1Sec };
+    return { pcm: cleanPCM, analysisPcm: cleanPCM, isLinearAnalysis: false, phaseShifted: false, alphaRubato: locked.alphaRubato, canonicalT1Sec: origin.canonicalT1Sec };
   }
-  return { pcm: cleanPCM, phaseShifted: false, alphaRubato: 1, canonicalT1Sec: origin.canonicalT1Sec };
+  return { pcm: cleanPCM, analysisPcm: cleanPCM, isLinearAnalysis: false, phaseShifted: false, alphaRubato: 1, canonicalT1Sec: origin.canonicalT1Sec };
 }

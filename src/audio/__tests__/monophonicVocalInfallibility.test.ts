@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import type { PitchCurvePoint, VocalPackExport } from '../../types/vocalPack.types';
 import { midiToFrequency } from '../../utils/noteUtils';
 import { resolveCanonicalGridOrigin } from '../vocalGridPhaseLocker';
-import { createLpcWhitenedAnalysisPcm } from '../lpcPreWhitener';
+import { conditionLinearAnalysisPcm } from '../../utils/wavEncoder';
 import { extractContinuousPitchCurve } from '../pitchExtractor';
 import { isVoicedPitchPoint } from '../pitchCurveCleaner';
 import { smoothPerceptualPitchCurve } from '../vocalPerceptualCurveSmoother';
@@ -70,7 +70,7 @@ describe('Melodyne Voix Seule Infaillible — Vérité Métrique, Rubato & Conti
       synthFormanticVowel(pcm, st, vEnd, g3Hz, sIdx % 2 === 1 ? 0.048 : 0.14);
       for (let i = Math.floor(vEnd * SR); i < Math.floor((vEnd + 0.010) * SR); i++) pcm[i] = 0.008 * Math.sin(2 * Math.PI * midiToFrequency(50) * (i / SR));
     }
-    assert.equal(createLpcWhitenedAnalysisPcm(pcm, SR, { minHz: 85, maxHz: 520, lpcOrder: 12 }).length, pcm.length);
+    assert.equal(conditionLinearAnalysisPcm(pcm, SR).length, pcm.length);
     const curve = extractContinuousPitchCurve(pcm, { sampleRate: SR, totalDurationSec: 1.2 });
     for (const st of slotStarts) {
       const segVoiced = curve.filter((p) => isVoicedPitchPoint(p) && p.timeSec >= st && p.timeSec <= st + 0.095);
@@ -120,19 +120,28 @@ describe('Melodyne Voix Seule Infaillible — Vérité Métrique, Rubato & Conti
     assert.equal(aligned[18].syllable?.trim(), 'do', '"do" verrouillé sur M1•T1.3');
   });
 
-  it('6. Test Continuité Perceptive (vocalPerceptualCurveSmoother) : pontage Hermite 40 ms sur "d" (A3➔E4 sans aiguille F3) & jitter 40 Hz réduit > 80 %', () => {
+  it('6. Test Rendu Visuel Piano Roll (vocalPerceptualCurveSmoother) : coupe "d" 40 ms sans pont > 15 ms, ponte micro-trou 10 ms & réduit jitter 40 Hz > 80 %', () => {
     const raw: PitchCurvePoint[] = [];
     for (let ms = 0; ms <= 540; ms += 5) {
       const t = ms / 1000;
       const inDip = ms >= 185 && ms <= 220; // Creux consonantique 'd' de 40 ms plongeant vers F3 (53) entre A3 (57) et E4 (64)
+      const inMicroGap = ms === 90; // Micro-lacune isolée de 10 ms (<= 15 ms) sur le plateau A3 (57)
       const jitter = ms >= 225 ? 0.25 * Math.sin(2 * Math.PI * 40 * t) : 0; // Jitter ±0.25 st à 40 Hz sur E4
       const m = ms < 185 ? 57.0 : (inDip ? 53.0 : 64.0 + jitter);
-      raw.push({ timeSec: t, midiFloat: m, midi: m, voiced: true, rms: inDip ? 0.04 : 0.20, confidence: inDip ? 0.65 : 0.94 });
+      raw.push({
+        timeSec: t,
+        midiFloat: inMicroGap ? 0 : m,
+        midi: inMicroGap ? null : m,
+        voiced: !inMicroGap,
+        rms: inMicroGap ? 0.0005 : (inDip ? 0.04 : 0.20),
+        confidence: inMicroGap ? 0 : (inDip ? 0.65 : 0.94),
+      });
     }
     const smoothed = smoothPerceptualPitchCurve(raw);
-    const transPts = smoothed.filter((p) => p.timeSec >= 0.160 && p.timeSec <= 0.250);
-    assert.ok(transPts.length >= 12 && transPts.every((p) => p.voiced === true && p.midiFloat >= 56.8), 'Transition A3➔E4 continue sans aiguille vers F3');
-    assert.ok(transPts.some((p) => p.isBridge === true), 'Pont Hermite continu marqué isBridge = true');
+    const dipPts = smoothed.filter((p) => p.timeSec >= 0.185 && p.timeSec <= 0.220);
+    assert.ok(dipPts.every((p) => p.voiced === false && !p.isBridge), 'Aucun pont isBridge ni aiguille F3 sur un creux consonantique de 40 ms (> 15 ms)');
+    const microBridge = smoothed.find((p) => Math.abs(p.timeSec - 0.090) < 1e-4);
+    assert.ok(microBridge && microBridge.voiced === true && microBridge.isBridge === true, 'Micro-lacune <= 15 ms sur même palier pontée visuellement');
     const plateauDevs = smoothed.filter((p) => p.timeSec >= 0.310 && p.timeSec <= 0.480).map((p) => Math.abs(p.midiFloat - 64.0));
     const maxResidualJitter = Math.max(...plateauDevs);
     assert.ok(maxResidualJitter < 0.05, `Jitter ±0.25 st à 40 Hz réduit de > 80 % (résiduel max = ${maxResidualJitter.toFixed(3)} st < 0.05 st)`);

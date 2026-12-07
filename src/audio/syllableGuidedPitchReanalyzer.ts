@@ -10,7 +10,7 @@ import { buildAllowedPitchClasses, type ScaleType } from './scaleQuantizer';
 import { computeStationaryVowelWeights, cleanConsonantDipsInPitchCurve, estimateVocalTuningOffsetSemitones } from './vowelCorePitchEstimator';
 import { alignSyllablesWithVocalDtw } from './syllableVocalDtwAligner';
 import { decodeSyllableNotesViterbi } from './syllableNoteViterbiDecoder';
-import { rectifySubOctaveSyllableDrops, computeCurvePhraseModalMidi } from './pitchOctaveGuider';
+import { computeAnalyticalPhraseModalMidi } from './globalViterbiF0Tracker';
 import { alignStepsWithReferenceMidiNotes } from './forcedMelodyAligner';
 import { annotateBricksConsonantAndEnvelope } from './sibilantBreathMasker';
 
@@ -31,8 +31,10 @@ export function reanalyzeNotesOnAlignedSyllables(options: ReanalyzeSyllablesOpti
   const effBeatDur = beatDurationSec ?? ((stepDurationSec ?? 0.15) * 4);
   if (!steps || steps.length === 0 || effBeatDur <= 0) return steps;
 
-  const hasBridged = (pitchCurve || []).some((p) => p.isBridge === true);
-  const cleanCurve = hasBridged ? pitchCurve : cleanConsonantDipsInPitchCurve(pitchCurve || [], 0.075, 1.8, pcm, sampleRate);
+  const isAnalyticalAnnotated = (pitchCurve || []).some((p) => p.vocalState !== undefined);
+  const cleanCurve = isAnalyticalAnnotated
+    ? pitchCurve
+    : cleanConsonantDipsInPitchCurve(pitchCurve || [], 0.075, 1.8, pcm, sampleRate);
   const weights = computeStationaryVowelWeights(cleanCurve);
   const alignedWindows = alignSyllablesWithVocalDtw({
     steps, pitchCurve: cleanCurve, gridStartSec, beatDurationSec: effBeatDur,
@@ -54,10 +56,9 @@ export function reanalyzeNotesOnAlignedSyllables(options: ReanalyzeSyllablesOpti
 
   const tuningOffset = estimateVocalTuningOffsetSemitones(cleanCurve);
   const baseBounds = getEffectiveVocalBounds();
-  const rawAmbitusFloor = vocalBounds?.minMidi ?? (baseBounds.isFromAmbitusTest ? baseBounds.minMidi : null);
   const minMidi = Math.max(36, Math.round((vocalBounds?.minMidi ?? baseBounds.minMidi) - 6));
   const maxMidi = Math.min(96, Math.round((vocalBounds?.maxMidi ?? baseBounds.maxMidi) + 6));
-  const phraseModal = computeCurvePhraseModalMidi(cleanCurve);
+  const phraseModal = computeAnalyticalPhraseModalMidi(cleanCurve);
   const comfortMidi = Math.round(phraseModal ?? vocalBounds?.comfortMidi ?? baseBounds.comfortMidi ?? 60);
 
   const scaleSet: Set<number> | null = allowedPitchClasses instanceof Set
@@ -66,13 +67,9 @@ export function reanalyzeNotesOnAlignedSyllables(options: ReanalyzeSyllablesOpti
       ? new Set(allowedPitchClasses)
       : scaleType !== 'chromatic' ? buildAllowedPitchClasses(tonic, scaleType, null) : null;
 
-  const rawDecoded = decodeSyllableNotesViterbi({
+  const decoded = decodeSyllableNotesViterbi({
     windows: alignedWindows, pitchCurve: cleanCurve, weights, tuningOffset, scaleSet,
     minMidi, maxMidi, comfortMidi, existingMidis: alignedWindows.map((w) => steps[w.rootIndex]?.midiNumber ?? null),
-  });
-  const decoded = rectifySubOctaveSyllableDrops({
-    decoded: rawDecoded, windows: alignedWindows, pitchCurve: cleanCurve,
-    pcm, sampleRate, ambitusFloorMidi: rawAmbitusFloor, maxMidi,
   });
 
   const out = steps.map((s) => ({ ...s }));

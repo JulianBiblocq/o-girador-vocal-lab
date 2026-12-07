@@ -35,7 +35,10 @@ function findSegmentForStep(segments: PitchSegment[], sStart: number, sEnd: numb
 
 export function quantizePitchToSteps(params: QuantizerParams): QuantizedGridResult {
   const { bpm, beatsPerMeasure, measuresCount, beatResolutions, trimStartSec, trimEndSec, hasAnacrusis = true, tonic = 'C', scaleType = 'chromatic', allowedPitchClasses, pcm, sampleRate, timeAnchors = [] } = params;
-  const pitchCurve = filterConsonantPitchDips(maskSibilantsInPitchCurve(params.pitchCurve, pcm, sampleRate));
+  const isAnalyticalAnnotated = (params.pitchCurve || []).some((p) => p.vocalState !== undefined);
+  const pitchCurve = isAnalyticalAnnotated
+    ? params.pitchCurve
+    : filterConsonantPitchDips(maskSibilantsInPitchCurve(params.pitchCurve, pcm, sampleRate));
   const allowedSize = allowedPitchClasses instanceof Set ? allowedPitchClasses.size : (Array.isArray(allowedPitchClasses) ? allowedPitchClasses.length : 12);
   const isScaleLocked = scaleType !== 'chromatic' || (Boolean(allowedPitchClasses) && allowedSize > 0 && allowedSize < 12);
   const scaleSet = isScaleLocked ? (allowedPitchClasses instanceof Set ? allowedPitchClasses : (Array.isArray(allowedPitchClasses) ? new Set(allowedPitchClasses) : null)) : null;

@@ -32,15 +32,10 @@ globalThis.localStorage = {
 
 const { resolveActiveMidiAtSec } = await import('../src/components/livret-melodia/PianoRollStickyKeysCanvas.tsx');
 const { secToGridX, computePlayheadAnchoredScrollLeft } = await import('../src/components/livret-melodia/usePianoRollViewport.ts');
-const {
-  createHighPass80HzPcm,
-  evaluateSubOctaveHarmonicSupport,
-  SUB_OCTAVE_ODD_EVEN_THRESHOLD,
-} = await import('../src/audio/yinHarmonicValidator.ts');
-const { resolveGhostAnalysisCutoffs, DEFAULT_ANALYSIS_LOWPASS_HZ } = await import('../src/audio/pitchAnalysisPreFilter.ts');
+const { decimateZeroPhase5200Hz, SwipeErbFrameScorer } = await import('../src/audio/swipeErbPitchScorer.ts');
 const { extractContinuousPitchCurve } = await import('../src/audio/pitchExtractor.ts');
 const { extractPatternMelodicData } = await import('../src/audio/melodicExtractionHelper.ts');
-const { computeCurvePhraseModalMidi, rectifySubOctaveSyllableDrops } = await import('../src/audio/pitchOctaveGuider.ts');
+const { computeAnalyticalPhraseModalMidi } = await import('../src/audio/globalViterbiF0Tracker.ts');
 const { isVoicedPitchPoint } = await import('../src/audio/pitchCurveCleaner.ts');
 
 console.log('=== VOLET 1 : CLAVIER STICKY 64PX (< 115 L) & RETOUR VISUEL TEMPS RÉEL ===');
@@ -87,11 +82,6 @@ console.log('=== VOLET 1 : CLAVIER STICKY 64PX (< 115 L) & RETOUR VISUEL TEMPS R
 console.log('\n=== VOLET 2 : ANTI-SOUS-OCTAVE (-12 ST) — DO4 + 8% FRY DO3 VS VRAI DO3 ===');
 {
   const sr = 48000;
-  // Vérification des coupures du pré-filtre fantôme (~900 Hz LP, max(85, ambitusMinHz * 0.88) HP)
-  const cutoffs = resolveGhostAnalysisCutoffs({ minHz: 110, maxHz: 349.23, isFromAmbitusTest: true });
-  assert.ok(cutoffs.lpCutoffHz >= DEFAULT_ANALYSIS_LOWPASS_HZ && cutoffs.lpCutoffHz >= 900, `LP >= 900 Hz (reçu ${cutoffs.lpCutoffHz})`);
-  assert.ok(Math.abs(cutoffs.hpCutoffHz - 110 * 0.88) < 0.01, `HP = max(85, 110*0.88)=96.8 Hz (reçu ${cutoffs.hpCutoffHz})`);
-
   // 2A. Signal chanté sur Do4 (261.626 Hz, MIDI 60) avec 8 % de fry/jitter sous-harmonique à Do3 (130.813 Hz, MIDI 48)
   const bpm = 100; // beat = 0.6s, 1 mesure sans anacrouse
   const durSec = 2.8;
@@ -113,10 +103,12 @@ console.log('\n=== VOLET 2 : ANTI-SOUS-OCTAVE (-12 ST) — DO4 + 8% FRY DO3 VS V
     pcmDo4WithFry[i] = 0.22 * sig;
   }
 
-  const hpDo4 = createHighPass80HzPcm(pcmDo4WithFry, sr, 80);
-  const specDo4 = evaluateSubOctaveHarmonicSupport(hpDo4, Math.floor(1.0 * sr), sr, fDo3);
-  assert.ok(specDo4.oddEvenRatio < SUB_OCTAVE_ODD_EVEN_THRESHOLD, `Ratio impair/pair fantôme attendu < 0.26, obtenu ${specDo4.oddEvenRatio.toFixed(3)}`);
-  assert.equal(specDo4.isPhantomSubOctave, true);
+  const decDo4 = decimateZeroPhase5200Hz(pcmDo4WithFry, sr);
+  const swipeDo4 = new SwipeErbFrameScorer(decDo4.sampleRate, 440);
+  swipeDo4.analyzeFrame(decDo4.samples, Math.floor(1.0 * decDo4.sampleRate), 4);
+  const scoreDo4At60 = swipeDo4.scoreAtMidi(60);
+  const scoreDo4At48 = swipeDo4.scoreAtMidi(48);
+  assert.ok(scoreDo4At60 > scoreDo4At48 + 0.15, `SWIPE' rejette nativement la sous-octave Do3 (${scoreDo4At48.toFixed(3)}) face à Do4 (${scoreDo4At60.toFixed(3)})`);
 
   const extDo4 = extractPatternMelodicData({
     rawPCM: pcmDo4WithFry, sampleRate: sr, bpm, timeSignature: '4/4', measuresCount: 1, beatsPerMeasure: 4,
@@ -149,10 +141,12 @@ console.log('\n=== VOLET 2 : ANTI-SOUS-OCTAVE (-12 ST) — DO4 + 8% FRY DO3 VS V
     pcmTrueDo3[i] = 0.22 * sig;
   }
 
-  const hpDo3 = createHighPass80HzPcm(pcmTrueDo3, sr, 80);
-  const specDo3 = evaluateSubOctaveHarmonicSupport(hpDo3, Math.floor(1.0 * sr), sr, fDo3);
-  assert.ok(specDo3.oddEvenRatio >= SUB_OCTAVE_ODD_EVEN_THRESHOLD, `Vrai Do3 doit avoir ratio >= 0.26, obtenu ${specDo3.oddEvenRatio.toFixed(3)}`);
-  assert.equal(specDo3.isPhantomSubOctave, false);
+  const decDo3 = decimateZeroPhase5200Hz(pcmTrueDo3, sr);
+  const swipeDo3 = new SwipeErbFrameScorer(decDo3.sampleRate, 440);
+  swipeDo3.analyzeFrame(decDo3.samples, Math.floor(1.0 * decDo3.sampleRate), 4);
+  const scoreDo3At48 = swipeDo3.scoreAtMidi(48);
+  const scoreDo3At60 = swipeDo3.scoreAtMidi(60);
+  assert.ok(scoreDo3At48 > scoreDo3At60, `SWIPE' valide nativement le vrai Do3 (${scoreDo3At48.toFixed(3)} > ${scoreDo3At60.toFixed(3)})`);
 
   const curveDo3 = extractContinuousPitchCurve(pcmTrueDo3, {
     sampleRate: sr, totalDurationSec: durSec, vocalBounds: { minMidi: 43, maxMidi: 67, comfortMidi: 52 },
@@ -172,34 +166,14 @@ console.log('\n=== VOLET 2 : ANTI-SOUS-OCTAVE (-12 ST) — DO4 + 8% FRY DO3 VS V
     assert.equal(b.midiNumber, 48, `Vrai Do3 reconnu sur MIDI 48 (reçu ${b.midiNumber})`);
   }
 
-  // 2C. Centre modal hors 15 % graves & repliement syllabique +12 ST
+  // 2C. Centre modal analytique robuste aux trames parasites de fin de souffle
   const modalCurve = [
-    // 12 % de trames graves parasites de fin de souffle (MIDI 48)
     { timeSec: 0.05, midiFloat: 48, voiced: true, rms: 0.03, confidence: 0.45 },
     { timeSec: 0.06, midiFloat: 48, voiced: true, rms: 0.03, confidence: 0.45 },
-    // 88 % de trames franches sur C4 (MIDI 60)
     ...Array.from({ length: 18 }, (_, k) => ({ timeSec: 0.1 + k * 0.02, midiFloat: 60, voiced: true, rms: 0.22, confidence: 0.94 })),
   ];
-  assert.equal(Math.round(computeCurvePhraseModalMidi(modalCurve)), 60);
-  const rectified = rectifySubOctaveSyllableDrops({
-    decoded: [
-      { chosenMidi: 60, altMidi: 61, isUncertain: false, pitchConfidence: 0.92 },
-      { chosenMidi: 48, altMidi: 49, isUncertain: true, pitchConfidence: 0.42 },
-      { chosenMidi: 60, altMidi: 59, isUncertain: false, pitchConfidence: 0.91 },
-    ],
-    windows: [
-      { rootIndex: 0, endIndex: 0, audioStartSec: 0.15, audioEndSec: 0.30, hasVoicedIsland: true },
-      { rootIndex: 1, endIndex: 1, audioStartSec: 0.30, audioEndSec: 0.45, hasVoicedIsland: true },
-      { rootIndex: 2, endIndex: 2, audioStartSec: 0.45, audioEndSec: 0.60, hasVoicedIsland: true },
-    ],
-    pitchCurve: modalCurve,
-    pcm: pcmDo4WithFry,
-    sampleRate: sr,
-    ambitusFloorMidi: 52,
-    maxMidi: 84,
-  });
-  assert.equal(rectified[1].chosenMidi, 60, 'Syllabe tombée à -12 ST sans support spectral repliée automatiquement à +12 ST (MIDI 60)');
-  console.log(`  ✅ Volet 2 OK (Do4+8%Fry -> 100% MIDI 60 [ratio=${specDo4.oddEvenRatio.toFixed(3)}], Vrai Do3 -> 100% MIDI 48 [ratio=${specDo3.oddEvenRatio.toFixed(3)}])`);
+  assert.equal(Math.round(computeAnalyticalPhraseModalMidi(modalCurve)), 60);
+  console.log(`  ✅ Volet 2 OK (Do4+8%Fry -> 100% MIDI 60 [SWIPE=${scoreDo4At60.toFixed(3)}], Vrai Do3 -> 100% MIDI 48 [SWIPE=${scoreDo3At48.toFixed(3)}])`);
 }
 
 console.log('\n=== VOLET 3 : TEST MATHÉMATIQUE D’ANCRAGE DU ZOOM SUR PLAYHEADSEC (8.0s, playhead = 5.2s) ===');
