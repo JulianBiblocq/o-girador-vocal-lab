@@ -278,3 +278,56 @@ export function extractAnchoredSingleSyllableTake(
     })
   );
 }
+
+/**
+ * Synthétise et extrait le Cas #6 « Vo-vó » (G3 = 55) avec consonne voisée douce (/v/)
+ * et un éventuel micro-retard laid-back (ex. +40 ms), en modes ancré et libre.
+ */
+export function runIsoPitchVovoBenchmarkCase(laidBackSec = 0): {
+  withAnchors: ExtractMelodicResult;
+  freeRun: ExtractMelodicResult;
+} {
+  const rng = createSeededRng(77 + Math.round(laidBackSec * 1000));
+  const bpm = 90;
+  const totalSec = 1.65;
+  const pcm = new Float32Array(Math.ceil(totalSec * NATURAL_TEST_SR));
+  const g3Hz = 195.99771799087463;
+  synthHumanVowel(pcm, { startSec: 0.20 + laidBackSec, endSec: 0.48 + laidBackSec, f0Hz: g3Hz, amp: 0.22 });
+  synthVoicedConsonant(pcm, 0.48 + laidBackSec, 0.53 + laidBackSec, g3Hz, 0.085, 0.018, rng);
+  synthHumanVowel(pcm, { startSec: 0.53 + laidBackSec, endSec: 0.86 + laidBackSec, f0Hz: g3Hz, amp: 0.22 });
+
+  const { timeAnchors, cleanText } = extractTimeAnchors('*[1]Vovó*', 4, true);
+  const withAnchors = withEmptyLocalStorage(() =>
+    extractPatternMelodicData({
+      rawPCM: pcm,
+      sampleRate: NATURAL_TEST_SR,
+      bpm,
+      timeSignature: '4/4',
+      measuresCount: 1,
+      beatsPerMeasure: 4,
+      beatResolutions: [4, 4, 4, 4],
+      hasAnacrusis: false,
+      referencePitch: 'G3',
+      t1OffsetSec: 0.20,
+      assignedLyricsText: cleanText,
+      timeAnchors,
+      enablePhaseLock: false,
+    })
+  );
+  const freeRun = withEmptyLocalStorage(() =>
+    extractPatternMelodicData({
+      rawPCM: pcm,
+      sampleRate: NATURAL_TEST_SR,
+      bpm,
+      timeSignature: '4/4',
+      measuresCount: 1,
+      beatsPerMeasure: 4,
+      beatResolutions: [4, 4, 4, 4],
+      hasAnacrusis: false,
+      referencePitch: 'G3',
+      t1OffsetSec: 0.20,
+      enablePhaseLock: false,
+    })
+  );
+  return { withAnchors, freeRun };
+}

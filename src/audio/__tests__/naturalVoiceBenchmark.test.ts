@@ -20,9 +20,9 @@ import {
   createSeededRng,
   buildConsonantLeadBenchmarkSignals,
   extractAnchoredSingleSyllableTake,
+  runIsoPitchVovoBenchmarkCase,
   synthHumanVowel,
   synthUnvoicedFricative,
-  synthVoicedConsonant,
   makeBenchmarkStep,
   medianOf,
   withEmptyLocalStorage,
@@ -183,39 +183,32 @@ describe('Banc de Vérité Voix Humaine Naturelle (Baseline avant DSP v3.0)', ()
     });
   });
 
-  it('6. Syllabes répétées iso-hauteur (Vo-vó à G3 = 55) avec et sans ancres', () => {
-    const rng = createSeededRng(77);
-    const bpm = 90;
-    const totalSec = 1.6;
-    const pcm = new Float32Array(Math.ceil(totalSec * SR));
-    synthHumanVowel(pcm, { startSec: 0.20, endSec: 0.48, f0Hz: midiToFrequency(55), amp: 0.22 });
-    synthVoicedConsonant(pcm, 0.48, 0.525, midiToFrequency(55), 0.08, 0.015, rng);
-    synthHumanVowel(pcm, { startSec: 0.525, endSec: 0.85, f0Hz: midiToFrequency(55), amp: 0.22 });
+  it('6. Syllabes répétées iso-hauteur (Vo-vó à G3 = 55, /v/ doux & laid-back +40 ms) avec et sans ancres', () => {
+    const nominal = runIsoPitchVovoBenchmarkCase(0);
+    const laidBack = runIsoPitchVovoBenchmarkCase(0.040);
 
-    const { timeAnchors, cleanText } = extractTimeAnchors('*[1]Vovó*', 4, true);
-    const withAnchors = withEmptyLocalStorage(() =>
-      extractPatternMelodicData({
-        rawPCM: pcm, sampleRate: SR, bpm, timeSignature: '4/4', measuresCount: 1, beatsPerMeasure: 4,
-        beatResolutions: [4, 4, 4, 4], hasAnacrusis: false, referencePitch: 'G3', t1OffsetSec: 0.20,
-        assignedLyricsText: cleanText, timeAnchors, enablePhaseLock: false,
-      })
-    );
-    const freeRun = withEmptyLocalStorage(() =>
-      extractPatternMelodicData({
-        rawPCM: pcm, sampleRate: SR, bpm, timeSignature: '4/4', measuresCount: 1, beatsPerMeasure: 4,
-        beatResolutions: [4, 4, 4, 4], hasAnacrusis: false, referencePitch: 'G3', t1OffsetSec: 0.20,
-        enablePhaseLock: false,
-      })
-    );
+    const bricksAnch = nominal.withAnchors.mainSteps.filter((s) => s.active && !s.isTie && s.note !== '───');
+    const bricksFree = nominal.freeRun.mainSteps.filter((s) => s.active && !s.isTie && s.note !== '───');
+    const bricksAnchLB = laidBack.withAnchors.mainSteps.filter((s) => s.active && !s.isTie && s.note !== '───');
+    const bricksFreeLB = laidBack.freeRun.mainSteps.filter((s) => s.active && !s.isTie && s.note !== '───');
 
-    const bricksAnch = withAnchors.mainSteps.filter((s) => s.active && !s.isTie && s.note !== '───');
-    const bricksFree = freeRun.mainSteps.filter((s) => s.active && !s.isTie && s.note !== '───');
-    assert.ok(bricksAnch.length >= 1);
+    assert.equal(bricksAnch.length, 2, 'Lot 3 verrouillé : Vo-vó nominal ancré doit produire 2 briques');
+    assert.deepEqual(bricksAnch.map((b) => b.syllable?.trim()), ['Vo', 'vó']);
+    assert.deepEqual(bricksAnch.map((b) => b.midiNumber), [55, 55]);
+    assert.equal(bricksFree.length, 2, 'Lot 3 verrouillé : Vo-vó nominal libre doit produire 2 briques');
+    assert.deepEqual(bricksFree.map((b) => b.midiNumber), [55, 55]);
+
+    assert.equal(bricksAnchLB.length, 2, 'Lot 3 verrouillé : Vo-vó laid-back +40 ms ancré doit produire 2 briques');
+    assert.deepEqual(bricksAnchLB.map((b) => b.syllable?.trim()), ['Vo', 'vó']);
+    assert.deepEqual(bricksAnchLB.map((b) => b.midiNumber), [55, 55]);
+    assert.equal(bricksFreeLB.length, 2, 'Lot 3 verrouillé : Vo-vó laid-back +40 ms libre doit produire 2 briques');
+    assert.deepEqual(bricksFreeLB.map((b) => b.midiNumber), [55, 55]);
+
     baselineRows.push({
       cas: '6. Iso-hauteur « Vo-vó » (G3)',
-      cible: '2 briques (avec & sans ancres)',
-      mesureActuelle: `avecAncres=${bricksAnch.length} [${bricksAnch.map((b) => b.syllable?.trim() || '?').join('|')}], libre=${bricksFree.length}`,
-      verdictBaseline: bricksAnch.length === 2 && bricksFree.length === 2 ? 'OK' : 'FUSION / SOUS-SEGMENTÉ',
+      cible: '2 briques (ancré & libre, +40 ms)',
+      mesureActuelle: `nom=${bricksAnch.length}/${bricksFree.length}, +40ms=${bricksAnchLB.length}[${bricksAnchLB.map((b) => b.syllable?.trim()).join('|')}]/${bricksFreeLB.length}`,
+      verdictBaseline: bricksAnch.length === 2 && bricksFree.length === 2 && bricksAnchLB.length === 2 && bricksFreeLB.length === 2 ? 'OK' : 'FUSION / SOUS-SEGMENTÉ',
     });
   });
 

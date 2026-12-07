@@ -56,6 +56,7 @@ export function alignSyllablesWithTimeAnchors(steps: VocalStepData[], timeAnchor
 export function alignAudioStepsWithTimeAnchors(steps: VocalStepData[], timeAnchors: TimeAnchor[], beatsPerMeasure = 4, stepsPerBeat = 4): VocalStepData[] {
   const origActive = steps.map((s) => Boolean(s.active && (s.midiNumber ?? 0) > 0));
   const origAttacks = steps.map((s) => Boolean(s.active && s.syllableAttack === true && !s.isTie && s.note !== '───'));
+  const origMelisma = steps.map((s) => Boolean(s.active && s.isMelisma === true && !s.isTie && (s.midiNumber ?? 0) > 0));
   const result = steps.map((s) => ({ ...s, syllable: '', note: s.active ? '───' : '', isTie: s.active, isMelisma: false, syllableAttack: false }));
   let seenSung = false, lastSungBeatEnd = 0;
 
@@ -106,7 +107,13 @@ export function alignAudioStepsWithTimeAnchors(steps: VocalStepData[], timeAncho
       result[i] = { ...result[i], active: true, midiNumber: m, note: midiToNoteName(m), isTie: false, isMelisma: isMel, syllableAttack: !isMel };
     } else if (result[i].active) {
       const keepTie = seenFirstBrick && i > 0 && result[i - 1].active && (result[i - 1].midiNumber ?? 0) > 0 && (i < lastSungBeatEnd || origActive[i]);
-      result[i] = keepTie ? { ...result[i], active: true, midiNumber: result[i - 1].midiNumber, note: '───', isTie: true, isMelisma: false, syllable: '', syllableAttack: false } : { ...result[i], active: false, midiNumber: null, note: '', isTie: false, isMelisma: false, syllable: '', syllableAttack: false };
+      const keepMelisma = keepTie && origMelisma[i] && (steps[i].midiNumber ?? 0) > 0 && steps[i].midiNumber !== result[i - 1].midiNumber;
+      if (keepMelisma) {
+        const m = steps[i].midiNumber!;
+        result[i] = { ...result[i], active: true, midiNumber: m, note: midiToNoteName(m), isTie: false, isMelisma: true, syllable: '_', syllableAttack: false };
+      } else {
+        result[i] = keepTie ? { ...result[i], active: true, midiNumber: result[i - 1].midiNumber, note: '───', isTie: true, isMelisma: false, syllable: '', syllableAttack: false } : { ...result[i], active: false, midiNumber: null, note: '', isTie: false, isMelisma: false, syllable: '', syllableAttack: false };
+      }
     }
   }
   return result;
