@@ -45,6 +45,8 @@ export interface QuantizerParams {
   pcm?: Float32Array;
   sampleRate?: number;
   timeAnchors?: TimeAnchor[];
+  grooveOffsetSec?: number;
+  alphaRubato?: number;
 }
 
 export interface QuantizedGridResult {
@@ -109,7 +111,12 @@ export function quantizePitchToSteps(params: QuantizerParams): QuantizedGridResu
     sampleRate,
     allowedPitchClasses: scaleSet,
   });
-  const audioToGrid = inferAudioToGridMapper(pitchCurve);
+  const effAlpha = params.alphaRubato ?? 1;
+  const effGroove = params.grooveOffsetSec ?? 0;
+  const audioToGrid =
+    params.grooveOffsetSec !== undefined || params.alphaRubato !== undefined
+      ? (audioSec: number) => t1 + (audioSec - t1 - effGroove) / Math.max(0.75, Math.min(1.35, effAlpha || 1))
+      : inferAudioToGridMapper(pitchCurve);
 
   let rawSteps: VocalStepData[];
   if (timeAnchors.length === 0) {

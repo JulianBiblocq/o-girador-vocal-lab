@@ -30,6 +30,7 @@ export interface ReanalyzeSyllablesOptions {
   sampleRate?: number;
   t1Sec?: number;
   deltaT0Sec?: number;
+  grooveOffsetSec?: number;
   alphaRubato?: number;
 }
 
@@ -49,8 +50,10 @@ export function reanalyzeNotesOnAlignedSyllables(options: ReanalyzeSyllablesOpti
     sampleRate = 48000,
     t1Sec,
     deltaT0Sec = 0,
+    grooveOffsetSec,
     alphaRubato = 1,
   } = options;
+  const effGroove = grooveOffsetSec ?? deltaT0Sec ?? 0;
   const effBeatDur = beatDurationSec ?? ((stepDurationSec ?? 0.15) * 4);
   if (!steps || steps.length === 0 || effBeatDur <= 0) return steps;
 
@@ -67,7 +70,8 @@ export function reanalyzeNotesOnAlignedSyllables(options: ReanalyzeSyllablesOpti
     sampleRate,
     referenceMidiNotes,
     t1Sec,
-    deltaT0Sec,
+    deltaT0Sec: effGroove,
+    grooveOffsetSec: effGroove,
     alphaRubato,
   });
 

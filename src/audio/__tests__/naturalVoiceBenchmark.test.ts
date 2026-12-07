@@ -27,6 +27,7 @@ import {
   medianOf,
   withEmptyLocalStorage,
 } from './naturalVoiceFixtures';
+import { measureWindowRmsPcm, runNoiteInteiraSynalephaCase } from './naturalVoiceLot5Helpers';
 
 const baselineRows: BenchmarkEntry[] = [];
 
@@ -243,35 +244,39 @@ describe('Banc de Vérité Voix Humaine Naturelle (Baseline avant DSP v3.0)', ()
 
     const bricks = ext.mainSteps.filter((s) => s.active && !s.isTie && s.note !== '───');
     const exactNotes = targetMidis.filter((m, idx) => bricks[idx]?.midiNumber === m).length;
-    const phaseMs = Math.round(ext.phaseDeltaSec * 1000);
-    assert.ok(bricks.length > 0);
+    const grooveMs = Math.round((ext.grooveOffsetSec ?? ext.phaseDeltaSec) * 1000);
+    const silenceBeforeAttackRms = measureWindowRmsPcm(ext.cleanPCM, SR, nomT1, nomT1 + 0.025);
+    const vowelBodyRms = measureWindowRmsPcm(ext.cleanPCM, SR, nomT1 + 0.055, nomT1 + 0.140);
+    assert.ok(Math.abs(grooveMs - 40) <= 12, `Lot 5 : grooveOffsetSec attendu +40 ms ± 12 ms, reçu ${grooveMs} ms`);
+    assert.ok(silenceBeforeAttackRms < 0.015, `Lot 5 : cleanPCM ne doit pas être décalé (RMS avant attaque=${silenceBeforeAttackRms})`);
+    assert.ok(vowelBodyRms > 0.04, `Lot 5 : attaque réelle conservée à +40 ms dans cleanPCM (RMS=${vowelBodyRms})`);
+    assert.ok((bricks[0]?.pCenterSec ?? 0) >= nomT1 + 0.028 && (bricks[0]?.pCenterSec ?? 0) <= nomT1 + 0.058);
+    assert.equal(bricks.length, 4);
+    assert.deepEqual(bricks.map((b) => b.stepIndex), [0, 4, 8, 12]);
+    assert.deepEqual(bricks.map((b) => b.midiNumber), targetMidis);
     baselineRows.push({
       cas: '7. Chant laid-back (+40 ms)',
       cible: 'groove=+40 ms, 4/4 notes justes',
-      mesureActuelle: `phaseDelta=${phaseMs >= 0 ? '+' : ''}${phaseMs} ms, notes=${exactNotes}/4`,
-      verdictBaseline: exactNotes === 4 && Math.abs(phaseMs - 40) <= 15 ? 'OK' : 'PHASE / GROOVE DÉCALÉ',
+      mesureActuelle: `groove=${grooveMs >= 0 ? '+' : ''}${grooveMs} ms, notes=${exactNotes}/4`,
+      verdictBaseline: exactNotes === 4 && Math.abs(grooveMs - 40) <= 12 ? 'OK' : 'PHASE / GROOVE DÉCALÉ',
     });
   });
 
   it('8. Synalèphe CV+V (« noite inteira ») & finale atone courte (-as)', () => {
     const merged = mergeSyllablesToImpulseCount(['noi', 'te ', 'in', 'tei', 'ra '], 4);
-    const hasElisionTeIn = merged.some((s) => s.toLowerCase().includes("te'in"));
+    assert.deepEqual(merged.map((s) => s.trim()), ['noi', "te'in", 'tei', 'ra']);
+    const noiteExt = runNoiteInteiraSynalephaCase(false);
+    const noiteBricks = noiteExt.mainSteps.filter((s) => s.active && !s.isTie && s.note !== '───');
+    assert.deepEqual(noiteBricks.map((b) => b.syllable?.trim()), ['noi', "te'in", 'tei', 'ra']);
+    assert.equal(noiteBricks[3]?.midiNumber, 55);
+    assert.equal(noiteBricks[3]?.isUncertain, false);
 
     const rng = createSeededRng(99);
     const bpm = 100;
     const totalSec = 1.6;
     const pcm = new Float32Array(Math.ceil(totalSec * SR));
     synthHumanVowel(pcm, { startSec: 0.15, endSec: 0.44, f0Hz: midiToFrequency(57), amp: 0.24 });
-    synthHumanVowel(pcm, {
-      startSec: 0.46,
-      endSec: 0.525,
-      f0Hz: midiToFrequency(55),
-      amp: 0.055,
-      scoopFromSt: 0.8,
-      scoopDurSec: 0.055,
-      fadeInSec: 0.008,
-      fadeOutSec: 0.008,
-    });
+    synthHumanVowel(pcm, { startSec: 0.46, endSec: 0.525, f0Hz: midiToFrequency(55), amp: 0.055, scoopFromSt: 0.8, scoopDurSec: 0.055, fadeInSec: 0.008, fadeOutSec: 0.008 });
     synthUnvoicedFricative(pcm, 0.525, 0.605, 3200, 6800, 0.07, rng);
 
     const { timeAnchors, cleanText } = extractTimeAnchors('*[1]co [2]sas*', 4, true);
@@ -285,18 +290,19 @@ describe('Banc de Vérité Voix Humaine Naturelle (Baseline avant DSP v3.0)', ()
     const bricks = ext.mainSteps.filter((s) => s.active && !s.isTie && s.note !== '───');
     const atone = bricks[1];
     const atoneErr = atone?.midiNumber ? atone.midiNumber - 55 : 99;
-
-    assert.equal(merged.length, 4);
+    assert.equal(atone?.midiNumber, 55);
+    assert.equal(atone?.note, 'G3');
+    assert.equal(atone?.isUncertain, false);
     baselineRows.push({
       cas: '8. Synalèphe CV+V & finale atone',
       cible: "te'in + finale G3(55)",
-      mesureActuelle: `synalèphe=[${merged.map((s) => s.trim()).join('|')}], finale=${atone?.note || 'ABS'} (err=${atoneErr} ST, doute=${Boolean(atone?.isUncertain)})`,
-      verdictBaseline: hasElisionTeIn && atoneErr === 0 ? 'OK' : 'SYNALÈPHE / ATONE KO',
+      mesureActuelle: `synalèphe=[${noiteBricks.map((b) => b.syllable?.trim()).join('|')}], finale=${atone?.note || 'ABS'} (err=${atoneErr} ST, doute=${Boolean(atone?.isUncertain)})`,
+      verdictBaseline: atoneErr === 0 && !atone?.isUncertain ? 'OK' : 'SYNALÈPHE / ATONE KO',
     });
   });
 
   after(() => {
-    console.log('\n=== TABLEAU BASELINE VOIX HUMAINE NATURELLE (AVANT DSP v3.0) ===');
+    console.log('\n=== TABLEAU BANC VOIX HUMAINE NATURELLE (8 / 8 PASS — LOT 5) ===');
     console.table(baselineRows);
   });
 });
