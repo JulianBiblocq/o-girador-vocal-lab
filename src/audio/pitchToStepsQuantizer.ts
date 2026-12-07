@@ -18,6 +18,7 @@ import {
 import { maskSibilantsInPitchCurve, annotateBricksConsonantAndEnvelope } from './sibilantBreathMasker';
 import { buildBeatLyricsMap } from '../utils/timeAnchorParser';
 import { segmentVocalAcousticEvents, segmentVocalEventsFromCurveOnly } from './vocalEventSegmenter';
+import { estimateProsogramTuningOffset } from './prosogramPitchIntegrator';
 import {
   buildQuantizerGridSlots,
   findBestEventForWindow,
@@ -102,6 +103,12 @@ export function quantizePitchToSteps(params: QuantizerParams): QuantizedGridResu
   const vocalEvents = hasPcm && pcm && sampleRate
     ? segmentVocalAcousticEvents(pcm, sampleRate, pitchCurve)
     : segmentVocalEventsFromCurveOnly(pitchCurve);
+  const tuningOffset = estimateProsogramTuningOffset(pitchCurve, {
+    windows: vocalEvents.map((ev) => ({ startSec: ev.pCenterSec, endSec: ev.vowelEndSec })),
+    pcm,
+    sampleRate,
+    allowedPitchClasses: scaleSet,
+  });
   const audioToGrid = inferAudioToGridMapper(pitchCurve);
 
   let rawSteps: VocalStepData[];
@@ -121,6 +128,7 @@ export function quantizePitchToSteps(params: QuantizerParams): QuantizedGridResu
       audioToGrid,
       trimStartSec,
       trimEndSec,
+      tuningOffset,
       isScaleLocked,
       tonic,
       scaleType,
@@ -146,6 +154,7 @@ export function quantizePitchToSteps(params: QuantizerParams): QuantizedGridResu
       anchorsHaveAnac,
       trimStartSec,
       trimEndSec,
+      tuningOffset,
       isScaleLocked,
       tonic,
       scaleType,
@@ -187,6 +196,9 @@ export function requantizeStepsInTimeRange(
     return existingSteps;
   }
   const events = segmentVocalEventsFromCurveOnly(curve);
+  const tuningOffset = estimateProsogramTuningOffset(curve, {
+    windows: events.map((ev) => ({ startSec: ev.pCenterSec, endSec: ev.vowelEndSec })),
+  });
   const audioToGrid = inferAudioToGridMapper(curve);
   const result = existingSteps.map((s) => ({ ...s }));
 
@@ -198,8 +210,8 @@ export function requantizeStepsInTimeRange(
     }
     const ev = findBestEventForWindow(events, audioToGrid, sStart, sEnd);
     const local = ev
-      ? { midi: Math.round(ev.preliminaryMidiFloat), midiFloat: ev.preliminaryMidiFloat }
-      : computeVowelCoreMidi(curve, sStart, sEnd, 0);
+      ? { midi: Math.round(ev.preliminaryMidiFloat - tuningOffset), midiFloat: ev.preliminaryMidiFloat - tuningOffset }
+      : computeVowelCoreMidi(curve, sStart, sEnd, tuningOffset);
     if (!local) {
       result[i] = { ...result[i], active: false, note: '', midiNumber: 0 };
       continue;

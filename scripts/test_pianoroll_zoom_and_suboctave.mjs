@@ -124,9 +124,11 @@ console.log('\n=== VOLET 2 : ANTI-SOUS-OCTAVE (-12 ST) — DO4 + 8% FRY DO3 VS V
   assert.equal(framesAtDo4, voicedDo4.length, `100 % des trames voisées doivent être sur Do4 (MIDI 60) : ${framesAtDo4}/${voicedDo4.length}`);
 
   const activeBricksDo4 = extDo4.mainSteps.filter((s) => s.active && s.note !== '───');
-  assert.ok(activeBricksDo4.length >= 4, `Attendu au moins 4 briques actives, obtenu ${activeBricksDo4.length}`);
-  for (const b of activeBricksDo4) {
-    assert.equal(b.midiNumber, 60, `Chaque brique doit être sur Do4 (MIDI 60), reçu ${b.note} (MIDI ${b.midiNumber})`);
+  const activeStepsDo4 = extDo4.mainSteps.filter((s) => s.active);
+  assert.ok(activeBricksDo4.length >= 1, `Attendu au moins 1 brique active continue, obtenu ${activeBricksDo4.length}`);
+  assert.ok(activeStepsDo4.length >= 12, `Attendu au moins 12 pas actifs sur 2.4 s, obtenu ${activeStepsDo4.length}`);
+  for (const b of activeStepsDo4) {
+    assert.equal(b.midiNumber, 60, `Chaque pas actif doit être sur Do4 (MIDI 60), reçu ${b.note} (MIDI ${b.midiNumber})`);
   }
 
   // 2B. Vraie note chantée à Do3 (130.8 Hz, MIDI 48) avec ses harmoniques 1, 2, 3
@@ -161,8 +163,10 @@ console.log('\n=== VOLET 2 : ANTI-SOUS-OCTAVE (-12 ST) — DO4 + 8% FRY DO3 VS V
     vocalBounds: { minMidi: 43, maxMidi: 67, comfortMidi: 52 }, assignedLyricsText: 'Do grave franc', enablePhaseLock: false,
   });
   const activeBricksDo3 = extDo3.mainSteps.filter((s) => s.active && s.note !== '───');
-  assert.ok(activeBricksDo3.length >= 3);
-  for (const b of activeBricksDo3) {
+  const activeStepsDo3 = extDo3.mainSteps.filter((s) => s.active);
+  assert.ok(activeBricksDo3.length >= 1, `Attendu au moins 1 brique active sur le vrai Do3, obtenu ${activeBricksDo3.length}`);
+  assert.ok(activeStepsDo3.length >= 12, `Attendu au moins 12 pas actifs sur 2.4 s, obtenu ${activeStepsDo3.length}`);
+  for (const b of activeStepsDo3) {
     assert.equal(b.midiNumber, 48, `Vrai Do3 reconnu sur MIDI 48 (reçu ${b.midiNumber})`);
   }
 

@@ -117,6 +117,52 @@ export function findBestEventForWindow(
 }
 
 /**
+ * Associe les attaques vocaliques et mélismes détectés dans un temps aux subdivisions cibles.
+ */
+export function mapBeatEventsToSubdivs(
+  subdivs: number[],
+  attackEvents: VocalAcousticEvent[],
+  melismaEvents: VocalAcousticEvent[],
+  audioToGrid: (audioSec: number) => number,
+  beatStartTime: number,
+  stepDuration: number,
+  resolution: number,
+  grooveLagSec: number
+): { subToAttack: Map<number, VocalAcousticEvent>; subToMelisma: Map<number, VocalAcousticEvent> } {
+  const subToAttack = new Map<number, VocalAcousticEvent>();
+  const subdivTargets = new Set<number>(subdivs);
+
+  subdivs.forEach((subIdx, k) => {
+    if (attackEvents.length === subdivs.length && attackEvents[k]) {
+      subToAttack.set(subIdx, attackEvents[k]);
+    } else if (attackEvents.length > 0) {
+      const slotTime = beatStartTime + subIdx * stepDuration + grooveLagSec;
+      let bestEv = attackEvents[0];
+      let bestDist = Infinity;
+      for (const ev of attackEvents) {
+        const d = Math.abs(audioToGrid(ev.pCenterSec) - slotTime);
+        if (d < bestDist) {
+          bestDist = d;
+          bestEv = ev;
+        }
+      }
+      subToAttack.set(subIdx, bestEv);
+    }
+  });
+
+  const subToMelisma = new Map<number, VocalAcousticEvent>();
+  for (const melEv of melismaEvents) {
+    const rel = (audioToGrid(melEv.pCenterSec) - beatStartTime - grooveLagSec) / stepDuration;
+    const melSub = Math.max(0, Math.min(resolution - 1, Math.round(rel)));
+    if (!subdivTargets.has(melSub)) {
+      subToMelisma.set(melSub, melEv);
+    }
+  }
+
+  return { subToAttack, subToMelisma };
+}
+
+/**
  * Projette directement `VocalAcousticEvent[]` sur les pas de grille en mode libre (sans ancres)
  * en résolvant toute collision de deux événements courts sur deux pas consécutifs sans jamais les fusionner en `───`.
  */
@@ -126,6 +172,7 @@ export function projectVocalEventsFreeMode(params: {
   audioToGrid: (audioSec: number) => number;
   trimStartSec: number;
   trimEndSec: number;
+  tuningOffset?: number;
   isScaleLocked: boolean;
   tonic: string;
   scaleType: ScaleType;
@@ -137,6 +184,7 @@ export function projectVocalEventsFreeMode(params: {
     audioToGrid,
     trimStartSec,
     trimEndSec,
+    tuningOffset = 0,
     isScaleLocked,
     tonic,
     scaleType,
@@ -205,9 +253,10 @@ export function projectVocalEventsFreeMode(params: {
     }
 
     const rawMidi = cur.ev.preliminaryMidiFloat;
+    const calMidi = rawMidi - tuningOffset;
     const midi = isScaleLocked
-      ? snapMidiToScale(rawMidi, tonic, scaleType, allowedPitchClasses)
-      : Math.round(rawMidi);
+      ? snapMidiToScale(calMidi, tonic, scaleType, allowedPitchClasses)
+      : Math.round(calMidi);
     const isMel = cur.ev.onsetKind === 'legato_melisma';
 
     steps[cur.attackIdx] = {

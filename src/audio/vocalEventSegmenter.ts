@@ -178,14 +178,14 @@ export function segmentVocalAcousticEvents(
           peakE = profile.eVowel[k];
         }
       }
-      const rough = computeRobustEventMidiFloat(grid.midi, grid.voiced, grid.conf, sub.sF, sub.eF, profile.hopSec);
+      const rough = computeRobustEventMidiFloat(grid.midi, grid.voiced, grid.conf, sub.sF, sub.eF, profile.hopSec, profile.eVowel);
       if (rough.midiFloat <= 0) {
         continue;
       }
       const cleanEndF = sub.isMel
         ? sub.eF
         : finalizeSegmentVowelEndFrame(profile, grid, sub.sF, sub.eF, peakE, rough.midiFloat, sampleRate);
-      const pitchStats = computeRobustEventMidiFloat(grid.midi, grid.voiced, grid.conf, sub.sF, cleanEndF, profile.hopSec);
+      const pitchStats = computeRobustEventMidiFloat(grid.midi, grid.voiced, grid.conf, sub.sF, cleanEndF, profile.hopSec, profile.eVowel);
       if (pitchStats.midiFloat <= 0) {
         continue;
       }

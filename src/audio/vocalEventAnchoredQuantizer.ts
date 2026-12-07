@@ -10,7 +10,7 @@ import { midiToNoteName } from '../utils/noteUtils';
 import { snapMidiToScale, type ScaleType } from './scaleQuantizer';
 import { computeVowelCoreMidi } from './pitchStepSegmentation';
 import { computeVowelOnsetStrength, scoreMaracatuSubBeatPattern } from './maracatuSubBeatAligner';
-import { findBestEventForWindow } from './vocalEventGridProjector';
+import { findBestEventForWindow, mapBeatEventsToSubdivs } from './vocalEventGridProjector';
 import type { VocalAcousticEvent } from './vocalEventTypes';
 
 export interface AnchoredBeatQuantizeParams {
@@ -27,6 +27,7 @@ export interface AnchoredBeatQuantizeParams {
   anchorsHaveAnac: boolean;
   trimStartSec: number;
   trimEndSec: number;
+  tuningOffset?: number;
   isScaleLocked: boolean;
   tonic: string;
   scaleType: ScaleType;
@@ -34,49 +35,6 @@ export interface AnchoredBeatQuantizeParams {
   scaleSet: Set<number> | null;
   pcm?: Float32Array;
   sampleRate?: number;
-}
-
-function mapBeatEventsToSubdivs(
-  subdivs: number[],
-  attackEvents: VocalAcousticEvent[],
-  melismaEvents: VocalAcousticEvent[],
-  audioToGrid: (audioSec: number) => number,
-  beatStartTime: number,
-  stepDuration: number,
-  resolution: number,
-  grooveLagSec: number
-): { subToAttack: Map<number, VocalAcousticEvent>; subToMelisma: Map<number, VocalAcousticEvent> } {
-  const subToAttack = new Map<number, VocalAcousticEvent>();
-  const subdivTargets = new Set<number>(subdivs);
-
-  subdivs.forEach((subIdx, k) => {
-    if (attackEvents.length === subdivs.length && attackEvents[k]) {
-      subToAttack.set(subIdx, attackEvents[k]);
-    } else if (attackEvents.length > 0) {
-      const slotTime = beatStartTime + subIdx * stepDuration + grooveLagSec;
-      let bestEv = attackEvents[0];
-      let bestDist = Infinity;
-      for (const ev of attackEvents) {
-        const d = Math.abs(audioToGrid(ev.pCenterSec) - slotTime);
-        if (d < bestDist) {
-          bestDist = d;
-          bestEv = ev;
-        }
-      }
-      subToAttack.set(subIdx, bestEv);
-    }
-  });
-
-  const subToMelisma = new Map<number, VocalAcousticEvent>();
-  for (const melEv of melismaEvents) {
-    const rel = (audioToGrid(melEv.pCenterSec) - beatStartTime - grooveLagSec) / stepDuration;
-    const melSub = Math.max(0, Math.min(resolution - 1, Math.round(rel)));
-    if (!subdivTargets.has(melSub)) {
-      subToMelisma.set(melSub, melEv);
-    }
-  }
-
-  return { subToAttack, subToMelisma };
 }
 
 /**
@@ -98,6 +56,7 @@ export function quantizeAnchoredBeatsWithEvents(params: AnchoredBeatQuantizePara
     anchorsHaveAnac,
     trimStartSec,
     trimEndSec,
+    tuningOffset = 0,
     isScaleLocked,
     tonic,
     scaleType,
@@ -179,9 +138,9 @@ export function quantizeAnchoredBeatsWithEvents(params: AnchoredBeatQuantizePara
       );
 
       const beatPitch =
-        computeVowelCoreMidi(pitchCurve, beatStartTime, beatStartTime + beatDuration, 0, scaleSet) ??
+        computeVowelCoreMidi(pitchCurve, beatStartTime, beatStartTime + beatDuration, tuningOffset, scaleSet) ??
         (sylCount > 0 && !isInitialRest && !isExplicitRest
-          ? computeVowelCoreMidi(pitchCurve, beatStartTime, beatStartTime + beatDuration * 1.6, 0, scaleSet)
+          ? computeVowelCoreMidi(pitchCurve, beatStartTime, beatStartTime + beatDuration * 1.6, tuningOffset, scaleSet)
           : null);
       let hasVoicedInBeat = false;
 
@@ -234,11 +193,14 @@ export function quantizeAnchoredBeatsWithEvents(params: AnchoredBeatQuantizePara
         const mappedMelisma = subToMelisma.get(s) ?? null;
         const windowEv = mappedAttack ?? mappedMelisma ?? findBestEventForWindow(vocalEvents, audioToGrid, stepStart, stepEnd);
         let localPitch = windowEv
-          ? { midi: Math.round(windowEv.preliminaryMidiFloat), midiFloat: windowEv.preliminaryMidiFloat }
-          : computeVowelCoreMidi(pitchCurve, stepStart, stepEnd, 0, scaleSet);
+          ? {
+              midi: Math.round(windowEv.preliminaryMidiFloat - tuningOffset),
+              midiFloat: windowEv.preliminaryMidiFloat - tuningOffset,
+            }
+          : computeVowelCoreMidi(pitchCurve, stepStart, stepEnd, tuningOffset, scaleSet);
 
         if (!localPitch && sylCount > 0 && s >= startSub && beatPitch && (subdivTargets.has(s) || hasVoicedInBeat)) {
-          localPitch = computeVowelCoreMidi(pitchCurve, stepStart, beatStartTime + beatDuration, 0, scaleSet) ?? beatPitch;
+          localPitch = computeVowelCoreMidi(pitchCurve, stepStart, beatStartTime + beatDuration, tuningOffset, scaleSet) ?? beatPitch;
         }
 
         const lockedByAnchor = sylCount > 0 && s >= startSub;

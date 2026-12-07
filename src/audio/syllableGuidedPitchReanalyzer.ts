@@ -1,13 +1,14 @@
 /**
  * syllableGuidedPitchReanalyzer.ts
  * Étage 3 & 4 : Alignement DTW Semi-Markov guidé par `(t1Sec, deltaT0Sec, alphaRubato)` (±160 ms)
- * suivi du décodage conjoint Viterbi façon *Tony* sans déplacer les briques de leurs temps (< 105 lignes).
+ * suivi du décodage conjoint Viterbi + intégrateur psychoacoustique Prosogram sans déplacer les briques (< 110 lignes).
  */
 import type { VocalStepData, PitchCurvePoint } from '../types/vocalPack.types';
 import { midiToNoteName } from '../utils/noteUtils';
 import { getEffectiveVocalBounds, type EffectiveVocalBounds } from '../utils/ambitusStorage';
 import { buildAllowedPitchClasses, type ScaleType } from './scaleQuantizer';
-import { computeStationaryVowelWeights, cleanConsonantDipsInPitchCurve, estimateVocalTuningOffsetSemitones } from './vowelCorePitchEstimator';
+import { cleanConsonantDipsInPitchCurve } from './vowelCorePitchEstimator';
+import { estimateProsogramTuningOffset, prepareProsogramCurve } from './prosogramPitchIntegrator';
 import { alignSyllablesWithVocalDtw } from './syllableVocalDtwAligner';
 import { decodeSyllableNotesViterbi } from './syllableNoteViterbiDecoder';
 import { computeAnalyticalPhraseModalMidi } from './globalViterbiF0Tracker';
@@ -15,18 +16,40 @@ import { alignStepsWithReferenceMidiNotes } from './forcedMelodyAligner';
 import { annotateBricksConsonantAndEnvelope } from './sibilantBreathMasker';
 
 export interface ReanalyzeSyllablesOptions {
-  steps: VocalStepData[]; pitchCurve: PitchCurvePoint[]; gridStartSec?: number;
-  stepDurationSec?: number; beatDurationSec?: number; tonic?: string; scaleType?: ScaleType;
-  allowedPitchClasses?: Set<number> | number[] | null; vocalBounds?: Partial<EffectiveVocalBounds>;
-  referenceMidiNotes?: number[] | null; pcm?: Float32Array | null; sampleRate?: number;
-  t1Sec?: number; deltaT0Sec?: number; alphaRubato?: number;
+  steps: VocalStepData[];
+  pitchCurve: PitchCurvePoint[];
+  gridStartSec?: number;
+  stepDurationSec?: number;
+  beatDurationSec?: number;
+  tonic?: string;
+  scaleType?: ScaleType;
+  allowedPitchClasses?: Set<number> | number[] | null;
+  vocalBounds?: Partial<EffectiveVocalBounds>;
+  referenceMidiNotes?: number[] | null;
+  pcm?: Float32Array | null;
+  sampleRate?: number;
+  t1Sec?: number;
+  deltaT0Sec?: number;
+  alphaRubato?: number;
 }
 
 export function reanalyzeNotesOnAlignedSyllables(options: ReanalyzeSyllablesOptions): VocalStepData[] {
   const {
-    steps, pitchCurve, gridStartSec = 0, stepDurationSec, beatDurationSec,
-    tonic = 'C', scaleType = 'chromatic', allowedPitchClasses, vocalBounds,
-    referenceMidiNotes, pcm, sampleRate = 48000, t1Sec, deltaT0Sec = 0, alphaRubato = 1,
+    steps,
+    pitchCurve,
+    gridStartSec = 0,
+    stepDurationSec,
+    beatDurationSec,
+    tonic = 'C',
+    scaleType = 'chromatic',
+    allowedPitchClasses,
+    vocalBounds,
+    referenceMidiNotes,
+    pcm,
+    sampleRate = 48000,
+    t1Sec,
+    deltaT0Sec = 0,
+    alphaRubato = 1,
   } = options;
   const effBeatDur = beatDurationSec ?? ((stepDurationSec ?? 0.15) * 4);
   if (!steps || steps.length === 0 || effBeatDur <= 0) return steps;
@@ -35,10 +58,17 @@ export function reanalyzeNotesOnAlignedSyllables(options: ReanalyzeSyllablesOpti
   const cleanCurve = isAnalyticalAnnotated
     ? pitchCurve
     : cleanConsonantDipsInPitchCurve(pitchCurve || [], 0.075, 1.8, pcm, sampleRate);
-  const weights = computeStationaryVowelWeights(cleanCurve);
   const alignedWindows = alignSyllablesWithVocalDtw({
-    steps, pitchCurve: cleanCurve, gridStartSec, beatDurationSec: effBeatDur,
-    pcm, sampleRate, referenceMidiNotes, t1Sec, deltaT0Sec, alphaRubato,
+    steps,
+    pitchCurve: cleanCurve,
+    gridStartSec,
+    beatDurationSec: effBeatDur,
+    pcm,
+    sampleRate,
+    referenceMidiNotes,
+    t1Sec,
+    deltaT0Sec,
+    alphaRubato,
   });
 
   if (referenceMidiNotes && referenceMidiNotes.length > 0) {
@@ -55,17 +85,16 @@ export function reanalyzeNotesOnAlignedSyllables(options: ReanalyzeSyllablesOpti
       }
     }
     const forced = alignStepsWithReferenceMidiNotes({
-      steps: withBounds, referenceMidiNotes, pitchCurve: cleanCurve, gridStartSec, beatDurationSec: effBeatDur, pcm, sampleRate,
+      steps: withBounds,
+      referenceMidiNotes,
+      pitchCurve: cleanCurve,
+      gridStartSec,
+      beatDurationSec: effBeatDur,
+      pcm,
+      sampleRate,
     });
     return annotateBricksConsonantAndEnvelope(forced, pcm, sampleRate, gridStartSec, effBeatDur, cleanCurve);
   }
-
-  const tuningOffset = estimateVocalTuningOffsetSemitones(cleanCurve);
-  const baseBounds = getEffectiveVocalBounds();
-  const minMidi = Math.max(36, Math.round((vocalBounds?.minMidi ?? baseBounds.minMidi) - 6));
-  const maxMidi = Math.min(96, Math.round((vocalBounds?.maxMidi ?? baseBounds.maxMidi) + 6));
-  const phraseModal = computeAnalyticalPhraseModalMidi(cleanCurve);
-  const comfortMidi = Math.round(phraseModal ?? vocalBounds?.comfortMidi ?? baseBounds.comfortMidi ?? 60);
 
   const scaleSet: Set<number> | null = allowedPitchClasses instanceof Set
     ? allowedPitchClasses
@@ -73,9 +102,32 @@ export function reanalyzeNotesOnAlignedSyllables(options: ReanalyzeSyllablesOpti
       ? new Set(allowedPitchClasses)
       : scaleType !== 'chromatic' ? buildAllowedPitchClasses(tonic, scaleType, null) : null;
 
+  const preparedProsogram = prepareProsogramCurve(cleanCurve, pcm, sampleRate);
+  const voicedWindows = alignedWindows
+    .filter((w) => w.hasVoicedIsland)
+    .map((w) => ({ startSec: w.audioStartSec, endSec: w.audioEndSec }));
+  const tuningOffset = estimateProsogramTuningOffset(cleanCurve, {
+    windows: voicedWindows,
+    prepared: preparedProsogram,
+    allowedPitchClasses: scaleSet,
+  });
+
+  const baseBounds = getEffectiveVocalBounds();
+  const minMidi = Math.max(36, Math.round((vocalBounds?.minMidi ?? baseBounds.minMidi) - 6));
+  const maxMidi = Math.min(96, Math.round((vocalBounds?.maxMidi ?? baseBounds.maxMidi) + 6));
+  const phraseModal = computeAnalyticalPhraseModalMidi(cleanCurve);
+  const comfortMidi = Math.round(phraseModal ?? vocalBounds?.comfortMidi ?? baseBounds.comfortMidi ?? 60);
+
   const decoded = decodeSyllableNotesViterbi({
-    windows: alignedWindows, pitchCurve: cleanCurve, weights, tuningOffset, scaleSet,
-    minMidi, maxMidi, comfortMidi, existingMidis: alignedWindows.map((w) => steps[w.rootIndex]?.midiNumber ?? null),
+    windows: alignedWindows,
+    pitchCurve: cleanCurve,
+    tuningOffset,
+    scaleSet,
+    preparedProsogram,
+    minMidi,
+    maxMidi,
+    comfortMidi,
+    existingMidis: alignedWindows.map((w) => steps[w.rootIndex]?.midiNumber ?? null),
   });
 
   const out = steps.map((s) => ({ ...s }));
@@ -83,18 +135,31 @@ export function reanalyzeNotesOnAlignedSyllables(options: ReanalyzeSyllablesOpti
     const { rootIndex: i, endIndex: endIdx, audioStartSec, audioEndSec, physicalOnsetSec, pCenterSec } = alignedWindows[k];
     const dec = decoded[k];
     out[i] = {
-      ...out[i], midiNumber: dec.chosenMidi, note: midiToNoteName(dec.chosenMidi),
+      ...out[i],
+      midiNumber: dec.chosenMidi,
+      note: midiToNoteName(dec.chosenMidi),
       originalVoiceMidi: dec.originalVoiceMidi ?? out[i].originalVoiceMidi,
-      audioStartSec, audioEndSec, manualPitchMoved: false,
+      audioStartSec,
+      audioEndSec,
+      manualPitchMoved: false,
       ...(Number.isFinite(physicalOnsetSec) ? { physicalOnsetSec } : {}),
       ...(Number.isFinite(pCenterSec) ? { pCenterSec } : {}),
-      isUncertain: dec.isUncertain, pitchConfidence: dec.pitchConfidence,
+      isUncertain: dec.isUncertain,
+      pitchConfidence: dec.pitchConfidence,
       alternativeNote: dec.isUncertain ? midiToNoteName(dec.altMidi) : undefined,
       doubtReason: dec.isUncertain ? dec.doubtReason : undefined,
     };
     for (let t = i + 1; t <= endIdx; t++) {
       if (out[t].tripletSlot !== 'unused') {
-        out[t] = { ...out[t], midiNumber: dec.chosenMidi, originalVoiceMidi: dec.originalVoiceMidi, manualPitchMoved: false, isUncertain: false, alternativeNote: undefined, doubtReason: undefined };
+        out[t] = {
+          ...out[t],
+          midiNumber: dec.chosenMidi,
+          originalVoiceMidi: dec.originalVoiceMidi,
+          manualPitchMoved: false,
+          isUncertain: false,
+          alternativeNote: undefined,
+          doubtReason: undefined,
+        };
       }
     }
   }

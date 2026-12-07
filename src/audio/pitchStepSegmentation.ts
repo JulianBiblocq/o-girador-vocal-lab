@@ -1,7 +1,7 @@
 /**
  * pitchStepSegmentation.ts
- * Estimateur du « Cœur de Voyelle » par Mode KDE Gaussien (sigma = 0.12 st)
- * et nettoyage physiologique des consonnes (< 60 lignes).
+ * Estimateur du « Cœur de Voyelle » par intégrateur Prosogram (sigma = 0.18 st)
+ * et nettoyage physiologique des consonnes (< 75 lignes).
  * Le découpage glouton trame-par-trame (`segmentPitchCurve`) a été démonté au Lot 3
  * au profit du segmenteur continu « Event-First » (`vocalEventSegmenter.ts`).
  */

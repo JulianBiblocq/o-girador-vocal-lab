@@ -34,7 +34,6 @@ const {
 const { conditionLinearAnalysisPcm } = await import('../src/utils/wavEncoder.ts');
 const { extractContinuousPitchCurve } = await import('../src/audio/pitchExtractor.ts');
 const {
-  computeStationaryVowelWeights,
   cleanConsonantDipsInPitchCurve,
   estimateVocalTuningOffsetSemitones,
 } = await import('../src/audio/vowelCorePitchEstimator.ts');
@@ -157,8 +156,8 @@ for (let dt = 0; dt <= 160; dt += 10) {
 
 const estimatedTuning = estimateVocalTuningOffsetSemitones(curveTest2);
 assert.ok(
-  Math.abs(estimatedTuning - 0.15) < 0.02,
-  `L'auto-diapason circulaire borné à MAX_GLOBAL_TUNING_OFFSET_ST (±0.15 ST) doit retourner +0.15 ST (obtenu ${estimatedTuning.toFixed(3)} ST)`
+  Math.abs(estimatedTuning - 0.30) < 0.03,
+  `L'auto-diapason Prosogram (±0.42 ST) doit retrouver +0.30 ST (obtenu ${estimatedTuning.toFixed(3)} ST)`
 );
 
 const stepsTest2 = Array.from({ length: 16 }, (_, idx) => ({

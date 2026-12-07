@@ -3,6 +3,7 @@
  * Détection des paliers de mélismes legato (>= 65 ms, >= 0.85 ST) avec immunité totale
  * au vibrato symétrique (4.5–7.5 Hz, ±0.85 ST) et rejet des portamentos / scoops rapides (< 55 ms).
  */
+import { integrateProsogramGridSegment } from './prosogramPitchIntegrator';
 
 function quantileRangeStats(values: number[]): { median: number; halfSpread: number } {
   if (values.length === 0) {
@@ -239,8 +240,8 @@ export function detectLegatoMelismaSplits(params: {
 }
 
 /**
- * Calcule une hauteur MIDI flottante robuste par médiane pondérée sur le cœur stationnaire
- * d'un événement vocalique en excluant les rampes rapides en bordure (> 18 ST/s).
+ * Calcule la hauteur MIDI flottante perçue d'un événement vocalique via l'intégrateur
+ * psychoacoustique Prosogram (démodulation vibrato + loi des 2/3 de Rossi sans rognage fixe).
  */
 export function computeRobustEventMidiFloat(
   midi: Float32Array,
@@ -248,58 +249,16 @@ export function computeRobustEventMidiFloat(
   conf: Float32Array,
   startF: number,
   endF: number,
-  hopSec: number
+  hopSec: number,
+  eVowel?: Float32Array
 ): { midiFloat: number; meanConfidence: number } {
-  const stationary: Array<{ m: number; w: number; c: number }> = [];
-  const allVoiced: Array<{ m: number; w: number; c: number }> = [];
-  const span = Math.max(1, endF - startF + 1);
-  const edgeZone = Math.min(Math.floor(span * 0.28), Math.max(2, Math.round(0.055 / Math.max(0.002, hopSec))));
-
-  for (let f = Math.max(0, startF); f <= Math.min(midi.length - 1, endF); f++) {
-    if (!voiced[f] || midi[f] <= 0) {
-      continue;
-    }
-    const c = Math.max(0.05, Math.min(1, conf[f] || 0.85));
-    allVoiced.push({ m: midi[f], w: c, c });
-
-    const inEdge = f < startF + edgeZone || f > endF - edgeZone;
-    const fPrev = Math.max(startF, f - 1);
-    const fNext = Math.min(endF, f + 1);
-    const slope =
-      fNext > fPrev && voiced[fPrev] && voiced[fNext]
-        ? Math.abs(midi[fNext] - midi[fPrev]) / ((fNext - fPrev) * hopSec)
-        : 0;
-    if (!inEdge || slope <= 18) {
-      stationary.push({ m: midi[f], w: c, c });
-    }
-  }
-
-  const chosen = stationary.length >= 4 ? stationary : allVoiced;
-  if (chosen.length === 0) {
-    return { midiFloat: 0, meanConfidence: 0 };
-  }
-
-  const sorted = [...chosen].sort((a, b) => a.m - b.m);
-  let totalW = 0;
-  let confSum = 0;
-  for (const item of sorted) {
-    totalW += item.w;
-    confSum += item.c;
-  }
-
-  let accW = 0;
-  let medMidi = sorted[Math.floor(sorted.length / 2)].m;
-  for (const item of sorted) {
-    accW += item.w;
-    if (accW >= totalW * 0.5) {
-      medMidi = item.m;
-      break;
-    }
-  }
-
-  const rawMeanConf = confSum / sorted.length;
-  return {
-    midiFloat: Math.round(medMidi * 100) / 100,
-    meanConfidence: Math.round(rawMeanConf * 1000) / 1000,
-  };
+  return integrateProsogramGridSegment({
+    midi,
+    voiced,
+    conf,
+    startF,
+    endF,
+    hopSec,
+    eVowel,
+  });
 }

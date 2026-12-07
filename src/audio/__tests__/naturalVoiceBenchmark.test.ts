@@ -56,7 +56,10 @@ describe('Banc de Vérité Voix Humaine Naturelle (Baseline avant DSP v3.0)', ()
     const estVoice = out[0].originalVoiceMidi ?? (out[0].midiNumber ?? 0);
     const errCents = Math.round((estVoice - 57) * 100);
     const errSt = (out[0].midiNumber ?? 0) - 57;
-    assert.ok(Number.isFinite(errCents));
+    assert.equal(out[0].note, 'A3', 'Lot 4 verrouillé : vibrato ±0.80 ST @ 5.5 Hz doit rendre A3');
+    assert.equal(out[0].midiNumber, 57, 'Lot 4 verrouillé : vibrato ±0.80 ST @ 5.5 Hz doit rendre MIDI 57');
+    assert.ok(Math.abs(estVoice - 57.0) <= 0.10, `Lot 4 verrouillé : |orig - 57.0| <= 0.10 ST, reçu ${estVoice}`);
+    assert.equal(out[0].isUncertain, false, 'Lot 4 verrouillé : vibrato centré ne doit plus lever de faux doute');
     baselineRows.push({
       cas: '1. Vibrato ±0.80 ST @ 5.5 Hz',
       cible: 'A3 (57), 0 cts, doute=non',
@@ -87,7 +90,10 @@ describe('Banc de Vérité Voix Humaine Naturelle (Baseline avant DSP v3.0)', ()
     const estVoice = out[0].originalVoiceMidi ?? (out[0].midiNumber ?? 0);
     const errCents = Math.round((estVoice - 64) * 100);
     const errSt = (out[0].midiNumber ?? 0) - 64;
-    assert.ok(Number.isFinite(errCents));
+    assert.equal(out[0].note, 'E4', 'Lot 4 verrouillé : scoop 75 ms / 140 ms doit rendre E4');
+    assert.equal(out[0].midiNumber, 64, 'Lot 4 verrouillé : scoop 75 ms / 140 ms doit rendre MIDI 64');
+    assert.ok(Math.abs(estVoice - 64.0) <= 0.12, `Lot 4 verrouillé : |orig - 64.0| <= 0.12 ST, reçu ${estVoice}`);
+    assert.equal(out[0].isUncertain, false, 'Lot 4 verrouillé : scoop atteignant E4 doit avoir isUncertain === false');
     baselineRows.push({
       cas: '2. Scoop montant 75 ms / 140 ms',
       cible: 'E4 (64), 0 cts, doute=non',
