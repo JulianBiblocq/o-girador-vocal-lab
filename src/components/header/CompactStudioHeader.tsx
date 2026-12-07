@@ -12,6 +12,7 @@ import { canAccessVocalStudio } from '../../utils/vocalPermissions';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { BrandHeaderLogo } from './BrandHeaderLogo';
 import { ToadaLibraryDropdown } from './ToadaLibraryDropdown';
+import { HeaderUndoRedoButtons } from './HeaderUndoRedoButtons';
 import { BpmStampPopover } from './BpmStampPopover';
 import { TonalityStampPopover } from './TonalityStampPopover';
 import { HardwareStampPopover } from './HardwareStampPopover';
@@ -56,6 +57,7 @@ export const CompactStudioHeader: React.FC<Props> = ({
 
       {!isEleve && (
         <div className="flex items-center gap-1.5 flex-wrap">
+          <HeaderUndoRedoButtons />
           <BpmStampPopover />
           <TonalityStampPopover />
           <HardwareStampPopover />

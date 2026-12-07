@@ -21,6 +21,7 @@ export const PianoRollSyllablesRow: React.FC<PianoRollSyllablesRowProps> = ({
 }) => {
   const { t, language } = useLanguage();
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
+  const dirtyRef = useRef(false);
 
   const activeNotes = useMemo(() => {
     const list: { stepIndex: number; note: string; syllable: string; spanSteps: number; rawWidth: number; x: number }[] = [];
@@ -46,8 +47,10 @@ export const PianoRollSyllablesRow: React.FC<PianoRollSyllablesRowProps> = ({
     return list;
   }, [allSteps, gridWidth]);
 
-  const handleSyllableChange = (stepIdx: number, val: string) =>
+  const handleSyllableChange = (stepIdx: number, val: string) => {
+    dirtyRef.current = true;
     onUpdateSteps(allSteps.map((st, i) => (i === stepIdx ? { ...st, syllable: val } : st)), false);
+  };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>, idx: number) => {
     if (e.key === 'Tab') {
@@ -67,7 +70,7 @@ export const PianoRollSyllablesRow: React.FC<PianoRollSyllablesRowProps> = ({
       className="flex items-center border-t-2 border-[var(--cordel-border-panel)] bg-[var(--cordel-subcard-bg)] select-none"
       style={{ width: `${64 + gridWidth}px`, height: '32px' }}
     >
-      <div className="sticky left-0 z-20 shrink-0 w-[64px] h-full bg-[var(--cordel-surface)] border-r-2 border-[var(--cordel-border-panel)] flex items-center justify-center">
+      <div className="pianoroll-sticky-left sticky left-0 z-20 shrink-0 w-[64px] h-full bg-[var(--cordel-panel)] border-r-2 border-[var(--cordel-border-panel)] flex items-center justify-center">
         <span className="text-[7.5px] font-mono font-bold text-[#9a3412] dark:text-amber-300 tracking-wider uppercase">
           {language === 'br' ? 'SÍLABAS' : 'SYLLABES'}
         </span>
@@ -85,7 +88,7 @@ export const PianoRollSyllablesRow: React.FC<PianoRollSyllablesRowProps> = ({
                 value={n.syllable}
                 placeholder={n.note}
                 onChange={(e) => handleSyllableChange(n.stepIndex, e.target.value)}
-                onBlur={() => onUpdateSteps(allSteps, true)}
+                onBlur={() => { if (dirtyRef.current) { dirtyRef.current = false; onUpdateSteps(allSteps, true); } }}
                 onKeyDown={(e) => handleKeyDown(e, idx)}
                 style={{ left: `${n.x + 0.5}px`, width: `${Math.max(18, n.rawWidth - 1)}px` }}
                 className="letra-syllable-input absolute top-1 bottom-1 min-w-0 px-1 text-center text-[11px] font-semibold tracking-tight leading-none focus:outline-none focus:z-30 focus:ring-1 focus:ring-amber-500 transition-colors rounded-xs"

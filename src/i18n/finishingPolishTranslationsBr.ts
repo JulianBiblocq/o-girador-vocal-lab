@@ -74,4 +74,9 @@ export const finishingPolishTranslationsBr: FinishingPolishTranslations = {
   rhythmPadToggleTitle: 'T{beat}.{sub} : Ativar / desativar esta subdivisão em 1 clique',
   rhythmOpenPopoverTitle: 'T{beat} ({label}) : Abrir a paleta de figuras rítmicas',
   syllableJoinSeamTitle: 'Unir esta sílaba com a seguinte em um único bloco',
+  pianoRollZoomOutAnchoredTitle: 'Reduzir zoom (ancorado na barra de reprodução)',
+  pianoRollZoomInAnchoredTitle: 'Ampliar zoom (ancorado na barra de reprodução • Ctrl+Roda)',
+  pianoRollStickyKeysTitle: 'Teclado guia: clique em uma tecla para ouvir a nota',
+  undoWithSteps: 'Desfazer (Ctrl+Z) — {count} passo(s)',
+  redoWithSteps: 'Refazer (Ctrl+Y) — {count} passo(s)',
 };

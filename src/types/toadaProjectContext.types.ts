@@ -4,11 +4,23 @@ import type {
 import type { TimeSignatureString } from './vocalPack.types';
 import type { MetricApplyScope } from '../utils/projectBatchOps';
 
+export interface PatternUpdateOptions {
+  commit?: boolean;
+  silent?: boolean;
+}
+
 export interface ToadaProjectContextValue {
   project: ToadaProject;
   activePattern: VocalPatternItem;
   activeVariant: VocalAudioVariant;
   cueMode: string;
+  undo: () => void;
+  redo: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  undoCount: number;
+  redoCount: number;
+  resetHistory: (nextProject?: ToadaProject) => void;
   setActivePatternId: (id: string) => void;
   setActiveVariantKey: (patternId: string, variantKey: string) => void;
   updateVariant: (patternId: string, variantKey: string, partial: Partial<VocalAudioVariant>) => void;
@@ -20,7 +32,7 @@ export interface ToadaProjectContextValue {
   ) => void;
   ensureVariantExists: (patternId: string, speedRatio: number, pitchShiftSemitones: number) => string;
   addPattern: (role: VocalRole, name?: string) => string;
-  updatePattern: (id: string, partial: Partial<VocalPatternItem>) => void;
+  updatePattern: (id: string, partial: Partial<VocalPatternItem>, options?: PatternUpdateOptions) => void;
   removePattern: (id: string) => void;
   mirrorPatternToRole: (sourcePatternId: string, targetRole: VocalRole) => string;
   injectPatternIntoTarget: (sourceId: string, targetId: string) => void;

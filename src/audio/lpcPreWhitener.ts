@@ -5,7 +5,8 @@
  */
 
 export interface LpcPreWhitenerOptions {
-  minHz?: number; maxHz?: number; lpcOrder?: number; preEmphasis?: number; poleBandwidthGamma?: number;
+  minHz?: number; maxHz?: number; hpCutoffHz?: number; lpCutoffHz?: number;
+  lpcOrder?: number; preEmphasis?: number; poleBandwidthGamma?: number;
 }
 
 interface BiquadCoeffs { b0: number; b1: number; b2: number; a1: number; a2: number; }
@@ -65,9 +66,11 @@ export function createLpcWhitenedAnalysisPcm(rawPcm: Float32Array, sampleRate: n
   const order = Math.max(10, Math.min(12, options.lpcOrder ?? 12));
   const preEmph = options.preEmphasis ?? 0.95, gamma = options.poleBandwidthGamma ?? 0.96;
 
-  const hpCoeffs = makeButterworthCoeffs(sampleRate, Math.max(70, minHz * 0.80), 'hp', 0.78);
+  const hpHz = options.hpCutoffHz ?? Math.max(80, minHz * 0.85);
+  const lpFundHz = options.lpCutoffHz ?? Math.min(1150, Math.max(900, maxHz * 1.55));
+  const hpCoeffs = makeButterworthCoeffs(sampleRate, hpHz, 'hp', 0.78);
   const lp1800Coeffs = makeButterworthCoeffs(sampleRate, 1800, 'lp', 0.7071);
-  const lpFundCoeffs = makeButterworthCoeffs(sampleRate, Math.min(950, Math.max(520, maxHz * 1.35)), 'lp', 0.7071);
+  const lpFundCoeffs = makeButterworthCoeffs(sampleRate, lpFundHz, 'lp', 0.7071);
   const bandPassed = filtfiltBiquad(filtfiltBiquad(rawPcm, hpCoeffs), lp1800Coeffs);
   const lpFundamental = filtfiltBiquad(bandPassed, lpFundCoeffs);
 

@@ -2,7 +2,7 @@
 
 ## 0. RÈGLE STRICTE DE NOMMAGE DES APPLICATIONS O GIRADOR
 Utiliser exclusivement l'orthographe brésilienne pure (zéro apostrophe, zéro accent parasite, zéro majuscule interne avant `-or`, zéro francisation `ch`, cédille obligatoire sur **Dançador**) :
-- **O Girador** | **Orquestrador** | **Organizador** | **Sequenciador** | **Cantador** | **Dançador** | **Mostrador** | **Afinador** *(en conception, réservé sous `enabled: false` — aucun lien actif dans les menus utilisateurs)*
+- **O Girador** | **Orquestrador** | **Organizador** | **Sequenciador** | **Cantador** | **Dançador** | **Mostrador** | **Afinador** *(actif en production — `SHOW_AFINADOR = true`, port `5178`, `hosting:afinador`, `https://afinador.o-girador.com`)*
 
 ## 1. Validation Explicite Obligatoire
 Lorsque tu présentes un plan d'implémentation (via `implementation_plan.md`), demande toujours une confirmation écrite explicite de l'utilisateur avant d'exécuter le plan, même si l'auto-approbation est active.
@@ -21,13 +21,16 @@ Lorsque tu présentes un plan d'implémentation (via `implementation_plan.md`), 
 ---
 ## 3. Règles Architecturales Permanentes
 
-### A. Plafond Strict `< 145 Lignes` (`src/`)
-- **Seuil strict `< 145 lignes` réelles** (`content.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n').length < 145`, soit 144 lignes max) sur l'ensemble des fichiers de `src/`. Toute logique dépassant ce seuil fait l'objet d'une extraction immédiate vers `src/components/...`, `src/hooks/...` ou `src/utils/...`.
+### A. Loi des Lignes Utiles (`220` / `280`), Mode Cliquet & Pacte d'Excellence (`src/`)
+- **Loi des lignes utiles dans `src/`** (commentaires `//`, `/* ... */`, JSDoc et lignes vides exclus ; `src/locales/**` & `src/i18n/**` exemptés ; vigilance à **160** lignes utiles) :
+  * Standard `src/**` : **`<= 220` lignes utiles** ; moteurs algorithmiques (`src/audio/**`, `src/music/**`, `src/dsp/**`) : **`<= 280` lignes utiles** ; **Mode Cliquet** (`newUsefulLines <= oldUsefulLines`) sur tout éventuel legacy.
+  * Toute logique autonome dépassant ce seuil fait l'objet d'une extraction vers `src/components/...`, `src/hooks/...` ou `src/utils/...`.
+- **Pacte d'Excellence (`04-excellence-and-deep-design.md`)** : options avant code sur choix structurants, zéro compression syntaxique, et **zéro `firebase deploy` / `git commit` / `git push` spontané** sans ordre explicite.
 
 ### B. Découplage Graphique & Lexique Métier
 - Utiliser exclusivement les variables CSS et jetons sémantiques Cordel (`var(--cordel-bg)`, `var(--cordel-text)`, `var(--cordel-border)`).
 - Interdiction absolue du mot `Bateria` en contexte Maracatu (`Batuque` / `Baque`) et du mot `IA` dans l'interface utilisateur.
-- Ne jamais écraser le champ `referencePitch: string` (`'C4'`) lors de l'usage du diapason acoustique `referencePitchHz?: number` (défaut `440`).
+- Ne jamais écraser le champ `referencePitch: string` (`'C4'`) lors de l'usage du diapason acoustique `referencePitchHz?: number` (`[415, 466]` Hz, défaut `440`).
 
 ### C. Web Audio, Protection du Microphone & Interdiction de Playwright
 - Tout nœud audio dynamique doit être déconnecté (`node.disconnect()`) au démontage, et tout flux micro (`MediaStream`) arrêté (`track.stop()`) au repos.
@@ -35,5 +38,5 @@ Lorsque tu présentes un plan d'implémentation (via `implementation_plan.md`), 
 
 ---
 ## RÈGLE STRICTE DES PORTS LOCAUX (ÉCOSYSTÈME O GIRADOR)
-- **Orquestrador** : `5170` | **Sequenciador** : `5174` | **Organizador** / **Mostrador** : `5175` | **Dançador** : `5176` | **Cantador** : `5177` | **Afinador** *(réservé, inactif)* : `5178`
+- **Orquestrador** : `5170` | **Sequenciador** : `5174` | **Organizador** / **Mostrador** : `5175` | **Dançador** : `5176` | **Cantador** : `5177` | **Afinador** *(actif en production)* : `5178`
 - Interdiction de modifier le port local sans instruction explicite (`strictPort: true` obligatoire).

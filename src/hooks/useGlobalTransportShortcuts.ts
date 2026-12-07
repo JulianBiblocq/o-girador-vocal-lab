@@ -36,20 +36,6 @@ export function useGlobalTransportShortcuts(): void {
 
       if (isTextEditingElement(document.activeElement)) return;
 
-      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
-        e.preventDefault();
-        e.stopPropagation();
-        useVocalTransportStore.getState().triggerUndo();
-        return;
-      }
-
-      if ((e.ctrlKey || e.metaKey) && ((e.shiftKey && e.key.toLowerCase() === 'z') || e.key.toLowerCase() === 'y')) {
-        e.preventDefault();
-        e.stopPropagation();
-        useVocalTransportStore.getState().triggerRedo();
-        return;
-      }
-
       if (e.altKey && !e.ctrlKey && !e.metaKey) {
         if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
           e.preventDefault();

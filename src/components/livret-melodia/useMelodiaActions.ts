@@ -1,10 +1,11 @@
 /**
  * useMelodiaActions.ts
- * Actions mélodiques non-bloquantes via Web Worker DSP avec recalage `±420 ms` sur `firstActiveStepSec` (< 138 lignes).
+ * Actions mélodiques non-bloquantes via Web Worker DSP unifiées sur l'historique global ToadaProject (< 130 lignes).
  */
 import { useCallback } from 'react';
 import type { PitchCurvePoint, VocalPackExport, VocalStepData, MelodyneRegion } from '../../types/vocalPack.types';
-import type { ToadaProject } from '../../types/toadaProject.types';
+import type { ToadaProject, VocalPatternItem } from '../../types/toadaProject.types';
+import type { PatternUpdateOptions } from '../../types/toadaProjectContext.types';
 import { buildAllowedPitchClasses, type ScaleType } from '../../audio/scaleQuantizer';
 import { applyOctaveShiftToMelodia, alignPitchCurveOctaveToBricks } from '../../audio/pitchOctaveGuider';
 import { resetLivret1MelodicData, buildUpdatedVocalPackExport } from '../../audio/livretResetHelper';
@@ -20,14 +21,14 @@ import { weldAdjacentBricks } from './pianoRollBrickInteractions';
 interface UseMelodiaActionsParams {
   project?: ToadaProject; loadProject?: (p: ToadaProject) => void;
   rawPCM: Float32Array; sampleRate: number; totalDurationSec: number;
-  activePattern: any; initialPack: VocalPackExport; beatsPerMeasure: number;
+  activePattern: VocalPatternItem; initialPack: VocalPackExport; beatsPerMeasure: number;
   measuresCount: number; hasAnac: boolean; t1OffsetSec: number; smoothingLevel: number;
   tonic: string; scaleType: ScaleType; customPitchClasses?: number[] | null;
   rawPitchCurve: PitchCurvePoint[]; allSteps: VocalStepData[];
   selectedRegion: MelodyneRegion | null; selectedRegionId: string | null; selectedStepIdx: number | null;
-  regions: MelodyneRegion[]; clearAllRegions: () => void; deleteSelected: () => void;
-  commitCurrentSnapshot: (partial?: any) => void; setAllSteps: (steps: VocalStepData[], commit?: boolean) => void;
-  updatePattern: (id: string, partial: any) => void; handleUpdateSteps: (newSteps: VocalStepData[], commit?: boolean) => void;
+  clearAllRegions: () => void; deleteSelected: () => void;
+  updatePattern: (id: string, partial: Partial<VocalPatternItem>, options?: PatternUpdateOptions) => void;
+  handleUpdateSteps: (newSteps: VocalStepData[], commit?: boolean) => void;
   t: (k: any, params?: any) => string; rawTxtCode?: string;
 }
 
@@ -48,8 +49,13 @@ export function useMelodiaActions(p: UseMelodiaActionsParams) {
     }], { dedupeKey: `melodia_snap_${p.activePattern.id}` }).then((res) => {
       const out = res.items[0];
       if (!out) return;
-      p.commitCurrentSnapshot({ steps: out.steps, rawPitchCurve: out.pitchCurve }); p.handleUpdateSteps(out.steps, true);
-      if (hasPcm) p.updatePattern(p.activePattern.id, { ...(locked.phaseShifted ? { rawAudioSamples: workingPcm, correctedAudioSamples: null } : {}), rawPitchCurve: out.pitchCurve, pitchCurve: out.pitchCurve });
+      p.handleUpdateSteps(out.steps, true);
+      if (hasPcm) {
+        p.updatePattern(p.activePattern.id, {
+          ...(locked.phaseShifted ? { rawAudioSamples: workingPcm, correctedAudioSamples: null } : {}),
+          rawPitchCurve: out.pitchCurve, pitchCurve: out.pitchCurve,
+        });
+      }
     }).catch((err) => { if (!isVocalDspCancelled(err)) console.warn('[useMelodiaActions] Snap error:', err); });
   }, [p]);
 
@@ -81,7 +87,6 @@ export function useMelodiaActions(p: UseMelodiaActionsParams) {
         if (!hit) return pat;
         const resPerBeat = pat.pack?.metadata.beatResolutions?.[0] || 4, hasAnac = pat.hasAnacrusis !== false, anacLen = hasAnac ? p.beatsPerMeasure * resPerBeat : 0;
         totalDoubts += hit.steps.filter((s) => s.active && !s.isTie && s.note !== '───' && s.isUncertain).length;
-        if (pat.id === p.activePattern.id) { p.commitCurrentSnapshot({ steps: hit.steps, rawPitchCurve: hit.pitchCurve }); p.setAllSteps(hit.steps, true); }
         const anacSteps = hasAnac ? hit.steps.slice(0, anacLen) : [], mainSteps = (hasAnac ? hit.steps.slice(anacLen) : hit.steps).map((s, idx) => ({ ...s, stepIndex: idx }));
         const updatedPack = pat.pack ? buildUpdatedVocalPackExport(pat.pack, hit.steps, hasAnac, p.beatsPerMeasure, hit.pitchCurve) : pat.pack;
         return { ...pat, ...(canonPcmById.has(pat.id) ? { rawAudioSamples: canonPcmById.get(pat.id), correctedAudioSamples: null } : {}), rawPitchCurve: hit.pitchCurve, pitchCurve: hit.pitchCurve, anacrusisSteps: anacSteps, mainSteps, pack: updatedPack, isMidiInitialized: true };
@@ -104,28 +109,29 @@ export function useMelodiaActions(p: UseMelodiaActionsParams) {
       workingT1 = p.hasAnac ? p.beatsPerMeasure * (60 / bpm) : 0.15; alphaRubato = locked.alphaRubato;
     }
     const res = resetLivret1MelodicData({ rawAudio: workingAudio, sampleRate: p.sampleRate, totalDurationSec: workingAudio.length / p.sampleRate, activePattern: p.activePattern, initialPack: p.initialPack, beatsPerMeasure: p.beatsPerMeasure, measuresCount: p.measuresCount, hasAnacrusis: p.hasAnac, t1OffsetSec: workingT1, smoothingLevel: p.smoothingLevel, tonic: p.tonic, scaleType: p.scaleType, rawTxtCode: p.rawTxtCode, alphaRubato });
-    p.commitCurrentSnapshot({ steps: res.newSteps, rawPitchCurve: res.freshCurve, melodyneRegions: [] });
-    p.setAllSteps(res.newSteps, false);
     p.updatePattern(p.activePattern.id, { rawAudioSamples: workingAudio, rawPitchCurve: res.freshCurve, pitchCurve: res.freshCurve, anacrusisSteps: res.anacrusisSteps, mainSteps: res.mainSteps, timeAnchors: res.freshAnchors ?? p.activePattern.timeAnchors, correctedAudioSamples: null, melodyneRegions: [], isMidiInitialized: true, midiLocked: false });
     window.dispatchEvent(new CustomEvent('app-toast', { detail: { message: p.t('reExtractSuccessToast'), type: 'success' } }));
   }, [p]);
 
   const handleShiftOctave = useCallback((delta: -1 | 1) => {
     const { newCurve, newSteps } = applyOctaveShiftToMelodia(p.rawPitchCurve, p.allSteps, p.selectedRegion, p.totalDurationSec, delta, p.hasAnac, p.beatsPerMeasure, p.initialPack.metadata.beatResolutions?.[0] || 4);
-    p.commitCurrentSnapshot({ steps: newSteps, rawPitchCurve: newCurve }); p.handleUpdateSteps(newSteps, false);
+    p.handleUpdateSteps(newSteps, true);
     p.updatePattern(p.activePattern.id, { rawPitchCurve: newCurve, pitchCurve: newCurve });
   }, [p]);
+
   const handleAlignOctaveToBricks = useCallback(() => {
     const tGridStart = p.hasAnac ? 0 : 0.15, gridDur = Math.max(0.05, p.totalDurationSec - tGridStart - 0.25);
     const stepDur = (p.allSteps[0]?.decay > 0 && p.allSteps[0]?.decay < 5) ? p.allSteps[0].decay : (gridDur / (p.allSteps.length || 1));
     const newCurve = alignPitchCurveOctaveToBricks(p.rawPitchCurve, p.allSteps, stepDur, 0, tGridStart);
-    p.commitCurrentSnapshot({ rawPitchCurve: newCurve }); p.updatePattern(p.activePattern.id, { rawPitchCurve: newCurve, pitchCurve: newCurve });
+    p.updatePattern(p.activePattern.id, { rawPitchCurve: newCurve, pitchCurve: newCurve });
   }, [p]);
+
   const handleDeleteSelected = useCallback(() => {
-    if (p.selectedRegionId) { p.commitCurrentSnapshot({ melodyneRegions: p.regions.filter((r) => r.id !== p.selectedRegionId) }); p.deleteSelected(); }
-    else if (p.selectedStepIdx !== null) { const next = eraseBrick(p.allSteps, p.selectedStepIdx); p.commitCurrentSnapshot({ steps: next }); p.handleUpdateSteps(next, false); }
+    if (p.selectedRegionId) p.deleteSelected();
+    else if (p.selectedStepIdx !== null) p.handleUpdateSteps(eraseBrick(p.allSteps, p.selectedStepIdx), true);
   }, [p]);
-  const handleSimplifyMelody = useCallback(() => { const s = simplifyStepsToMainMelody(p.allSteps, p.activePattern.timeAnchors, p.initialPack.metadata.beatResolutions?.[0] || 4, p.beatsPerMeasure, p.hasAnac); p.commitCurrentSnapshot({ steps: s }); p.handleUpdateSteps(s, true); }, [p]);
-  const handleWeldSelected = useCallback(() => { const idx = p.selectedStepIdx ?? p.allSteps.findIndex((s) => s.active && s.note !== '───'); if (idx !== null && idx >= 0) { const w = weldAdjacentBricks(p.allSteps, idx, 12); p.commitCurrentSnapshot({ steps: w }); p.handleUpdateSteps(w, true); } }, [p]);
+
+  const handleSimplifyMelody = useCallback(() => p.handleUpdateSteps(simplifyStepsToMainMelody(p.allSteps, p.activePattern.timeAnchors, p.initialPack.metadata.beatResolutions?.[0] || 4, p.beatsPerMeasure, p.hasAnac), true), [p]);
+  const handleWeldSelected = useCallback(() => { const idx = p.selectedStepIdx ?? p.allSteps.findIndex((s) => s.active && s.note !== '───'); if (idx !== null && idx >= 0) p.handleUpdateSteps(weldAdjacentBricks(p.allSteps, idx, 12), true); }, [p]);
   return { handleSnapToGreenLine, handleAnalyzeFullSongMelody, handleReset, handleShiftOctave, handleAlignOctaveToBricks, handleDeleteSelected, handleSimplifyMelody, handleWeldSelected };
 }

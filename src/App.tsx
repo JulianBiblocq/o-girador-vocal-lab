@@ -15,12 +15,14 @@ import { AppUpdateBanner } from './components/common/AppUpdateBanner';
 import { MestreNoteDictationModal } from './components/dictation/MestreNoteDictationModal';
 import { TakeRecoveryModal } from './components/recovery/TakeRecoveryModal';
 import { useGlobalTransportShortcuts } from './hooks/useGlobalTransportShortcuts';
+import { useGlobalUndoShortcuts } from './hooks/useGlobalUndoShortcuts';
 import { useVocalLabMidi } from './hooks/useVocalLabMidi';
 import { usePwaInstall } from './hooks/usePwaInstall';
 import { useVocalTransportStore } from './stores/useVocalTransportStore';
 
 const AppContent: React.FC = () => {
   useGlobalTransportShortcuts();
+  useGlobalUndoShortcuts();
   useVocalLabMidi();
   const { locale } = useLanguage();
   const { isInstalled, triggerInstall } = usePwaInstall(locale);

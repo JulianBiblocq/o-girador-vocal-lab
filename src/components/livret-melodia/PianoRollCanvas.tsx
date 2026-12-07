@@ -19,7 +19,7 @@ export interface PianoRollCanvasProps {
   seekStartSec: number; isPlaying: boolean; activeTool: PianoRollTool; hasAnacrusis?: boolean; t1OffsetSec?: number; bpm?: number; selectedStepIdx?: number | null;
   getPlayheadSec?: () => number; onOpenContextMenu: (x: number, y: number) => void; onUpdateSteps: (newSteps: VocalStepData[], commit?: boolean) => void;
   onPlayNotePreview: (midi: number, durationSec?: number) => void; onOpenTextInput: (stepIndex: number, rect: { x: number; y: number; w: number; h: number }) => void;
-  onSelectStep?: (idx: number | null) => void; onBrickMoved?: (rootIdx: number, newSteps: VocalStepData[]) => void;
+  onSelectStep?: (idx: number | null) => void; onBrickMoved?: (rootIdx: number, newSteps: VocalStepData[]) => void; onHoverMidiChange?: (midi: number | null) => void;
   harmonyGrid?: PatternHarmonyGrid; pitchShiftSemitones?: number; allowedPitchClasses?: Set<number> | null; tonic?: string; rootPitchClass?: number | null; readOnly?: boolean; foldNotesView?: boolean;
 }
 export const PianoRollCanvas: React.FC<PianoRollCanvasProps> = (p) => {
@@ -63,9 +63,9 @@ export const PianoRollCanvas: React.FC<PianoRollCanvasProps> = (p) => {
     if (p.activeTool === 'text' || p.activeTool === 'lyric') return triggerTextInput(stepIdx);
     if (p.activeTool === 'draw_move' && !p.allSteps[stepIdx]?.active) {
       const targetMidi = p.foldNotesView ? 60 : midi;
-      p.onSelectStep?.(stepIdx); p.onUpdateSteps(createSingleNote(p.allSteps, stepIdx, targetMidi), true);
+      p.onSelectStep?.(stepIdx); p.onUpdateSteps(createSingleNote(p.allSteps, stepIdx, targetMidi), false);
       if (!p.foldNotesView) p.onPlayNotePreview(targetMidi, 0.08);
-      e.currentTarget.setPointerCapture(e.pointerId); dragRef.current = { mode: 'resize', rootIdx: stepIdx, committed: true, changed: true }; return;
+      e.currentTarget.setPointerCapture(e.pointerId); dragRef.current = { mode: 'resize', rootIdx: stepIdx, lastEnd: stepIdx, changed: true }; return;
     }
     const hz = resolveHover(x, y, stepIdx);
     if (p.activeTool === 'pointer' && !e.shiftKey && !e.altKey) {
@@ -90,20 +90,21 @@ export const PianoRollCanvas: React.FC<PianoRollCanvasProps> = (p) => {
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const { stepIdx, midi, x, y } = getCoords(e);
+    p.onHoverMidiChange?.(p.foldNotesView ? null : midi);
     if (!dragRef.current) {
       const hz = resolveHover(x, y, stepIdx); smartHoverRef.current = hz; setHoveredBrickRootIdx(hz.rootIndex);
       setHoverCursor(e.shiftKey && hz.rootIndex !== null ? 'ns-resize' : p.activeTool === 'pointer' && hz.zone !== 'empty' ? hz.cursor : null); draw(); return;
     }
     const d = dragRef.current;
     if (d.mode === 'variaudio_pull' && Math.abs(d.startY - e.clientY) >= 2) {
-      const commitNow = !d.committed; d.committed = true; d.changed = true;
-      p.onUpdateSteps(setBrickMelodynePullPct(p.allSteps, d.rootIdx, computeDraggedMelodynePullPct(d.startPull, d.startY, e.clientY, d.allowDownFromZero)), commitNow);
+      d.changed = true;
+      p.onUpdateSteps(setBrickMelodynePullPct(p.allSteps, d.rootIdx, computeDraggedMelodynePullPct(d.startPull, d.startY, e.clientY, d.allowDownFromZero)), false);
     } else if (d.mode === 'move' && midi !== d.lastMidi) {
-      const commitNow = !d.committed; d.committed = true; d.lastMidi = midi; d.changed = true;
-      p.onUpdateSteps(moveBrick(p.allSteps, d.rootIdx, midi), commitNow); p.onPlayNotePreview(midi, 0.08);
+      d.lastMidi = midi; d.changed = true;
+      p.onUpdateSteps(moveBrick(p.allSteps, d.rootIdx, midi), false); p.onPlayNotePreview(midi, 0.08);
     } else if (d.mode === 'resize' && stepIdx !== d.lastEnd) {
-      const commitNow = !d.committed; d.committed = true; d.lastEnd = stepIdx; d.changed = true;
-      p.onUpdateSteps(resizeBrickRightEdge(p.allSteps, d.rootIdx, stepIdx), commitNow);
+      d.lastEnd = stepIdx; d.changed = true;
+      p.onUpdateSteps(resizeBrickRightEdge(p.allSteps, d.rootIdx, stepIdx), false);
     }
   };
 
@@ -112,7 +113,7 @@ export const PianoRollCanvas: React.FC<PianoRollCanvasProps> = (p) => {
     try { e.currentTarget.releasePointerCapture(e.pointerId); } catch {}
     const d = dragRef.current; setActivePullDragRootIdx(null);
     if (d.mode === 'variaudio_pull' && !d.changed && !d.viaShift) { const s = toggleBrickMelodynePullOnDoubleClick(p.allSteps, d.rootIdx); p.onUpdateSteps(s, true); p.onBrickMoved?.(d.rootIdx, s); }
-    else if (d.changed) p.onBrickMoved?.(d.rootIdx, p.allSteps);
+    else if (d.changed) { p.onUpdateSteps(p.allSteps, true); p.onBrickMoved?.(d.rootIdx, p.allSteps); }
     dragRef.current = null;
   };
 
@@ -120,8 +121,8 @@ export const PianoRollCanvas: React.FC<PianoRollCanvasProps> = (p) => {
     <canvas
       ref={canvasRef}
       onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); if (!p.readOnly) p.onOpenContextMenu(e.clientX, e.clientY); }}
-      onPointerDown={handlePointerDown} onPointerMove={handlePointerMove} onPointerUp={handlePointerUp}
-      onPointerLeave={() => { smartHoverRef.current = null; setHoveredBrickRootIdx(null); setHoverCursor(null); draw(); }}
+      onPointerDown={handlePointerDown} onPointerMove={handlePointerMove} onPointerUp={handlePointerUp} onPointerCancel={handlePointerUp}
+      onPointerLeave={() => { smartHoverRef.current = null; setHoveredBrickRootIdx(null); setHoverCursor(null); p.onHoverMidiChange?.(null); draw(); }}
       onDoubleClick={(e) => {
         if (p.readOnly) return;
         const { stepIdx, midi, x, y } = getCoords(e), hz = resolveHover(x, y, stepIdx);

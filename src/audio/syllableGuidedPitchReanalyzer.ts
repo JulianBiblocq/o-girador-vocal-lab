@@ -10,6 +10,7 @@ import { buildAllowedPitchClasses, type ScaleType } from './scaleQuantizer';
 import { computeStationaryVowelWeights, cleanConsonantDipsInPitchCurve, estimateVocalTuningOffsetSemitones } from './vowelCorePitchEstimator';
 import { alignSyllablesWithVocalDtw } from './syllableVocalDtwAligner';
 import { decodeSyllableNotesViterbi } from './syllableNoteViterbiDecoder';
+import { rectifySubOctaveSyllableDrops, computeCurvePhraseModalMidi } from './pitchOctaveGuider';
 import { alignStepsWithReferenceMidiNotes } from './forcedMelodyAligner';
 import { annotateBricksConsonantAndEnvelope } from './sibilantBreathMasker';
 
@@ -53,9 +54,11 @@ export function reanalyzeNotesOnAlignedSyllables(options: ReanalyzeSyllablesOpti
 
   const tuningOffset = estimateVocalTuningOffsetSemitones(cleanCurve);
   const baseBounds = getEffectiveVocalBounds();
+  const rawAmbitusFloor = vocalBounds?.minMidi ?? (baseBounds.isFromAmbitusTest ? baseBounds.minMidi : null);
   const minMidi = Math.max(36, Math.round((vocalBounds?.minMidi ?? baseBounds.minMidi) - 6));
   const maxMidi = Math.min(96, Math.round((vocalBounds?.maxMidi ?? baseBounds.maxMidi) + 6));
-  const comfortMidi = Math.round(vocalBounds?.comfortMidi ?? baseBounds.comfortMidi ?? 60);
+  const phraseModal = computeCurvePhraseModalMidi(cleanCurve);
+  const comfortMidi = Math.round(phraseModal ?? vocalBounds?.comfortMidi ?? baseBounds.comfortMidi ?? 60);
 
   const scaleSet: Set<number> | null = allowedPitchClasses instanceof Set
     ? allowedPitchClasses
@@ -63,9 +66,13 @@ export function reanalyzeNotesOnAlignedSyllables(options: ReanalyzeSyllablesOpti
       ? new Set(allowedPitchClasses)
       : scaleType !== 'chromatic' ? buildAllowedPitchClasses(tonic, scaleType, null) : null;
 
-  const decoded = decodeSyllableNotesViterbi({
+  const rawDecoded = decodeSyllableNotesViterbi({
     windows: alignedWindows, pitchCurve: cleanCurve, weights, tuningOffset, scaleSet,
     minMidi, maxMidi, comfortMidi, existingMidis: alignedWindows.map((w) => steps[w.rootIndex]?.midiNumber ?? null),
+  });
+  const decoded = rectifySubOctaveSyllableDrops({
+    decoded: rawDecoded, windows: alignedWindows, pitchCurve: cleanCurve,
+    pcm, sampleRate, ambitusFloorMidi: rawAmbitusFloor, maxMidi,
   });
 
   const out = steps.map((s) => ({ ...s }));

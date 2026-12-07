@@ -4,7 +4,8 @@
  */
 import React from 'react';
 import type { PianoRollTool } from './pianoRollInteractions';
-import { MousePointer, Pencil, Scissors, Link2, Eraser, ZoomIn, Undo2, Redo2, RefreshCw, Target, X, Drum, Piano, Globe, Check } from 'lucide-react';
+import { MousePointer, Pencil, Scissors, Link2, Eraser, ZoomIn, Minus, Plus, RefreshCw, Target, X, Drum, Piano, Globe, Check } from 'lucide-react';
+import { UndoIcon, RedoIcon } from '../icons/CordelActionIcons';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { useToadaProject } from '../../context/ToadaProjectContext';
 import { resolvePatternStepStatus } from '../../utils/projectProgressTracker';
@@ -78,10 +79,10 @@ export const PianoRollToolbar: React.FC<PianoRollToolbarProps> = (props) => {
         </div>
 
         <div className="flex items-center border border-[var(--cordel-border-sub)] rounded overflow-hidden">
-          <button type="button" onClick={onUndo} disabled={!canUndo} title={t('undo')} className={`px-2 py-1 text-xs font-mono flex items-center gap-1 border-r border-[var(--cordel-border-sub)] cursor-pointer ${canUndo ? 'text-theme-ink hover:bg-white/10' : 'opacity-40 cursor-not-allowed'}`}>
-            <Undo2 className="w-3.5 h-3.5" />{historyCount !== undefined && historyCount > 0 && <span className="text-[10px] text-theme-accent font-bold">({historyCount})</span>}
+          <button type="button" onClick={onUndo} disabled={!canUndo} title={t('undo')} className={`px-2 py-1 text-xs font-mono flex items-center gap-1 border-r border-[var(--cordel-border-sub)] ${canUndo ? 'text-theme-ink hover:bg-white/10 cursor-pointer' : 'opacity-40 cursor-not-allowed'}`}>
+            <UndoIcon className="w-3.5 h-3.5" />{historyCount !== undefined && historyCount > 0 && <span className="text-[10px] text-theme-accent font-bold">({historyCount})</span>}
           </button>
-          <button type="button" onClick={onRedo} disabled={!canRedo} title={t('redo')} className={`px-2 py-1 text-xs font-mono flex items-center gap-1 cursor-pointer ${canRedo ? 'text-theme-ink hover:bg-white/10' : 'opacity-40 cursor-not-allowed'}`}><Redo2 className="w-3.5 h-3.5" /></button>
+          <button type="button" onClick={onRedo} disabled={!canRedo} title={t('redo')} className={`px-2 py-1 text-xs font-mono flex items-center gap-1 ${canRedo ? 'text-theme-ink hover:bg-white/10 cursor-pointer' : 'opacity-40 cursor-not-allowed'}`}><RedoIcon className="w-3.5 h-3.5" /></button>
         </div>
 
         {!foldNotesView && onSnapToGreenLine && (
@@ -114,9 +115,11 @@ export const PianoRollToolbar: React.FC<PianoRollToolbarProps> = (props) => {
         )}
         <div className="flex items-center border border-theme-border/60 rounded overflow-hidden">
           <span className="px-1.5 py-0.5 text-xs text-theme-ink/60 border-r border-theme-border/40"><ZoomIn className="w-3.5 h-3.5" /></span>
+          <button type="button" onClick={() => onSetZoom(zoomLevel / 1.25)} disabled={zoomLevel <= 1.01} title={t('pianoRollZoomOutAnchoredTitle')} className={`px-1.5 py-0.5 text-[11px] font-mono border-r border-theme-border/40 flex items-center justify-center ${zoomLevel > 1.01 ? 'text-theme-ink hover:bg-white/10 cursor-pointer' : 'opacity-40 cursor-not-allowed'}`}><Minus className="w-3 h-3" /></button>
           {[1, 2, 4, 8].map((z) => (
-            <button key={z} type="button" onClick={() => onSetZoom(z)} className={`px-2 py-0.5 text-[11px] font-mono border-r last:border-r-0 border-theme-border/40 cursor-pointer ${zoomLevel === z ? 'bg-theme-wood text-[#f4ecd8] font-bold' : 'text-theme-ink/70 hover:bg-white/10'}`}>{z}x</button>
+            <button key={z} type="button" onClick={() => onSetZoom(z)} className={`px-2 py-0.5 text-[11px] font-mono border-r border-theme-border/40 cursor-pointer ${Math.abs(zoomLevel - z) < 0.05 ? 'bg-theme-wood text-[#f4ecd8] font-bold' : 'text-theme-ink/70 hover:bg-white/10'}`}>{z}x</button>
           ))}
+          <button type="button" onClick={() => onSetZoom(zoomLevel * 1.25)} disabled={zoomLevel >= 11.99} title={t('pianoRollZoomInAnchoredTitle')} className={`px-1.5 py-0.5 text-[11px] font-mono flex items-center justify-center ${zoomLevel < 11.99 ? 'text-theme-ink hover:bg-white/10 cursor-pointer' : 'opacity-40 cursor-not-allowed'}`}><Plus className="w-3 h-3" /></button>
         </div>
       </div>
     </div>

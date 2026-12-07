@@ -31,8 +31,8 @@ export const PianoRollStickyHeader: React.FC<PianoRollStickyHeaderProps> = (prop
   const { t } = useLanguage();
 
   return (
-    <div className="sticky top-0 z-20 flex bg-[var(--cordel-surface)] border-b border-[var(--cordel-border-panel)] select-none" style={{ height: '42px', width: `${64 + gridWidth}px` }}>
-      <div className="sticky left-0 z-30 shrink-0 w-[64px] h-[42px] bg-[var(--cordel-surface)] border-r-2 border-[var(--cordel-border-panel)] flex flex-col justify-between">
+    <div className="sticky top-0 z-30 flex bg-[var(--cordel-surface)] border-b border-[var(--cordel-border-panel)] select-none" style={{ height: '42px', width: `${64 + gridWidth}px` }}>
+      <div className="pianoroll-sticky-left sticky left-0 z-20 shrink-0 w-[64px] h-[42px] bg-[var(--cordel-panel)] border-r-2 border-[var(--cordel-border-panel)] flex flex-col justify-between">
         <div className="w-full h-[21px] border-b border-[var(--cordel-border-sub)] flex items-center justify-center">
           <span className="text-[7.5px] font-mono font-bold text-amber-700 dark:text-amber-400/85 tracking-widest">{t('rulerMeasures')}</span>
         </div>

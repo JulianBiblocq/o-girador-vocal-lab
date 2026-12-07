@@ -80,7 +80,7 @@ export const LivretMelodia: React.FC<LivretMelodiaProps> = (props) => {
         anacrusisSteps: preserveMidi ? (activePattern.anacrusisSteps || []) : res.anacrusisSteps,
         mainSteps: preserveMidi ? (activePattern.mainSteps || []) : res.mainSteps,
         isMidiInitialized: true, midiLocked: preserveMidi, correctedAudioSamples: null,
-      });
+      }, { silent: true });
     }).catch((err) => { if (!isVocalDspCancelled(err)) console.warn('[LivretMelodia] Worker error:', err); });
     return () => { cancelled = true; };
   }, [hasAudio, resolvedPCM, isMelodiaReady, activePattern, activeVariant, project, sampleRate, updatePattern]);

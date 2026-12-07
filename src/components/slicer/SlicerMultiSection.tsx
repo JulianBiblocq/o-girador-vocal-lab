@@ -1,5 +1,5 @@
 /**
- * SlicerMultiSection.tsx — Orchestration multi-tranches par rôle (Puxador / Coro), grille métronome, commutateur [Avec les trous | Phrases à la suite] et magnétisme (< 142 lignes).
+ * SlicerMultiSection.tsx — Orchestration multi-tranches par rôle (Puxador / Coro), grille métronome, Undo/Redo 12 pas et magnétisme (< 135 lignes).
  */
 import React, { useState, useEffect, useCallback } from 'react';
 import type { DecodedAudioResult } from '../../utils/directAudioImporter';
@@ -8,9 +8,10 @@ import type { SliceSegment } from '../../types/slicerSegments.types';
 import type { RoleReadinessCounts } from '../../utils/slicerSessionStore';
 import { SlicerAudioEngine } from '../../audio/slicerAudioEngine';
 import { detectVocalPhrases } from '../../audio/silenceDetector';
-import { buildOrganizadorSlices, calculateInitialMasterGridOffsetSec, calculateSliceMetricT1Sec, splitSliceSegment, mergeAdjacentSliceSegments, type SlicerGapMode } from '../../utils/slicerAlignmentHelper';
+import { buildOrganizadorSlices, calculateInitialMasterGridOffsetSec, splitSliceSegment, mergeAdjacentSliceSegments, type SlicerGapMode } from '../../utils/slicerAlignmentHelper';
 import { insertPauseInSlices, insertVocalSliceAt, shiftSliceAndFollowingByMeasures, reorderSlicesWithCascade, updatePauseMeasuresWithCascade, deleteSliceWithCascade } from '../../utils/slicerCascadeHelper';
 import { syncProjectWithOrganizador } from '../../utils/toadaSyncService';
+import { buildDetectedRmsSlices } from './slicerSingleExtractHelper';
 import { SlicerMultiSegmentToolbar } from './SlicerMultiSegmentToolbar';
 import type { PostAssignBannerState } from './SlicerRoleSessionBar';
 import { SlicerSegmentWaveform } from './SlicerSegmentWaveform';
@@ -24,13 +25,15 @@ interface SlicerMultiSectionProps {
   postAssignBanner?: PostAssignBannerState | null; onSelectRoleSession: (role: VocalRole) => void;
   onLoadRoleFile: (role: VocalRole) => void; onCloseModal?: () => void; isAssigning: boolean; assignProgressText?: string | null;
   engine: SlicerAudioEngine; initialGridOffsetSec?: number;
+  canUndo?: boolean; canRedo?: boolean; undoCount?: number; redoCount?: number; onUndo?: () => void; onRedo?: () => void;
   onSegmentsChange: (segments: SliceSegment[], nextGridOffsetSec?: number) => void;
   onExecuteBatchAssign: () => void; onProjectUpdate?: (p: ToadaProject) => void;
 }
 export const SlicerMultiSection: React.FC<SlicerMultiSectionProps> = ({
   project, audio, segments, onSegmentsChange, patterns, defaultRole, roleCounts,
   hasPuxadorMaster, hasCoroMaster, postAssignBanner, onSelectRoleSession, onLoadRoleFile, onCloseModal,
-  isAssigning, assignProgressText, engine, initialGridOffsetSec, onExecuteBatchAssign, onProjectUpdate,
+  isAssigning, assignProgressText, engine, initialGridOffsetSec,
+  canUndo, canRedo, undoCount, redoCount, onUndo, onRedo, onExecuteBatchAssign, onProjectUpdate,
 }) => {
   const { t } = useLanguage();
   const [selectedSegmentId, setSelectedSegmentId] = useState<string | null>(null), [playingSegmentId, setPlayingSegmentId] = useState<string | null>(null);
@@ -50,14 +53,6 @@ export const SlicerMultiSection: React.FC<SlicerMultiSectionProps> = ({
     onSegmentsChange(buildOrganizadorSlices(patterns, defaultRole, bpm, detected, effOff, project.slots, audio.pcm, audio.sampleRate, mode), effOff);
   }, [patterns, defaultRole, bpm, audio, project.slots, onSegmentsChange]);
   const handleGapModeChange = useCallback((nextMode: SlicerGapMode) => { setGapMode(nextMode); applyAlignment(nextMode, gridOffsetSec); }, [applyAlignment, gridOffsetSec]);
-  const handleDetectRmsSilences = useCallback(() => {
-    const detected = detectVocalPhrases(audio.pcm, audio.sampleRate);
-    const rolePats = patterns.filter((p) => p.role === defaultRole), list = rolePats.length > 0 ? rolePats : patterns;
-    onSegmentsChange(detected.map((seg, idx) => {
-      const pat = list[idx], hasAnacrusis = pat ? pat.hasAnacrusis !== false : seg.hasAnacrusis !== false, anacrusisBeats = pat?.anacrusisBeats ?? (hasAnacrusis ? 2 : 0);
-      return { ...seg, targetPatternId: pat ? pat.id : 'new', role: pat?.role ?? defaultRole, name: pat?.name, measuresCount: pat?.measuresCount ?? seg.measuresCount ?? 2, hasAnacrusis, anacrusisBeats, metricT1Sec: calculateSliceMetricT1Sec(seg.startSec, bpm, gridOffsetSec, hasAnacrusis, anacrusisBeats) };
-    }), gridOffsetSec);
-  }, [audio, patterns, defaultRole, bpm, gridOffsetSec, onSegmentsChange]);
 
   const handleSyncOrganizador = async () => {
     setIsSyncing(true);
@@ -104,11 +99,13 @@ export const SlicerMultiSection: React.FC<SlicerMultiSectionProps> = ({
         segmentCount={segments.length} durationSec={audio.durationSec} bpm={bpm} gridOffsetSec={gridOffsetSec} metronomeActive={metronomeActive} cascadeMove={cascadeMove} isSyncing={isSyncing}
         gapMode={gapMode} onGapModeChange={handleGapModeChange}
         activeRole={defaultRole} roleCounts={roleCounts} hasPuxadorMaster={hasPuxadorMaster} hasCoroMaster={hasCoroMaster} postAssignBanner={postAssignBanner}
+        canUndo={canUndo} canRedo={canRedo} undoCount={undoCount} redoCount={redoCount} onUndo={onUndo} onRedo={onRedo}
         onSelectRoleSession={onSelectRoleSession} onLoadRoleFile={onLoadRoleFile} onCloseModal={onCloseModal}
         onToggleMetronome={() => { const n = !metronomeActive; setMetronomeActive(n); engine.setMetronome(n, bpm, gridOffsetSec); }}
         onBpmChange={(nb) => { const det = detectVocalPhrases(audio.pcm, audio.sampleRate), off = calculateInitialMasterGridOffsetSec(patterns, defaultRole, nb, det, project.slots); setSlicerBpm(nb); setGridOffsetSec(off); if (metronomeActive) engine.setMetronome(true, nb, off); onSegmentsChange(buildOrganizadorSlices(patterns, defaultRole, nb, det, off, project.slots, audio.pcm, audio.sampleRate, gapMode), off); onProjectUpdate?.({ ...project, bpm: nb, toadaMeta: project.toadaMeta ? { ...project.toadaMeta, bpmDefaut: nb } : project.toadaMeta, patterns: (project.patterns || []).map((p) => ({ ...p, bpm: nb, baseBpm: nb })) }); }}
         onNudgeOffset={(d) => { const nextOff = Math.max(0, Math.round((gridOffsetSec + d) * 100) / 100); applyAlignment(gapMode, nextOff); }} onToggleCascade={() => setCascadeMove((v) => !v)}
-        onAlignOrganizador={() => applyAlignment(gapMode)} onSyncOrganizador={handleSyncOrganizador} onDetectSilences={handleDetectRmsSilences}
+        onAlignOrganizador={() => applyAlignment(gapMode)} onSyncOrganizador={handleSyncOrganizador}
+        onDetectSilences={() => onSegmentsChange(buildDetectedRmsSlices(audio, patterns, defaultRole, bpm, gridOffsetSec), gridOffsetSec)}
         onAddSegment={() => onSegmentsChange(insertVocalSliceAt(segments, segments.length, 2, bpm, gridOffsetSec), gridOffsetSec)}
         onAddPauseSegment={() => onSegmentsChange(insertPauseInSlices(segments, segments.length, 1, bpm, gridOffsetSec), gridOffsetSec)}
         onClearSegments={() => onSegmentsChange([], gridOffsetSec)}

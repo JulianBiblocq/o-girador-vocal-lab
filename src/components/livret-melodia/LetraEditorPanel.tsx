@@ -93,8 +93,8 @@ export const LetraEditorPanel: React.FC<LetraEditorPanelProps> = ({ allSteps, on
           value={rawText}
           placeholder="Ex: Sou ba-tu-quei-ro..."
           onFocus={(e) => setFocusPhrase(e.target.value)}
-          onChange={(e) => { setRawText(e.target.value); updatePattern(activePattern.id, { assignedLyricsText: e.target.value }); }}
-          onBlur={(e) => { if (e.target.value !== focusPhrase) onCommitHistory?.(); }}
+          onChange={(e) => { setRawText(e.target.value); updatePattern(activePattern.id, { assignedLyricsText: e.target.value }, { commit: false }); }}
+          onBlur={(e) => { if (e.target.value !== focusPhrase) { updatePattern(activePattern.id, { assignedLyricsText: e.target.value }, { commit: true }); onCommitHistory?.(); } }}
           onKeyDown={(e) => { if (e.key === 'Enter') handleAlign(); }}
           className="letra-phrase-input flex-1 px-3 py-1.5 text-xs font-mono focus:outline-none focus:border-theme-accent rounded"
         />

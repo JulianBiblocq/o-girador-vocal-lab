@@ -72,4 +72,9 @@ export interface FinishingPolishTranslations {
   rhythmPadToggleTitle: string;
   rhythmOpenPopoverTitle: string;
   syllableJoinSeamTitle: string;
+  pianoRollZoomOutAnchoredTitle: string;
+  pianoRollZoomInAnchoredTitle: string;
+  pianoRollStickyKeysTitle: string;
+  undoWithSteps: string;
+  redoWithSteps: string;
 }

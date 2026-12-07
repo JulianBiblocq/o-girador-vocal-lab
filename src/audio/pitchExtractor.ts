@@ -9,25 +9,15 @@ import { foldPitchToTessitura } from '../types/tessitura.types';
 import { frequencyToMidiFloat, midiToFrequency } from '../utils/noteUtils';
 import { getEffectiveVocalBounds, type EffectiveVocalBounds } from '../utils/ambitusStorage';
 import { sanitizePitchCurve } from './pitchCurveSanitizer';
-import { createLpcWhitenedAnalysisPcm } from './lpcPreWhitener';
-import {
-  createPyinFrameBuffers,
-  computeExactCmndfFft,
-  extractPyinPeriodCandidates,
-  classifyVocalFrame3State,
-} from './pyinFftAutocorrelator';
+import { createPreConditionedAnalysisPcm } from './pitchAnalysisPreFilter';
+import { createHighPass80HzPcm, evaluateSubOctaveHarmonicSupport, buildValidatedPyinCandidates } from './yinHarmonicValidator';
+import { createPyinFrameBuffers, computeExactCmndfFft, extractPyinPeriodCandidates, classifyVocalFrame3State } from './pyinFftAutocorrelator';
 import { trackViterbiPitch, type CandidateFrame, type PitchCandidate } from './viterbiPitchTracker';
 
 export interface PitchExtractorOptions {
-  sampleRate: number;
-  totalDurationSec?: number;
-  trimStartSec?: number;
-  trimEndSec?: number;
-  tessitura?: TessituraRange;
-  vocalBounds?: Partial<EffectiveVocalBounds>;
-  yinThreshold?: number;
-  rmsGate?: number;
-  hopSec?: number;
+  sampleRate: number; totalDurationSec?: number; trimStartSec?: number; trimEndSec?: number;
+  tessitura?: TessituraRange; vocalBounds?: Partial<EffectiveVocalBounds>;
+  yinThreshold?: number; rmsGate?: number; hopSec?: number;
 }
 
 function measureBandEnergies(pcm: Float32Array, s0: number, len: number, sampleRate: number): {
@@ -72,20 +62,16 @@ export function extractContinuousPitchCurve(pcm: Float32Array, options: PitchExt
   const { tessitura, yinThreshold = 0.58, hopSec = 0.005 } = options;
 
   const baseBounds = getEffectiveVocalBounds(tessitura);
-  const minMidi = options.vocalBounds?.minMidi ?? baseBounds.minMidi;
-  const maxMidi = options.vocalBounds?.maxMidi ?? baseBounds.maxMidi;
+  const minMidi = options.vocalBounds?.minMidi ?? baseBounds.minMidi, maxMidi = options.vocalBounds?.maxMidi ?? baseBounds.maxMidi;
   const comfortMidi = options.vocalBounds?.comfortMidi ?? baseBounds.comfortMidi;
-  const minHz = options.vocalBounds?.minHz ?? midiToFrequency(minMidi);
-  const maxHz = options.vocalBounds?.maxHz ?? midiToFrequency(maxMidi);
-
-  const analysisPCM = createLpcWhitenedAnalysisPcm(pcm, sampleRate, { minHz, maxHz, lpcOrder: 12, preEmphasis: 0.95 });
-  const noiseFloor = estimateAdaptiveNoiseFloor(pcm, sampleRate, options.rmsGate);
-  const winSize = Math.max(512, Math.round(sampleRate * 0.021));
-  const hopSize = Math.max(64, Math.round(sampleRate * hopSec));
-  const minFreq = 65, maxFreq = 1050;
-  const minPeriod = Math.max(8, Math.floor(sampleRate / maxFreq)), maxPeriod = Math.max(minPeriod + 4, Math.floor(sampleRate / minFreq));
-  const halfSpan = Math.floor((winSize + maxPeriod) * 0.5);
-  const bufs = createPyinFrameBuffers(winSize + maxPeriod + 4);
+  const minHz = options.vocalBounds?.minHz ?? midiToFrequency(minMidi), maxHz = options.vocalBounds?.maxHz ?? midiToFrequency(maxMidi);
+  const analysisPCM = createPreConditionedAnalysisPcm(pcm, sampleRate, {
+    minHz, maxHz, minMidi, maxMidi, comfortMidi, isFromAmbitusTest: baseBounds.isFromAmbitusTest || Boolean(options.vocalBounds?.minMidi),
+  });
+  const hp80Pcm = createHighPass80HzPcm(pcm, sampleRate, 80), noiseFloor = estimateAdaptiveNoiseFloor(pcm, sampleRate, options.rmsGate);
+  const winSize = Math.max(512, Math.round(sampleRate * 0.021)), hopSize = Math.max(64, Math.round(sampleRate * hopSec));
+  const minFreq = 65, maxFreq = 1050, minPeriod = Math.max(8, Math.floor(sampleRate / maxFreq)), maxPeriod = Math.max(minPeriod + 4, Math.floor(sampleRate / minFreq));
+  const halfSpan = Math.floor((winSize + maxPeriod) * 0.5), bufs = createPyinFrameBuffers(winSize + maxPeriod + 4);
   const effRange: TessituraRange = tessitura ?? { presetId: 'custom', minPitchMidi: minMidi, maxPitchMidi: maxMidi };
 
   const candidateFrames: CandidateFrame[] = [];
@@ -112,19 +98,19 @@ export function extractContinuousPitchCurve(pcm: Float32Array, options: PitchExt
     const cmndf = computeExactCmndfFft(analysisPCM, corrStart, winSize, maxPeriod, bufs);
     const { troughs, voicedProb } = extractPyinPeriodCandidates(cmndf, minPeriod, maxPeriod, yinThreshold);
 
+    const validated = buildValidatedPyinCandidates({
+      troughs, cmndf, hp80Pcm, centerIdx, sampleRate, minFreq, maxFreq, minPeriod, minMidi, maxMidi, freqToMidi: frequencyToMidiFloat,
+    });
     const frameCandidates: PitchCandidate[] = [];
-    for (const tr of troughs) {
-      const freq = sampleRate / tr.refinedTau;
-      if (!Number.isFinite(freq) || freq < minFreq || freq > maxFreq) continue;
-      const midiFloat = frequencyToMidiFloat(freq);
-      if (!Number.isFinite(midiFloat)) continue;
-      const inAmbitus = midiFloat >= minMidi - 2 && midiFloat <= maxMidi + 2;
-      const isSubharm = troughs.some((t0) => t0.cmndfVal < 0.26 && t0.cmndfVal <= tr.cmndfVal + 0.10 && (Math.abs(tr.refinedTau / t0.refinedTau - 2) < 0.06 || Math.abs(tr.refinedTau / t0.refinedTau - 3) < 0.06));
-      const rawConf = Math.max(0.03, (0.55 * (1 - tr.cmndfVal) + 0.45 * Math.min(1, tr.pyinProb * 1.8)) * (inAmbitus ? 1.0 : 0.74) * (isSubharm ? 0.22 : 1.0));
-      frameCandidates.push({ midiFloat, aperiodicity: tr.cmndfVal, confidence: rawConf, folded: false });
-      const folded = foldPitchToTessitura(midiFloat, effRange);
-      if (folded.folded) {
-        frameCandidates.push({ midiFloat: folded.midiFloat, aperiodicity: tr.cmndfVal + 0.03, confidence: Math.max(0.03, rawConf * 0.90), folded: true });
+    for (const vc of validated) {
+      frameCandidates.push({ midiFloat: vc.midiFloat, aperiodicity: vc.aperiodicity, confidence: vc.confidence, folded: false, subOctavePhantom: vc.subOctavePhantom });
+      if (!vc.subOctavePhantom && vc.confidence >= 0.22) {
+        const folded = foldPitchToTessitura(vc.midiFloat, effRange);
+        if (folded.folded) {
+          const isDownFold = folded.midiFloat < vc.midiFloat - 6;
+          const allowFold = !isDownFold || !evaluateSubOctaveHarmonicSupport(hp80Pcm, centerIdx, sampleRate, midiToFrequency(folded.midiFloat)).isPhantomSubOctave;
+          if (allowFold) frameCandidates.push({ midiFloat: folded.midiFloat, aperiodicity: vc.aperiodicity + 0.03, confidence: Math.max(0.03, vc.confidence * 0.90), folded: true });
+        }
       }
     }
     frameCandidates.sort((a, b) => b.confidence - a.confidence);

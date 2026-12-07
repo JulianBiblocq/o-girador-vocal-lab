@@ -17,7 +17,7 @@ export interface RhythmTapBarProps {
   bpm: number; beatsPerMeasure: number; stepsPerBeat: number; gridStartSec: number; totalDurationSec: number;
   allowedPitchClasses: Set<number>; lyricsText?: string; isPlaying: boolean; getPlayheadSec: () => number;
   onStartVoicePlayback: () => void; onStopVoicePlayback: () => void;
-  onUpdateSteps: (newSteps: VocalStepData[], commit?: boolean) => void; onCommitHistory: () => void;
+  onUpdateSteps: (newSteps: VocalStepData[], commit?: boolean) => void; onCommitHistory?: () => void;
 }
 
 export const RhythmTapBar: React.FC<RhythmTapBarProps> = ({
@@ -43,7 +43,7 @@ export const RhythmTapBar: React.FC<RhythmTapBarProps> = ({
     const recorded = getTapsSnapshot();
     setPhase('idle'); onStopVoicePlayback();
     if (recorded.length > 0) {
-      onCommitHistory();
+      onCommitHistory?.();
       const { steps, latencyMs } = convertTapsToSteps({
         taps: recorded, existingSteps: allSteps, pitchCurve, pcm, sampleRate,
         gridStartSec, stepDurationSec: stepDurSec, stepsPerBeat, useMidiPitches,
@@ -102,9 +102,9 @@ export const RhythmTapBar: React.FC<RhythmTapBarProps> = ({
         {lastLatencyMs !== null && <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold">{t('rhythmTapAutoLatency', { offset: latencyOffsetStr })}</span>}
       </div>
       <div className="flex items-center gap-1">
-        <button type="button" onClick={() => { onCommitHistory(); onUpdateSteps(shiftAllStepsBySubdivision(allSteps, -1), true); }} className="px-2 py-0.5 cordel-card-sm rounded font-bold flex items-center gap-0.5 cursor-pointer hover:border-amber-500" title={t('rhythmTapShiftLeftTitle')}><ChevronLeft className="w-3 h-3" /><span>{t('rhythmTapShiftLeftBtn')}</span></button>
-        <button type="button" onClick={() => { onCommitHistory(); onUpdateSteps(shiftAllStepsBySubdivision(allSteps, 1), true); }} className="px-2 py-0.5 cordel-card-sm rounded font-bold flex items-center gap-0.5 cursor-pointer hover:border-amber-500" title={t('rhythmTapShiftRightTitle')}><span>{t('rhythmTapShiftRightBtn')}</span><ChevronRight className="w-3 h-3" /></button>
-        <button type="button" onClick={() => { onCommitHistory(); onUpdateSteps(realignStepsToVocalOnsets(allSteps, pcm, sampleRate, gridStartSec, stepDurSec), true); }} className="px-2 py-0.5 cordel-card-sm rounded font-bold flex items-center gap-1 cursor-pointer text-amber-600 dark:text-amber-400 hover:border-amber-500" title={t('rhythmTapRealignOnsetsTitle')}><Crosshair className="w-3 h-3" /><span>{t('rhythmTapRealignOnsetsBtn')}</span></button>
+        <button type="button" onClick={() => { onCommitHistory?.(); onUpdateSteps(shiftAllStepsBySubdivision(allSteps, -1), true); }} className="px-2 py-0.5 cordel-card-sm rounded font-bold flex items-center gap-0.5 cursor-pointer hover:border-amber-500" title={t('rhythmTapShiftLeftTitle')}><ChevronLeft className="w-3 h-3" /><span>{t('rhythmTapShiftLeftBtn')}</span></button>
+        <button type="button" onClick={() => { onCommitHistory?.(); onUpdateSteps(shiftAllStepsBySubdivision(allSteps, 1), true); }} className="px-2 py-0.5 cordel-card-sm rounded font-bold flex items-center gap-0.5 cursor-pointer hover:border-amber-500" title={t('rhythmTapShiftRightTitle')}><span>{t('rhythmTapShiftRightBtn')}</span><ChevronRight className="w-3 h-3" /></button>
+        <button type="button" onClick={() => { onCommitHistory?.(); onUpdateSteps(realignStepsToVocalOnsets(allSteps, pcm, sampleRate, gridStartSec, stepDurSec), true); }} className="px-2 py-0.5 cordel-card-sm rounded font-bold flex items-center gap-1 cursor-pointer text-amber-600 dark:text-amber-400 hover:border-amber-500" title={t('rhythmTapRealignOnsetsTitle')}><Crosshair className="w-3 h-3" /><span>{t('rhythmTapRealignOnsetsBtn')}</span></button>
       </div>
     </div>
   );

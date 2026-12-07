@@ -47,3 +47,11 @@ export const MutualizeTakesIcon: React.FC<IconProps> = (p) => (
 export const CheckMarkIcon: React.FC<IconProps> = (p) => (
   <svg {...base} {...p}><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
 );
+
+export const UndoIcon: React.FC<IconProps> = (p) => (
+  <svg {...base} {...p}><path d="M9 14L4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></svg>
+);
+
+export const RedoIcon: React.FC<IconProps> = (p) => (
+  <svg {...base} {...p}><path d="M15 14l5-5-5-5" /><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" /></svg>
+);

@@ -50,7 +50,7 @@ export const ChordGridBar: React.FC<ChordGridBarProps> = ({
     >
       {alignedGridWidth && keyboardOffsetPx > 0 && (
         <div
-          className="sticky left-0 z-30 shrink-0 bg-[var(--cordel-surface)] border-r-2 border-[var(--cordel-border-panel)] flex items-center justify-center"
+          className="pianoroll-sticky-left sticky left-0 z-20 shrink-0 bg-[var(--cordel-panel)] border-r-2 border-[var(--cordel-border-panel)] flex items-center justify-center"
           style={{ width: `${keyboardOffsetPx}px` }}
         >
           <span className="text-[7.5px] font-mono font-bold text-amber-800 dark:text-amber-400 tracking-widest uppercase">

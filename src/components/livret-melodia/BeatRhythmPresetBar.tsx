@@ -56,7 +56,7 @@ export const BeatRhythmPresetBar: React.FC<BeatRhythmPresetBarProps> = ({
 
   return (
     <div className="flex items-center border-t border-[var(--cordel-border-sub)] bg-[var(--cordel-surface)] select-none" style={{ width: `${64 + gridWidth}px`, height: '34px' }}>
-      <div className="sticky left-0 z-20 shrink-0 w-[64px] h-full bg-[var(--cordel-surface)] border-r-2 border-[var(--cordel-border-panel)] flex items-center justify-center">
+      <div className="pianoroll-sticky-left sticky left-0 z-20 shrink-0 w-[64px] h-full bg-[var(--cordel-panel)] border-r-2 border-[var(--cordel-border-panel)] flex items-center justify-center">
         <span className="text-[7.5px] font-mono font-bold text-[var(--cordel-secondary-text)] tracking-wider uppercase">{language === 'br' ? 'RITMO' : 'RYTHME'}</span>
       </div>
       <div className="flex items-stretch h-full" style={{ width: `${gridWidth}px` }}>

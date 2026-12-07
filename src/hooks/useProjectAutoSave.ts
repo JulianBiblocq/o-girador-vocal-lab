@@ -20,7 +20,7 @@ function getSummarySignature(p: ToadaProject): string {
 
 export function useProjectAutoSave(
   project: ToadaProject,
-  setProject: React.Dispatch<React.SetStateAction<ToadaProject>>
+  onHydrateProject: (hydrated: ToadaProject) => void
 ) {
   const isHydratedRef = useRef(false);
   const timerRef = useRef<number | null>(null);
@@ -53,7 +53,7 @@ export function useProjectAutoSave(
         const canonicalId = wasLegacyId ? resolveCanonicalToadaPackId(saved) : saved.id;
         const hydrated = { ...saved, id: canonicalId, patterns: hydratedPatterns };
         lastSummarySigRef.current = getSummarySignature(hydrated);
-        setProject(hydrated);
+        onHydrateProject(hydrated);
         if (wasLegacyId) {
           void deleteToadaFromLibrary('toada-default').then(() => Promise.all([saveProjectToIndexedDB(hydrated), saveToadaToLibrary(hydrated)]));
         }
@@ -63,7 +63,7 @@ export function useProjectAutoSave(
     return () => {
       isMounted = false;
     };
-  }, [setProject]);
+  }, [onHydrateProject]);
 
   // 2. Sauvegarde continue automatique régulée (debounce 800 ms)
   useEffect(() => {

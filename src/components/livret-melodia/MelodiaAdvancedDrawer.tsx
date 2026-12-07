@@ -20,7 +20,7 @@ interface Props {
   allowedPitchClasses: Set<number> | null; isPlaying: boolean; getPlayheadSec: () => number;
   harmonyConfig: HarmonyConfig; onUpdateHarmonyConfig: (cfg: HarmonyConfig) => void;
   onStartVoicePlayback: () => void; onStopVoicePlayback: () => void;
-  onUpdateSteps: (newSteps: VocalStepData[], commit?: boolean) => void; onCommitHistory: () => void;
+  onUpdateSteps: (newSteps: VocalStepData[], commit?: boolean) => void; onCommitHistory?: () => void;
 }
 
 export const MelodiaAdvancedDrawer: React.FC<Props> = (p) => {

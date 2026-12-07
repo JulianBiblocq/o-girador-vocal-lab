@@ -82,3 +82,14 @@
   font-weight: 700 !important;
   border: 1px solid #1a1a1a !important;
 }
+
+/* Zone 4 : Filet d'ombre droite sur la colonne sticky 64px du Piano Roll quand scrollLeft > 0 */
+.pianoroll-sticky-left {
+  transition: box-shadow 0.14s ease-out;
+}
+[data-scrolled-x='true'] .pianoroll-sticky-left {
+  box-shadow: 4px 0 10px rgba(0, 0, 0, 0.36);
+}
+[data-theme='light'] [data-scrolled-x='true'] .pianoroll-sticky-left {
+  box-shadow: 3px 0 8px rgba(26, 26, 26, 0.18);
+}
