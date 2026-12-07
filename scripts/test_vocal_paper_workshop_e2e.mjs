@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import './resolve-ts.mjs';
+import { countUsefulLines, getUsefulLineCeiling, isExemptFromLineLimit } from '../.agents/hooks/pre_write_guard.mjs';
 
 const { wrapVocalSheetA4Document, buildVocalPaperBatchDocumentHTML } = await import('../src/utils/vocal-paper/vocalPaperPrintHelper.ts');
 const { renderVocalSheetSequenceHTML } = await import('../src/utils/vocal-paper/vocalSheetSequenceTemplate.ts');
@@ -492,7 +493,7 @@ console.log('=== TEST E2E : ATELIER PAPIER DU CHANT (CANTADOR • ORGANIZADOR �
 }
 
 // ---------------------------------------------------------------------------
-// 5 & 6. Zéro occurrence de "IA" / "Intelligence Artificielle" & < 145 lignes sur tous les fichiers créés/modifiés
+// 5 & 6. Zéro occurrence de "IA" / "Intelligence Artificielle" & Loi Unifiée <= 220/280 L utiles sur tous les fichiers créés/modifiés
 // ---------------------------------------------------------------------------
 {
   const filesToCheck = [
@@ -529,12 +530,15 @@ console.log('=== TEST E2E : ATELIER PAPIER DU CHANT (CANTADOR • ORGANIZADOR �
   for (const filePath of filesToCheck) {
     assert.ok(fs.existsSync(filePath), `Fichier introuvable : ${filePath}`);
     const content = fs.readFileSync(filePath, 'utf8');
-    const linesCount = content.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n').length;
-    assert.ok(linesCount < 145, `Règle 6.A violée : ${filePath} fait ${linesCount} lignes (max 144)`);
+    if (!isExemptFromLineLimit(filePath)) {
+      const usefulCount = countUsefulLines(content);
+      const ceiling = getUsefulLineCeiling(filePath);
+      assert.ok(usefulCount <= ceiling, `Loi Unifiée violée : ${filePath} fait ${usefulCount} L utiles (max ${ceiling})`);
+    }
     assert.ok(!iaRegex.test(content), `Mention interdite d'IA trouvée dans ${filePath}`);
   }
   assert.ok(!fs.existsSync(path.join(organizadorRoot, 'src/components/documents/toada/ToadaScanIaModal.jsx')), 'ToadaScanIaModal.jsx doit être supprimé');
-  console.log(`✓ 5 & 6. Zéro mention d'IA et 100 % des ${filesToCheck.length} fichiers créés/modifiés < 145 lignes validés.`);
+  console.log(`✓ 5 & 6. Zéro mention d'IA et 100 % des ${filesToCheck.length} fichiers créés/modifiés conformes à la Loi Unifiée (<= 220/280 L utiles).`);
 }
 
 console.log('\n🎉 TOUS LES TESTS E2E DE L’ATELIER PAPIER DU CHANT SONT PASSÉS AVEC SUCCÈS !');

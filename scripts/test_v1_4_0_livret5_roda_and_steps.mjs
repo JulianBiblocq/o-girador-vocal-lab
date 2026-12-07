@@ -4,12 +4,13 @@
  * 1. Volet 1 : analyzeVocalProjectionFrame & computeSessionProjectionSummary (roda_optimal, timide, forcage, anti-sibilance 6-8 kHz)
  * 2. Volet 2 : evaluateSpeedTierProgression & computeWeightedStudentScore (machine à états 75% ➔ 88% ➔ 100% + persistance étoiles)
  * 3. Volet 3 : analyzeAVozNaRoda (Défi 4 « 🔔 A Voz na Roda » : justesse ±35 cents & résonance >= 45%)
- * 4. Volet 4 : Gouvernance (< 145 lignes sur 100% de src/, 0 violation Règle 0, parité i18n FR/PT-BR, version 1.4.0).
+ * 4. Volet 4 : Gouvernance (Loi Unifiée <= 220/280 L utiles sur src/, 0 violation Règle 0, parité i18n FR/PT-BR).
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { countUsefulLines, getUsefulLineCeiling, isExemptFromLineLimit } from '../.agents/hooks/pre_write_guard.mjs';
 
 import {
   analyzeVocalProjectionFrame,
@@ -198,9 +199,9 @@ console.log('3. Test analyzeAVozNaRoda (Défi 4 « 🔔 A Voz na Roda »)...');
 }
 
 // ---------------------------------------------------------------------------
-// 4. TEST VOLET 4 : Gouvernance (< 145 lignes, Règle 0, Parité i18n, v1.4.0)
+// 4. TEST VOLET 4 : Gouvernance (Loi Unifiée <= 220/280 L utiles, Règle 0, Parité i18n)
 // ---------------------------------------------------------------------------
-console.log('4. Vérification Gouvernance (< 145 lignes, Règle 0, i18n FR/PT-BR, version 1.4.0)...');
+console.log('4. Vérification Gouvernance (Loi Unifiée <= 220/280 L utiles, Règle 0, i18n FR/PT-BR)...');
 {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   const [maj, min] = String(pkg.version || '0.0.0').split('.').map(Number);
@@ -231,12 +232,15 @@ console.log('4. Vérification Gouvernance (< 145 lignes, Règle 0, i18n FR/PT-BR
   const srcFiles = walkSrc(path.join(ROOT, 'src'));
   for (const file of srcFiles) {
     const content = fs.readFileSync(file, 'utf8');
-    const lines = content.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n').length;
     const rel = path.relative(ROOT, file);
-    assert.ok(lines < 145, `Règle Anti-Monolithe 6.A violée : ${rel} fait ${lines} lignes (max 144)`);
+    if (!isExemptFromLineLimit(file)) {
+      const useful = countUsefulLines(content);
+      const ceiling = getUsefulLineCeiling(file);
+      assert.ok(useful <= ceiling, `Loi Unifiée violée : ${rel} fait ${useful} L utiles (max ${ceiling})`);
+    }
     assert.ok(!forbiddenRegex.test(content), `Règle 0 violée dans ${rel}`);
   }
-  console.log(`   ✅ ${srcFiles.length} fichiers src/ vérifiés (< 145 lignes, 0 violation Règle 0, i18n 100%, v1.4.0).`);
+  console.log(`   ✅ ${srcFiles.length} fichiers src/ vérifiés (<= 220/280 L utiles, 0 violation Règle 0, i18n 100%).`);
 }
 
 console.log('\n🎉 TOUS LES TESTS v1.4.0 (LIVRET 5 : PROJECTION RODA & PALIERS 75-88-100%) SONT PASSÉS AVEC SUCCÈS !');

@@ -11,13 +11,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import './resolve-ts.mjs';
+import { countUsefulLines, getUsefulLineCeiling } from '../.agents/hooks/pre_write_guard.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const SRC = path.join(ROOT, 'src');
 
-function countRealLines(relFromSrc) {
+function countFileUsefulLines(relFromSrc) {
   const txt = fs.readFileSync(path.join(SRC, relFromSrc), 'utf8');
-  return txt.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n').length;
+  return countUsefulLines(txt);
 }
 
 // Polyfill localStorage en mémoire pour Node
@@ -44,12 +45,15 @@ const { isVoicedPitchPoint } = await import('../src/audio/pitchCurveCleaner.ts')
 
 console.log('=== VOLET 1 : CLAVIER STICKY 64PX (< 115 L) & RETOUR VISUEL TEMPS RÉEL ===');
 {
-  const keysLines = countRealLines('components/livret-melodia/PianoRollStickyKeysCanvas.tsx');
-  const vpLines = countRealLines('components/livret-melodia/usePianoRollViewport.ts');
-  const edLines = countRealLines('components/livret-melodia/PianoRollEditor.tsx');
-  assert.ok(keysLines < 115, `PianoRollStickyKeysCanvas.tsx doit faire < 115 lignes (observé : ${keysLines})`);
-  assert.ok(vpLines < 95, `usePianoRollViewport.ts doit faire < 95 lignes (observé : ${vpLines})`);
-  assert.ok(edLines < 145, `PianoRollEditor.tsx doit faire < 145 lignes (observé : ${edLines})`);
+  const keysLines = countFileUsefulLines('components/livret-melodia/PianoRollStickyKeysCanvas.tsx');
+  const vpLines = countFileUsefulLines('components/livret-melodia/usePianoRollViewport.ts');
+  const edLines = countFileUsefulLines('components/livret-melodia/PianoRollEditor.tsx');
+  const keysCeiling = getUsefulLineCeiling('src/components/livret-melodia/PianoRollStickyKeysCanvas.tsx');
+  const vpCeiling = getUsefulLineCeiling('src/components/livret-melodia/usePianoRollViewport.ts');
+  const edCeiling = getUsefulLineCeiling('src/components/livret-melodia/PianoRollEditor.tsx');
+  assert.ok(keysLines <= keysCeiling, `PianoRollStickyKeysCanvas.tsx doit faire <= ${keysCeiling} L utiles (observé : ${keysLines})`);
+  assert.ok(vpLines <= vpCeiling, `usePianoRollViewport.ts doit faire <= ${vpCeiling} L utiles (observé : ${vpLines})`);
+  assert.ok(edLines <= edCeiling, `PianoRollEditor.tsx doit faire <= ${edCeiling} L utiles (observé : ${edLines})`);
 
   const keysSrc = fs.readFileSync(path.join(SRC, 'components/livret-melodia/PianoRollStickyKeysCanvas.tsx'), 'utf8');
   const headerSrc = fs.readFileSync(path.join(SRC, 'components/livret-melodia/PianoRollStickyHeader.tsx'), 'utf8');

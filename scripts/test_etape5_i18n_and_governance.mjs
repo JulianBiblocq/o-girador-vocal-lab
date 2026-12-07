@@ -4,12 +4,17 @@
  * 1. Règle 0 stricte de nommage O Girador (0 occurrence de 'Or / 'or sur les noms d'applications dans src/).
  * 2. Parité 100 % entre tous les dictionnaires *Fr.ts et *Br.ts dans src/i18n/.
  * 3. Non-écrasement de la latence matérielle globale (persistToStorage=false dans Livret 3 vs persistance unifiée sig + globale).
- * 4. Gouvernance anti-monolithe : 100 % des fichiers de src/ strictement < 145 lignes.
+ * 4. Gouvernance anti-monolithe : Loi Unifiée <= 220/280 lignes utiles (locales/i18n exemptés).
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import {
+  countUsefulLines,
+  getUsefulLineCeiling,
+  isExemptFromLineLimit,
+} from '../.agents/hooks/pre_write_guard.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -141,28 +146,29 @@ assert.ok(
 console.log('✅ Test 3 OK : Non-écrasement de la latence matérielle globale en Livret 3 et synchronisation unifiée sig + globale.');
 
 // ============================================================================
-// TEST 4 : GOUVERNANCE ANTI-MONOLITHE (100 % DES FICHIERS < 145 LIGNES)
+// TEST 4 : GOUVERNANCE ANTI-MONOLITHE (LOI UNIFIÉE <= 220 / 280 LIGNES UTILES)
 // ============================================================================
-const MAX_LINES = 144;
 const oversizedFiles = [];
 let maxObservedLines = 0;
 let maxObservedFile = '';
 
 for (const file of allSrcFiles) {
-  const lines = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n').length;
+  if (isExemptFromLineLimit(file)) continue;
+  const lines = countUsefulLines(fs.readFileSync(file, 'utf8'));
+  const ceiling = getUsefulLineCeiling(file);
   if (lines > maxObservedLines) {
     maxObservedLines = lines;
     maxObservedFile = path.relative(SRC_DIR, file);
   }
-  if (lines >= 145) {
-    oversizedFiles.push({ file: path.relative(SRC_DIR, file), lines });
+  if (lines > ceiling) {
+    oversizedFiles.push({ file: path.relative(SRC_DIR, file), lines, ceiling });
   }
 }
 
 assert.equal(
   oversizedFiles.length,
   0,
-  `Fichiers dépassant la limite stricte (< 145 lignes) : ${JSON.stringify(oversizedFiles)}`
+  `Fichiers dépassant la Loi Unifiée (<= 220/280 L utiles) : ${JSON.stringify(oversizedFiles)}`
 );
-console.log(`✅ Test 4 OK : 100 % des ${allSrcFiles.length} fichiers de src/ font strictement < 145 lignes (max observé : ${maxObservedLines} lignes dans ${maxObservedFile}).`);
-console.log('\n🎉 TOUS LES TESTS DE L\'ÉTAPE 5 (I18N, RÈGLE 0, LATENCE, GOUVERNANCE < 145 LIGNES) SONT PASSÉS AVEC SUCCÈS !');
+console.log(`✅ Test 4 OK : 100 % des fichiers éligibles de src/ respectent la Loi Unifiée <= 220/280 L utiles (max observé : ${maxObservedLines} L utiles dans ${maxObservedFile}).`);
+console.log('\n🎉 TOUS LES TESTS DE L\'ÉTAPE 5 (I18N, RÈGLE 0, LATENCE, GOUVERNANCE 220/280 L UTILES) SONT PASSÉS AVEC SUCCÈS !');

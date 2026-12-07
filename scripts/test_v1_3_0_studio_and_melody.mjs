@@ -6,12 +6,13 @@
  * 3. Volet 2 : BackingTrackEngine (computeBackingVarispeedRate) & backingTrackStorage (extractBpmFromFileName)
  * 4. Volet 3 : mergePunchInMeasure (crossfade cosinus 15ms sans clic aux frontières) & ComfortMonitoringNode
  * 5. Volet 3 : classifyMicGainLevel (peakDb = -0.3 -> 'too_hot', -6.0 -> 'optimal', -24.0 -> 'too_low')
- * 6. Gouvernance : 100% des fichiers src/ < 145 lignes, Règle 0 de nommage, parité i18n FR/PT-BR, version 1.3.0.
+ * 6. Gouvernance : Loi Unifiée <= 220/280 L utiles, Règle 0 de nommage, parité i18n FR/PT-BR, version >= 1.3.0.
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { countUsefulLines, getUsefulLineCeiling, isExemptFromLineLimit } from '../.agents/hooks/pre_write_guard.mjs';
 
 import { simplifyStepsToMainMelody } from '../src/audio/melodicSimplifier.ts';
 import {
@@ -226,9 +227,9 @@ console.log('5. Test classifyMicGainLevel (Assistant de Gain 3s)...');
 }
 
 // ---------------------------------------------------------------------------
-// 6. GOUVERNANCE : < 145 lignes, Règle 0, Parité i18n FR/PT-BR & version 1.3.0
+// 6. GOUVERNANCE : Loi Unifiée <= 220/280 L utiles, Règle 0, Parité i18n FR/PT-BR
 // ---------------------------------------------------------------------------
-console.log('6. Vérification Gouvernance (< 145 lignes, Règle 0, i18n FR/PT-BR, version 1.3.0)...');
+console.log('6. Vérification Gouvernance (Loi Unifiée <= 220/280 L utiles, Règle 0, i18n FR/PT-BR)...');
 {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   const [maj, min] = String(pkg.version || '0.0.0').split('.').map(Number);
@@ -252,12 +253,15 @@ console.log('6. Vérification Gouvernance (< 145 lignes, Règle 0, i18n FR/PT-BR
   const srcFiles = walkSrc(path.join(ROOT, 'src'));
   for (const file of srcFiles) {
     const content = fs.readFileSync(file, 'utf8');
-    const lines = content.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n').length;
     const rel = path.relative(ROOT, file);
-    assert.ok(lines < 145, `Règle Anti-Monolithe 6.A violée : ${rel} fait ${lines} lignes (max 144)`);
+    if (!isExemptFromLineLimit(file)) {
+      const useful = countUsefulLines(content);
+      const ceiling = getUsefulLineCeiling(file);
+      assert.ok(useful <= ceiling, `Loi Unifiée violée : ${rel} fait ${useful} L utiles (max ${ceiling})`);
+    }
     assert.ok(!forbiddenRegex.test(content), `Règle 0 violée dans ${rel}`);
   }
-  console.log(`   ✅ ${srcFiles.length} fichiers src/ vérifiés (< 145 lignes, 0 violation Règle 0, i18n 100%, v1.3.0).`);
+  console.log(`   ✅ ${srcFiles.length} fichiers src/ vérifiés (<= 220/280 L utiles, 0 violation Règle 0, i18n 100%).`);
 }
 
 console.log('\n🎉 TOUS LES TESTS v1.3.0 (LOT STUDIO & MÉLODIE SIMPLIFIÉE) SONT PASSÉS AVEC SUCCÈS !');

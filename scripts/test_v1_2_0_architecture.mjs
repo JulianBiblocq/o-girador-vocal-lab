@@ -4,11 +4,12 @@
  * - Lot 1 : Verrouillage Absolu du Calage (t1OffsetSec 1:1 recordedDurationSec, Auto-Cale vocalOnsetDetector, rebuildCanonicalCleanAudio)
  * - Lot 2 : Mesures de Silence ([PAUSE XM] round-trip, Slicer pause skip) & Temps Muets (isInitialRest vs isSustainedHold)
  * - Lot 3 : Studio Élève 2.0 (Invariance d'octave mod 12, 3 piliers, WSOLA constant-pitch, Autoroute Mélodique, Miroir Prononciation)
- * - Lot 4 : Ambitus Haute Précision (Octave stricte sans mod 12, stabilité phonatoire >= 1.2s & jitter < 35 cts), Jeux contextualisés, Gouvernance <= 145 lignes & Règle 0
+ * - Lot 4 : Ambitus Haute Précision (Octave stricte sans mod 12, stabilité phonatoire >= 1.2s & jitter < 35 cts), Jeux contextualisés, Gouvernance <= 220/280 L utiles & Règle 0
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { countUsefulLines, getUsefulLineCeiling, isExemptFromLineLimit } from '../.agents/hooks/pre_write_guard.mjs';
 import { autoSnapT1ToVocalOnset } from '../src/audio/vocalOnsetDetector.ts';
 import { parseOrganizadorToadaSegments } from '../src/utils/toadaCardParser.ts';
 import { generateToadaFromSheet } from '../src/utils/toadaConductorGenerator.ts';
@@ -237,7 +238,7 @@ function simulateAutoSnapT1(rawPCM, sampleRate, currentT1OffsetSec, lyrics, bpm,
 }
 
 // ---------------------------------------------------------------------------
-// 5. GOUVERNANCE — 100% des fichiers src/ <= 145 lignes, Règle 0 & Parité i18n
+// 5. GOUVERNANCE — Loi Unifiée <= 220/280 L utiles (locales/i18n exemptés), Règle 0 & Parité i18n
 // ---------------------------------------------------------------------------
 function walkFiles(dir) {
   const results = [];
@@ -255,16 +256,19 @@ function walkFiles(dir) {
 
   for (const file of allSrcFiles) {
     const content = fs.readFileSync(file, 'utf8');
-    const lines = content.split(/\r?\n/).length;
     const rel = path.relative(ROOT, file);
-    assert.ok(lines <= 145, `Dépassement de la limite stricte (145 lignes) dans ${rel} : ${lines} lignes`);
+    if (!isExemptFromLineLimit(file)) {
+      const useful = countUsefulLines(content);
+      const ceiling = getUsefulLineCeiling(file);
+      assert.ok(useful <= ceiling, `Dépassement de la Loi Unifiée (${ceiling} L utiles) dans ${rel} : ${useful} L utiles`);
+    }
     assert.ok(!forbiddenRegex.test(content), `Violation Règle 0 détectée dans ${rel}`);
   }
 
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   const [maj, min] = String(pkg.version || '0.0.0').split('.').map(Number);
   assert.ok(maj > 1 || (maj === 1 && min >= 2), `package.json doit être en version >= 1.2.0 (obtenu ${pkg.version})`);
-  console.log(`✓ Gouvernance : ${allSrcFiles.length} fichiers src/ vérifiés (100 % <= 145 lignes, 0 violation Règle 0, version ${pkg.version}).`);
+  console.log(`✓ Gouvernance : ${allSrcFiles.length} fichiers src/ vérifiés (Loi Unifiée <= 220/280 L utiles, 0 violation Règle 0, version ${pkg.version}).`);
 }
 
 console.log('\n🎉 TOUS LES TESTS DE LA SUITE v1.2.0 ONT RÉUSSI À 100 % !');

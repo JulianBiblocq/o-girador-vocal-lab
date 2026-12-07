@@ -1,0 +1,298 @@
+/**
+ * naturalVoiceBenchmark.test.ts
+ * Banc de Vérité « Voix Humaine Naturelle » (Lot 0 — Baseline avant DSP v3.0).
+ * Mesure objectivement et affiche les erreurs de hauteur, de P-Center, de segmentation syllabique
+ * et d'élision sur 8 cas réels de voix humaine non-virtuose sans bloquer la suite de tests.
+ */
+import { describe, it, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { midiToFrequency } from '../../utils/noteUtils';
+import { extractContinuousPitchCurve } from '../pitchExtractor';
+import { isVoicedPitchPoint } from '../pitchCurveCleaner';
+import { reanalyzeNotesOnAlignedSyllables } from '../syllableGuidedPitchReanalyzer';
+import { extractPatternMelodicData } from '../melodicExtractionHelper';
+import { autoSnapT1ToVocalOnset } from '../vocalOnsetDetector';
+import { extractTimeAnchors } from '../../utils/timeAnchorParser';
+import { mergeSyllablesToImpulseCount } from '../../utils/syllableImpulseMerger';
+import {
+  NATURAL_TEST_SR as SR,
+  type BenchmarkEntry,
+  createSeededRng,
+  synthHumanVowel,
+  synthUnvoicedFricative,
+  synthVoicedConsonant,
+  makeBenchmarkStep,
+  medianOf,
+  withEmptyLocalStorage,
+} from './naturalVoiceFixtures';
+
+const baselineRows: BenchmarkEntry[] = [];
+
+describe('Banc de Vérité Voix Humaine Naturelle (Baseline avant DSP v3.0)', () => {
+  it('1. Vibrato naturel large (±0.80 ST à 5.5 Hz centré sur A3 = MIDI 57)', () => {
+    const totalSec = 1.2;
+    const pcm = new Float32Array(Math.ceil(totalSec * SR));
+    synthHumanVowel(pcm, {
+      startSec: 0.15,
+      endSec: 0.95,
+      f0Hz: midiToFrequency(57),
+      vibratoHz: 5.5,
+      vibratoDepthSt: 0.80,
+    });
+
+    const curve = withEmptyLocalStorage(() => extractContinuousPitchCurve(pcm, { sampleRate: SR, totalDurationSec: totalSec }));
+    const steps = [
+      makeBenchmarkStep(0, true, 'La', 57, 'A3', 0.20),
+      makeBenchmarkStep(1, true, '', 57, '───', 0.20),
+      makeBenchmarkStep(2, true, '', 57, '───', 0.20),
+      makeBenchmarkStep(3, true, '', 57, '───', 0.20),
+    ];
+    const out = withEmptyLocalStorage(() =>
+      reanalyzeNotesOnAlignedSyllables({ steps, pitchCurve: curve, gridStartSec: 0.15, stepDurationSec: 0.20, beatDurationSec: 0.80, pcm, sampleRate: SR })
+    );
+
+    const estVoice = out[0].originalVoiceMidi ?? (out[0].midiNumber ?? 0);
+    const errCents = Math.round((estVoice - 57) * 100);
+    const errSt = (out[0].midiNumber ?? 0) - 57;
+    assert.ok(Number.isFinite(errCents));
+    baselineRows.push({
+      cas: '1. Vibrato ±0.80 ST @ 5.5 Hz',
+      cible: 'A3 (57), 0 cts, doute=non',
+      mesureActuelle: `note=${out[0].note} (${out[0].midiNumber}), orig=${estVoice.toFixed(2)} (${errCents >= 0 ? '+' : ''}${errCents} cts), doute=${Boolean(out[0].isUncertain)}`,
+      verdictBaseline: errSt === 0 && !out[0].isUncertain ? 'OK' : `ÉCART ${errSt >= 0 ? '+' : ''}${errSt} ST`,
+    });
+  });
+
+  it('2. Scoop d’attaque montant (-2.5 ST vers E4 = 64 sur 75 ms dans syllabe de 140 ms)', () => {
+    const totalSec = 0.8;
+    const pcm = new Float32Array(Math.ceil(totalSec * SR));
+    synthHumanVowel(pcm, {
+      startSec: 0.15,
+      endSec: 0.29,
+      f0Hz: midiToFrequency(64),
+      scoopFromSt: -2.5,
+      scoopDurSec: 0.075,
+      fadeInSec: 0.008,
+      fadeOutSec: 0.010,
+    });
+
+    const curve = withEmptyLocalStorage(() => extractContinuousPitchCurve(pcm, { sampleRate: SR, totalDurationSec: totalSec }));
+    const steps = [makeBenchmarkStep(0, true, 'Tra', 60, 'C4', 0.14)];
+    const out = withEmptyLocalStorage(() =>
+      reanalyzeNotesOnAlignedSyllables({ steps, pitchCurve: curve, gridStartSec: 0.15, stepDurationSec: 0.14, beatDurationSec: 0.56, pcm, sampleRate: SR })
+    );
+
+    const estVoice = out[0].originalVoiceMidi ?? (out[0].midiNumber ?? 0);
+    const errCents = Math.round((estVoice - 64) * 100);
+    const errSt = (out[0].midiNumber ?? 0) - 64;
+    assert.ok(Number.isFinite(errCents));
+    baselineRows.push({
+      cas: '2. Scoop montant 75 ms / 140 ms',
+      cible: 'E4 (64), 0 cts, doute=non',
+      mesureActuelle: `note=${out[0].note} (${out[0].midiNumber}), orig=${estVoice.toFixed(2)} (${errCents >= 0 ? '+' : ''}${errCents} cts), doute=${Boolean(out[0].isUncertain)}`,
+      verdictBaseline: errSt === 0 ? 'OK' : `ÉCART ${errSt >= 0 ? '+' : ''}${errSt} ST`,
+    });
+  });
+
+  it('3. Voyelle nasale « ão » / micro téléphone (H1 à -36 dB, H2..H7 présentes sur A3 = 57)', () => {
+    const totalSec = 1.0;
+    const pcm = new Float32Array(Math.ceil(totalSec * SR));
+    const h1Linear = Math.pow(10, -36 / 20);
+    synthHumanVowel(pcm, {
+      startSec: 0.15,
+      endSec: 0.85,
+      f0Hz: midiToFrequency(57),
+      harmonics: [h1Linear, 0.92, 0.45, 0.68, 0.52, 0.35, 0.20],
+    });
+
+    const curve = withEmptyLocalStorage(() => extractContinuousPitchCurve(pcm, { sampleRate: SR, totalDurationSec: totalSec }));
+    const voiced = curve.filter((p) => isVoicedPitchPoint(p) && p.timeSec >= 0.20 && p.timeSec <= 0.80);
+    const medMidi = medianOf(voiced.map((p) => p.midiFloat));
+    const octaveUpPct = voiced.length ? Math.round((voiced.filter((p) => Math.round(p.midiFloat) >= 68).length / voiced.length) * 100) : 0;
+    const errCents = Number.isFinite(medMidi) ? Math.round((medMidi - 57) * 100) : 9999;
+
+    assert.ok(curve.length > 0);
+    baselineRows.push({
+      cas: '3. Nasale « ão » (H1 -36 dB)',
+      cible: 'A3 (57.00), 0 % saut +12 ST',
+      mesureActuelle: `médiane=${Number.isFinite(medMidi) ? medMidi.toFixed(2) : 'NaN'} (${errCents >= 0 ? '+' : ''}${errCents} cts), saut+12=${octaveUpPct}%`,
+      verdictBaseline: Math.abs(errCents) <= 35 && octaveUpPct === 0 ? 'OK' : 'DÉCROCHAGE +12 ST / H1',
+    });
+  });
+
+  it('4. Extrêmes de tessiture sans profil Ambitus (C5=72, D5=74 et F2=41)', () => {
+    const measureSolo = (targetMidi: number, f0Harmonics?: number[]) => {
+      const totalSec = 0.9;
+      const pcm = new Float32Array(Math.ceil(totalSec * SR));
+      synthHumanVowel(pcm, { startSec: 0.15, endSec: 0.75, f0Hz: midiToFrequency(targetMidi), harmonics: f0Harmonics });
+      const curve = withEmptyLocalStorage(() => extractContinuousPitchCurve(pcm, { sampleRate: SR, totalDurationSec: totalSec }));
+      const voiced = curve.filter((p) => isVoicedPitchPoint(p) && p.timeSec >= 0.20 && p.timeSec <= 0.70);
+      const med = medianOf(voiced.map((p) => p.midiFloat));
+      return Number.isFinite(med) ? Math.round(med) - targetMidi : 99;
+    };
+
+    const errC5 = measureSolo(72);
+    const errD5 = measureSolo(74);
+    const errF2 = measureSolo(41, [0.55, 0.85, 0.65, 0.45, 0.30]);
+    assert.ok(Number.isFinite(errC5) && Number.isFinite(errD5) && Number.isFinite(errF2));
+    baselineRows.push({
+      cas: '4. Tessiture libre (C5, D5, F2)',
+      cible: '0 ST sur C5(72), D5(74), F2(41)',
+      mesureActuelle: `errC5=${errC5} ST, errD5=${errD5} ST, errF2=${errF2} ST`,
+      verdictBaseline: errC5 === 0 && errD5 === 0 && errF2 === 0 ? 'OK' : 'REPLI / BORNE AMBITUS',
+    });
+  });
+
+  it('5. Consonnes longues d’attaque (ch- sourde 100 ms & v- voisée 70 ms) vs P-Center vocalique', () => {
+    const rng = createSeededRng(42);
+    const totalSec = 1.4;
+    const pcmCh = new Float32Array(Math.ceil(totalSec * SR));
+    synthUnvoicedFricative(pcmCh, 0.30, 0.40, 2600, 6200, 0.16, rng);
+    synthHumanVowel(pcmCh, { startSec: 0.40, endSec: 0.85, f0Hz: midiToFrequency(57) });
+
+    const snapCh = autoSnapT1ToVocalOnset({
+      pcm: pcmCh, sampleRate: SR, bpm: 100, hasAnacrusis: false, beatsPerMeasure: 4, expectedT1Sec: 0.35,
+    });
+    const errSnapChMs = Math.round((snapCh - 0.40) * 1000);
+
+    const pcmV = new Float32Array(Math.ceil(totalSec * SR));
+    synthVoicedConsonant(pcmV, 0.30, 0.37, midiToFrequency(64), 0.12, 0.03, rng);
+    synthHumanVowel(pcmV, { startSec: 0.37, endSec: 0.82, f0Hz: midiToFrequency(64) });
+    const anchors = extractTimeAnchors('*[1]va*', 4, true).timeAnchors;
+    const extV = withEmptyLocalStorage(() =>
+      extractPatternMelodicData({
+        rawPCM: pcmV, sampleRate: SR, bpm: 100, timeSignature: '4/4', measuresCount: 1, beatsPerMeasure: 4,
+        beatResolutions: [4, 4, 4, 4], hasAnacrusis: false, referencePitch: 'C4', t1OffsetSec: 0.37,
+        assignedLyricsText: 'va', timeAnchors: anchors, enablePhaseLock: false,
+      })
+    );
+    const brickV = extV.mainSteps.find((s) => s.active && s.note !== '───');
+    const audioStartErrMs = brickV?.audioStartSec !== undefined ? Math.round((brickV.audioStartSec - 0.37) * 1000) : 999;
+
+    assert.ok(Number.isFinite(errSnapChMs));
+    baselineRows.push({
+      cas: '5. Consonnes (ch- 100 ms, v- 70 ms)',
+      cible: 'P-Center ±12 ms, ratio ch ~0.22',
+      mesureActuelle: `snap(ch)=${errSnapChMs >= 0 ? '+' : ''}${errSnapChMs} ms, audioStart(v)=${audioStartErrMs >= 0 ? '+' : ''}${audioStartErrMs} ms, headRatio=${(brickV?.consonantHeadRatio ?? 0).toFixed(2)}`,
+      verdictBaseline: Math.abs(errSnapChMs) <= 15 && Math.abs(audioStartErrMs) <= 15 ? 'OK' : 'CALÉ SUR CONSONNE',
+    });
+  });
+
+  it('6. Syllabes répétées iso-hauteur (Vo-vó à G3 = 55) avec et sans ancres', () => {
+    const rng = createSeededRng(77);
+    const bpm = 90;
+    const totalSec = 1.6;
+    const pcm = new Float32Array(Math.ceil(totalSec * SR));
+    synthHumanVowel(pcm, { startSec: 0.20, endSec: 0.48, f0Hz: midiToFrequency(55), amp: 0.22 });
+    synthVoicedConsonant(pcm, 0.48, 0.525, midiToFrequency(55), 0.08, 0.015, rng);
+    synthHumanVowel(pcm, { startSec: 0.525, endSec: 0.85, f0Hz: midiToFrequency(55), amp: 0.22 });
+
+    const { timeAnchors, cleanText } = extractTimeAnchors('*[1]Vovó*', 4, true);
+    const withAnchors = withEmptyLocalStorage(() =>
+      extractPatternMelodicData({
+        rawPCM: pcm, sampleRate: SR, bpm, timeSignature: '4/4', measuresCount: 1, beatsPerMeasure: 4,
+        beatResolutions: [4, 4, 4, 4], hasAnacrusis: false, referencePitch: 'G3', t1OffsetSec: 0.20,
+        assignedLyricsText: cleanText, timeAnchors, enablePhaseLock: false,
+      })
+    );
+    const freeRun = withEmptyLocalStorage(() =>
+      extractPatternMelodicData({
+        rawPCM: pcm, sampleRate: SR, bpm, timeSignature: '4/4', measuresCount: 1, beatsPerMeasure: 4,
+        beatResolutions: [4, 4, 4, 4], hasAnacrusis: false, referencePitch: 'G3', t1OffsetSec: 0.20,
+        enablePhaseLock: false,
+      })
+    );
+
+    const bricksAnch = withAnchors.mainSteps.filter((s) => s.active && !s.isTie && s.note !== '───');
+    const bricksFree = freeRun.mainSteps.filter((s) => s.active && !s.isTie && s.note !== '───');
+    assert.ok(bricksAnch.length >= 1);
+    baselineRows.push({
+      cas: '6. Iso-hauteur « Vo-vó » (G3)',
+      cible: '2 briques (avec & sans ancres)',
+      mesureActuelle: `avecAncres=${bricksAnch.length} [${bricksAnch.map((b) => b.syllable?.trim() || '?').join('|')}], libre=${bricksFree.length}`,
+      verdictBaseline: bricksAnch.length === 2 && bricksFree.length === 2 ? 'OK' : 'FUSION / SOUS-SEGMENTÉ',
+    });
+  });
+
+  it('7. Chant laid-back (+40 ms au fond du temps sur 4 temps A3-C4-E4-A3)', () => {
+    const bpm = 96;
+    const beatDur = 60 / bpm;
+    const nomT1 = 0.15;
+    const totalSec = nomT1 + 4 * beatDur + 0.35;
+    const pcm = new Float32Array(Math.ceil(totalSec * SR));
+    const targetMidis = [57, 60, 64, 57];
+    const laidBackSec = 0.040;
+
+    targetMidis.forEach((m, idx) => {
+      const start = nomT1 + idx * beatDur + laidBackSec;
+      synthHumanVowel(pcm, { startSec: start, endSec: start + 0.40, f0Hz: midiToFrequency(m), amp: 0.23 });
+    });
+
+    const { timeAnchors, cleanText } = extractTimeAnchors('*[1]la [2]le [3]li [4]lo*', 4, true);
+    const ext = withEmptyLocalStorage(() =>
+      extractPatternMelodicData({
+        rawPCM: pcm, sampleRate: SR, bpm, timeSignature: '4/4', measuresCount: 1, beatsPerMeasure: 4,
+        beatResolutions: [4, 4, 4, 4], hasAnacrusis: false, referencePitch: 'A3', t1OffsetSec: nomT1,
+        assignedLyricsText: cleanText, timeAnchors, enablePhaseLock: true,
+      })
+    );
+
+    const bricks = ext.mainSteps.filter((s) => s.active && !s.isTie && s.note !== '───');
+    const exactNotes = targetMidis.filter((m, idx) => bricks[idx]?.midiNumber === m).length;
+    const phaseMs = Math.round(ext.phaseDeltaSec * 1000);
+    assert.ok(bricks.length > 0);
+    baselineRows.push({
+      cas: '7. Chant laid-back (+40 ms)',
+      cible: 'groove=+40 ms, 4/4 notes justes',
+      mesureActuelle: `phaseDelta=${phaseMs >= 0 ? '+' : ''}${phaseMs} ms, notes=${exactNotes}/4`,
+      verdictBaseline: exactNotes === 4 && Math.abs(phaseMs - 40) <= 15 ? 'OK' : 'PHASE / GROOVE DÉCALÉ',
+    });
+  });
+
+  it('8. Synalèphe CV+V (« noite inteira ») & finale atone courte (-as)', () => {
+    const merged = mergeSyllablesToImpulseCount(['noi', 'te ', 'in', 'tei', 'ra '], 4);
+    const hasElisionTeIn = merged.some((s) => s.toLowerCase().includes("te'in"));
+
+    const rng = createSeededRng(99);
+    const bpm = 100;
+    const totalSec = 1.6;
+    const pcm = new Float32Array(Math.ceil(totalSec * SR));
+    synthHumanVowel(pcm, { startSec: 0.15, endSec: 0.44, f0Hz: midiToFrequency(57), amp: 0.24 });
+    synthHumanVowel(pcm, {
+      startSec: 0.46,
+      endSec: 0.525,
+      f0Hz: midiToFrequency(55),
+      amp: 0.055,
+      scoopFromSt: 0.8,
+      scoopDurSec: 0.055,
+      fadeInSec: 0.008,
+      fadeOutSec: 0.008,
+    });
+    synthUnvoicedFricative(pcm, 0.525, 0.605, 3200, 6800, 0.07, rng);
+
+    const { timeAnchors, cleanText } = extractTimeAnchors('*[1]co [2]sas*', 4, true);
+    const ext = withEmptyLocalStorage(() =>
+      extractPatternMelodicData({
+        rawPCM: pcm, sampleRate: SR, bpm, timeSignature: '4/4', measuresCount: 1, beatsPerMeasure: 4,
+        beatResolutions: [4, 4, 4, 4], hasAnacrusis: false, referencePitch: 'A3', t1OffsetSec: 0.15,
+        assignedLyricsText: cleanText, timeAnchors, enablePhaseLock: false,
+      })
+    );
+    const bricks = ext.mainSteps.filter((s) => s.active && !s.isTie && s.note !== '───');
+    const atone = bricks[1];
+    const atoneErr = atone?.midiNumber ? atone.midiNumber - 55 : 99;
+
+    assert.equal(merged.length, 4);
+    baselineRows.push({
+      cas: '8. Synalèphe CV+V & finale atone',
+      cible: "te'in + finale G3(55)",
+      mesureActuelle: `synalèphe=[${merged.map((s) => s.trim()).join('|')}], finale=${atone?.note || 'ABS'} (err=${atoneErr} ST, doute=${Boolean(atone?.isUncertain)})`,
+      verdictBaseline: hasElisionTeIn && atoneErr === 0 ? 'OK' : 'SYNALÈPHE / ATONE KO',
+    });
+  });
+
+  after(() => {
+    console.log('\n=== TABLEAU BASELINE VOIX HUMAINE NATURELLE (AVANT DSP v3.0) ===');
+    console.table(baselineRows);
+  });
+});
