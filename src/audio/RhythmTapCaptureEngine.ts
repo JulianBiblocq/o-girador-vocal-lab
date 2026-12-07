@@ -10,28 +10,10 @@ import { computeTrimmedMedianMidi } from './pitchStepSegmentation';
 import { snapMidiToScale } from './scaleQuantizer';
 import { assignSyllablesStrictlyToExistingBricks } from '../utils/syllableAligner';
 import { midiToNoteName } from '../utils/noteUtils';
+import { detectPhoneticPCenterOnsetsSec } from './pCenterPhoneticDetector';
 
 export function detectVocalOnsetTimesSec(pcm: Float32Array, sampleRate: number): number[] {
-  if (!pcm || pcm.length === 0 || sampleRate <= 0) return [];
-  const win = Math.max(8, Math.floor(0.015 * sampleRate)), hop = Math.max(4, Math.floor(0.006 * sampleRate));
-  const numFrames = Math.floor((pcm.length - win) / hop);
-  if (numFrames < 3) return [];
-  const rms = new Float32Array(numFrames);
-  let maxRms = 0;
-  for (let i = 0; i < numFrames; i++) {
-    let sum = 0; const base = i * hop;
-    for (let k = 0; k < win; k++) { const v = pcm[base + k]; sum += v * v; }
-    rms[i] = Math.sqrt(sum / win);
-    if (rms[i] > maxRms) maxRms = rms[i];
-  }
-  const thresh = Math.max(0.012, maxRms * 0.12), onsets: number[] = [];
-  let lastOnsetSec = -1;
-  for (let i = 2; i < numFrames - 1; i++) {
-    const prev = (rms[i - 2] + rms[i - 1]) * 0.5, cur = (rms[i] + rms[i + 1]) * 0.5;
-    const sec = (i * hop + win * 0.5) / sampleRate;
-    if (cur >= thresh && cur > prev * 1.38 && sec - lastOnsetSec >= 0.085) { onsets.push(sec); lastOnsetSec = sec; }
-  }
-  return onsets;
+  return detectPhoneticPCenterOnsetsSec(pcm, sampleRate, 0.085);
 }
 
 export function estimateTapLatencySec(taps: RhythmTapEvent[], pcm?: Float32Array, sampleRate = 44100): number {

@@ -77,7 +77,9 @@ export function computeCorrectedPitchCurve(
 ): PitchCurvePoint[] {
   if (!rawPitchCurve?.length) return rawPitchCurve;
   const isWarped = rawPitchCurve.some((p) => p.audioTimeSec !== undefined && Math.abs(p.audioTimeSec - p.timeSec) > 0.006);
-  const stepsForCurve = isWarped ? allSteps.map((s) => ({ ...s, audioStartSec: undefined, audioEndSec: undefined })) : allSteps;
+  const stepsForCurve = isWarped
+    ? allSteps.map((s) => ({ ...s, audioStartSec: undefined, audioEndSec: undefined, physicalOnsetSec: undefined, pCenterSec: undefined }))
+    : allSteps;
   const activeRegions = [...buildBrickVariAudioRegions(stepsForCurve, totalDurationSec, tGridStart, gridDur, isWarped), ...(regions || [])].filter(isRegionActive);
   if (!activeRegions.length) return rawPitchCurve;
   const bricks = buildNoteBrickSpans(stepsForCurve, rawPitchCurve, totalDurationSec, tGridStart, gridDur);

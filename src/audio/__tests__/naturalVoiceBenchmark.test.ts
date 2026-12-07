@@ -18,6 +18,8 @@ import {
   NATURAL_TEST_SR as SR,
   type BenchmarkEntry,
   createSeededRng,
+  buildConsonantLeadBenchmarkSignals,
+  extractAnchoredSingleSyllableTake,
   synthHumanVowel,
   synthUnvoicedFricative,
   synthVoicedConsonant,
@@ -153,37 +155,31 @@ describe('Banc de Vérité Voix Humaine Naturelle (Baseline avant DSP v3.0)', ()
   });
 
   it('5. Consonnes longues d’attaque (ch- sourde 100 ms & v- voisée 70 ms) vs P-Center vocalique', () => {
-    const rng = createSeededRng(42);
-    const totalSec = 1.4;
-    const pcmCh = new Float32Array(Math.ceil(totalSec * SR));
-    synthUnvoicedFricative(pcmCh, 0.30, 0.40, 2600, 6200, 0.16, rng);
-    synthHumanVowel(pcmCh, { startSec: 0.40, endSec: 0.85, f0Hz: midiToFrequency(57) });
-
+    const { pcmCh, pcmV } = buildConsonantLeadBenchmarkSignals();
     const snapCh = autoSnapT1ToVocalOnset({
       pcm: pcmCh, sampleRate: SR, bpm: 100, hasAnacrusis: false, beatsPerMeasure: 4, expectedT1Sec: 0.35,
     });
     const errSnapChMs = Math.round((snapCh - 0.40) * 1000);
 
-    const pcmV = new Float32Array(Math.ceil(totalSec * SR));
-    synthVoicedConsonant(pcmV, 0.30, 0.37, midiToFrequency(64), 0.12, 0.03, rng);
-    synthHumanVowel(pcmV, { startSec: 0.37, endSec: 0.82, f0Hz: midiToFrequency(64) });
-    const anchors = extractTimeAnchors('*[1]va*', 4, true).timeAnchors;
-    const extV = withEmptyLocalStorage(() =>
-      extractPatternMelodicData({
-        rawPCM: pcmV, sampleRate: SR, bpm: 100, timeSignature: '4/4', measuresCount: 1, beatsPerMeasure: 4,
-        beatResolutions: [4, 4, 4, 4], hasAnacrusis: false, referencePitch: 'C4', t1OffsetSec: 0.37,
-        assignedLyricsText: 'va', timeAnchors: anchors, enablePhaseLock: false,
-      })
-    );
+    const extCh = extractAnchoredSingleSyllableTake(pcmCh, 'cha', snapCh);
+    const brickCh = extCh.mainSteps.find((s) => s.active && s.note !== '───');
+    const extV = extractAnchoredSingleSyllableTake(pcmV, 'va', 0.37);
     const brickV = extV.mainSteps.find((s) => s.active && s.note !== '───');
-    const audioStartErrMs = brickV?.audioStartSec !== undefined ? Math.round((brickV.audioStartSec - 0.37) * 1000) : 999;
 
-    assert.ok(Number.isFinite(errSnapChMs));
+    const audioStartErrMs = brickV?.audioStartSec !== undefined ? Math.round((brickV.audioStartSec - extV.canonicalT1Sec) * 1000) : 999;
+    const chRatio = brickCh?.consonantHeadRatio ?? 0;
+
+    assert.ok(Math.abs(errSnapChMs) <= 12, `Lot 2 verrouillé : snap(ch-) attendu ±12 ms, reçu ${errSnapChMs} ms`);
+    assert.ok(Math.abs(audioStartErrMs) <= 15, `Lot 2 verrouillé : audioStart(v-) attendu ±15 ms, reçu ${audioStartErrMs} ms`);
+    assert.ok(chRatio >= 0.18 && chRatio <= 0.28, `Lot 2 verrouillé : consonantHeadRatio(ch-) attendu [0.18..0.28], reçu ${chRatio}`);
+    assert.equal(brickCh?.waveEnvelopeBins?.length, 24);
+    assert.equal(brickV?.midiNumber, 64);
+    assert.ok(((brickV?.pCenterSec ?? 0) - (brickV?.physicalOnsetSec ?? 0)) >= 0.045, 'Tête voisée v- tracée avant P-Center');
     baselineRows.push({
       cas: '5. Consonnes (ch- 100 ms, v- 70 ms)',
       cible: 'P-Center ±12 ms, ratio ch ~0.22',
-      mesureActuelle: `snap(ch)=${errSnapChMs >= 0 ? '+' : ''}${errSnapChMs} ms, audioStart(v)=${audioStartErrMs >= 0 ? '+' : ''}${audioStartErrMs} ms, headRatio=${(brickV?.consonantHeadRatio ?? 0).toFixed(2)}`,
-      verdictBaseline: Math.abs(errSnapChMs) <= 15 && Math.abs(audioStartErrMs) <= 15 ? 'OK' : 'CALÉ SUR CONSONNE',
+      mesureActuelle: `snap(ch)=${errSnapChMs >= 0 ? '+' : ''}${errSnapChMs} ms, audioStart(v)=${audioStartErrMs >= 0 ? '+' : ''}${audioStartErrMs} ms, ratio(ch)=${chRatio.toFixed(2)}`,
+      verdictBaseline: Math.abs(errSnapChMs) <= 12 && Math.abs(audioStartErrMs) <= 15 && chRatio >= 0.18 && chRatio <= 0.28 ? 'OK' : 'CALÉ SUR CONSONNE',
     });
   });
 

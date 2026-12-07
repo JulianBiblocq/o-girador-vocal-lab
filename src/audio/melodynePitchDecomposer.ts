@@ -54,9 +54,15 @@ export function buildNoteBrickSpans(
     const endIdx = findLastTiedStepIndex(allSteps, i);
     const nomWin = getStepTimeWindowSec(allSteps, i, geom.tGridStart, beatDur);
     const hasAudioBounds = step.audioStartSec !== undefined && step.audioEndSec !== undefined && step.audioEndSec > step.audioStartSec;
-    const startSec = hasAudioBounds ? Math.max(0, step.audioStartSec!) : nomWin.startSec;
+    const hasPhysicalOnset = typeof step.physicalOnsetSec === 'number' && Number.isFinite(step.physicalOnsetSec);
+    const rawAudioStart = hasAudioBounds ? Math.max(0, step.audioStartSec!) : nomWin.startSec;
+    const startSec = hasAudioBounds && hasPhysicalOnset && step.physicalOnsetSec! <= rawAudioStart
+      ? Math.max(0, step.physicalOnsetSec!)
+      : rawAudioStart;
     const endSec = hasAudioBounds ? Math.min(totalDurationSec, step.audioEndSec!) : nomWin.endSec;
-    const cutRatio = step.melodyneStartRatio !== undefined ? Math.max(0, Math.min(0.85, step.melodyneStartRatio)) : 0;
+    const fallbackRatio = step.consonantHeadRatio !== undefined ? step.consonantHeadRatio : 0;
+    const rawCutRatio = step.melodyneStartRatio !== undefined ? step.melodyneStartRatio : fallbackRatio;
+    const cutRatio = Math.max(0, Math.min(0.85, rawCutRatio));
     const attackEndSec = startSec + (endSec - startSec) * cutRatio;
     const fbVoice = step.originalVoiceMidi && step.originalVoiceMidi >= 30 ? step.originalVoiceMidi : stepMidi;
     const rawMed = computeIntervalMedianPitch(cleanCurve, Math.min(endSec, attackEndSec), endSec, fbVoice);

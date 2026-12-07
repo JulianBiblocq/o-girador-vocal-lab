@@ -27,6 +27,8 @@ export interface VocalStepData {
   originalVoiceMidi?: number; // Hauteur modale réelle (Mode KDE) de la courbe vocale sous la brique
   audioStartSec?: number; // Début réel de l'îlot vocalique détecté (s)
   audioEndSec?: number; // Fin réelle de l'îlot vocalique détecté (s)
+  physicalOnsetSec?: number; // Début acoustique réel de la consonne d'attaque (s)
+  pCenterSec?: number; // Instant perceptuel d'éclosion vocalique / P-Center (s)
   manualPitchMoved?: boolean; // Indique que l'utilisateur a déplacé manuellement la brique MIDI
   isUncertain?: boolean;
   pitchConfidence?: number; // 0..1

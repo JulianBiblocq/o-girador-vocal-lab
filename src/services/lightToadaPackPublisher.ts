@@ -31,7 +31,15 @@ export function buildLightweightToadaScorePack(
   const shiftSt = dual.transpositionSemitones;
   const harmonyGrid = project.globalHarmonyGrid || (project as any).harmonyGrid || project.toadaMeta?.harmonyGrid || project.patterns[0]?.harmonyGrid || null;
 
-  const stripHeavyStepFields = (steps: any[] = []) => steps.map(({ waveEnvelopeBins: _w, ...rest }) => rest);
+  const stripHeavyStepFields = (steps: any[] = []) =>
+    steps.map(({
+      waveEnvelopeBins: _w,
+      audioStartSec: _as,
+      audioEndSec: _ae,
+      physicalOnsetSec: _po,
+      pCenterSec: _pc,
+      ...rest
+    }) => rest);
   const sourcePatterns = project.slots?.length
     ? (project.patterns || []).filter((p) => getPatternUsageCount(project, p.id) > 0)
     : (project.patterns || []);

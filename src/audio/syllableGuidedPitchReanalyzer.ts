@@ -45,7 +45,13 @@ export function reanalyzeNotesOnAlignedSyllables(options: ReanalyzeSyllablesOpti
     const withBounds = steps.map((s) => ({ ...s }));
     for (const w of alignedWindows) {
       if (withBounds[w.rootIndex]) {
-        withBounds[w.rootIndex] = { ...withBounds[w.rootIndex], audioStartSec: w.audioStartSec, audioEndSec: w.audioEndSec };
+        withBounds[w.rootIndex] = {
+          ...withBounds[w.rootIndex],
+          audioStartSec: w.audioStartSec,
+          audioEndSec: w.audioEndSec,
+          ...(Number.isFinite(w.physicalOnsetSec) ? { physicalOnsetSec: w.physicalOnsetSec } : {}),
+          ...(Number.isFinite(w.pCenterSec) ? { pCenterSec: w.pCenterSec } : {}),
+        };
       }
     }
     const forced = alignStepsWithReferenceMidiNotes({
@@ -74,12 +80,14 @@ export function reanalyzeNotesOnAlignedSyllables(options: ReanalyzeSyllablesOpti
 
   const out = steps.map((s) => ({ ...s }));
   for (let k = 0; k < alignedWindows.length; k++) {
-    const { rootIndex: i, endIndex: endIdx, audioStartSec, audioEndSec } = alignedWindows[k];
+    const { rootIndex: i, endIndex: endIdx, audioStartSec, audioEndSec, physicalOnsetSec, pCenterSec } = alignedWindows[k];
     const dec = decoded[k];
     out[i] = {
       ...out[i], midiNumber: dec.chosenMidi, note: midiToNoteName(dec.chosenMidi),
       originalVoiceMidi: dec.originalVoiceMidi ?? out[i].originalVoiceMidi,
       audioStartSec, audioEndSec, manualPitchMoved: false,
+      ...(Number.isFinite(physicalOnsetSec) ? { physicalOnsetSec } : {}),
+      ...(Number.isFinite(pCenterSec) ? { pCenterSec } : {}),
       isUncertain: dec.isUncertain, pitchConfidence: dec.pitchConfidence,
       alternativeNote: dec.isUncertain ? midiToNoteName(dec.altMidi) : undefined,
       doubtReason: dec.isUncertain ? dec.doubtReason : undefined,

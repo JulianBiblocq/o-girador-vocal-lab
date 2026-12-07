@@ -6,6 +6,8 @@
  * - Fabrique déterministe de bruit blanc reproductible (PRNG) et utilitaires de pas MIDI.
  */
 import type { VocalStepData } from '../../types/vocalPack.types';
+import { extractTimeAnchors } from '../../utils/timeAnchorParser';
+import { extractPatternMelodicData, type ExtractMelodicResult } from '../melodicExtractionHelper';
 
 export const NATURAL_TEST_SR = 48000;
 
@@ -231,4 +233,48 @@ export function withEmptyLocalStorage<T>(fn: () => T): T {
   } finally {
     (globalThis as Record<string, unknown>).localStorage = prev;
   }
+}
+
+/**
+ * Synthétise une syllabe avec consonne longue sourde (`ch-` 100 ms) ou voisée (`v-` 70 ms) pour le Cas #5.
+ */
+export function buildConsonantLeadBenchmarkSignals(): { pcmCh: Float32Array; pcmV: Float32Array } {
+  const rng = createSeededRng(42);
+  const totalSamples = Math.ceil(1.4 * NATURAL_TEST_SR);
+  const pcmCh = new Float32Array(totalSamples);
+  synthUnvoicedFricative(pcmCh, 0.30, 0.40, 2600, 6200, 0.16, rng);
+  synthHumanVowel(pcmCh, { startSec: 0.40, endSec: 0.85, f0Hz: 220 });
+
+  const pcmV = new Float32Array(totalSamples);
+  synthVoicedConsonant(pcmV, 0.30, 0.37, 329.6275569128699, 0.12, 0.03, rng);
+  synthHumanVowel(pcmV, { startSec: 0.37, endSec: 0.82, f0Hz: 329.6275569128699 });
+  return { pcmCh, pcmV };
+}
+
+/**
+ * Exécute l'extraction mélodique d'une syllabe ancrée sur `M1•T1` sans verrouillage de phase global.
+ */
+export function extractAnchoredSingleSyllableTake(
+  pcm: Float32Array,
+  syllable: string,
+  t1OffsetSec: number
+): ExtractMelodicResult {
+  const anchors = extractTimeAnchors(`*[1]${syllable}*`, 4, true).timeAnchors;
+  return withEmptyLocalStorage(() =>
+    extractPatternMelodicData({
+      rawPCM: pcm,
+      sampleRate: NATURAL_TEST_SR,
+      bpm: 100,
+      timeSignature: '4/4',
+      measuresCount: 1,
+      beatsPerMeasure: 4,
+      beatResolutions: [4, 4, 4, 4],
+      hasAnacrusis: false,
+      referencePitch: 'C4',
+      t1OffsetSec,
+      assignedLyricsText: syllable,
+      timeAnchors: anchors,
+      enablePhaseLock: false,
+    })
+  );
 }

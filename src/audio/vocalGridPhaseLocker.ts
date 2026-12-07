@@ -7,6 +7,7 @@ import type { TimeAnchor } from '../types/toadaDocument.types';
 import type { PitchCurvePoint, VocalStepData } from '../types/vocalPack.types';
 import { NO_ANACRUSIS_PRE_MARGIN_SEC, getPatternT1OffsetSec, getPatternTotalDurationSec } from '../utils/anacrusisTimingHelper';
 import { buildPhaseLockTargetBricks } from './melodiaPhaseSnapHelper';
+import { computePhoneticPCenterProfile, filterBandZeroPhase } from './pCenterPhoneticDetector';
 
 export const PHASE_LOCK_MAX_SHIFT_SEC = 0.220;
 export const ALPHA_RUBATO_MIN = 0.88;
@@ -39,32 +40,23 @@ export function resolveCanonicalGridOrigin(params: {
 }
 
 export function filterVocalBandZeroPhase(pcm: Float32Array, sampleRate: number, lowHz = 180, highHz = 3200): Float32Array {
-  const n = pcm.length;
-  if (n < 8 || sampleRate <= 0) return new Float32Array(pcm);
-  const hpC = Math.exp((-2 * Math.PI * lowHz) / sampleRate), lpC = Math.exp((-2 * Math.PI * Math.min(highHz, sampleRate * 0.44)) / sampleRate);
-  const pass = new Float32Array(n), out = new Float32Array(n);
-  let hp = 0, xPrev = pcm[0], lp = 0;
-  for (let i = 0; i < n; i++) { const x = pcm[i]; hp = hpC * (hp + x - xPrev); xPrev = x; lp = lpC * lp + (1 - lpC) * hp; pass[i] = lp; }
-  hp = 0; xPrev = pass[n - 1]; lp = 0;
-  for (let i = n - 1; i >= 0; i--) { const x = pass[i]; hp = hpC * (hp + x - xPrev); xPrev = x; lp = lpC * lp + (1 - lpC) * hp; out[i] = lp; }
-  return out;
+  return filterBandZeroPhase(pcm, sampleRate, lowHz, highHz);
 }
 
 export function computeVocalBandEnvelope5ms(
-  pcm: Float32Array, sampleRate: number, hopSec = 0.005
+  pcm: Float32Array,
+  sampleRate: number,
+  hopSec = 0.005
 ): { env: Float32Array; onsetFlux: Float32Array; hopSec: number } {
-  if (!pcm?.length || sampleRate <= 0) return { env: new Float32Array(0), onsetFlux: new Float32Array(0), hopSec };
-  const bp = filterVocalBandZeroPhase(pcm, sampleRate, 175, 3200), hi = filterVocalBandZeroPhase(pcm, sampleRate, 520, 3200);
-  const hop = Math.max(16, Math.round(sampleRate * hopSec)), halfWin = Math.max(24, Math.round(sampleRate * 0.0075));
-  const frames = Math.max(1, Math.ceil(bp.length / hop)), env = new Float32Array(frames), hiEnv = new Float32Array(frames), onsetFlux = new Float32Array(frames);
-  for (let f = 0; f < frames; f++) {
-    const c = Math.min(bp.length - 1, f * hop), s0 = Math.max(0, c - halfWin), s1 = Math.min(bp.length, c + halfWin), inv = 1 / Math.max(1, s1 - s0);
-    let sq = 0, sqH = 0;
-    for (let i = s0; i < s1; i++) { sq += bp[i] * bp[i]; sqH += hi[i] * hi[i]; }
-    env[f] = Math.sqrt(sq * inv); hiEnv[f] = Math.sqrt(sqH * inv);
-    onsetFlux[f] = f >= 2 ? Math.max(0, env[f] - env[f - 2]) + 0.55 * Math.abs(hiEnv[f] - hiEnv[f - 2]) : 0;
+  if (!pcm?.length || sampleRate <= 0) {
+    return { env: new Float32Array(0), onsetFlux: new Float32Array(0), hopSec };
   }
-  return { env, onsetFlux, hopSec: hop / sampleRate };
+  const profile = computePhoneticPCenterProfile(pcm, sampleRate, { hopSec });
+  return {
+    env: profile.eVowel,
+    onsetFlux: profile.pCenterImpulse,
+    hopSec: profile.hopSec,
+  };
 }
 
 export function lockVocalGridPhase(params: {

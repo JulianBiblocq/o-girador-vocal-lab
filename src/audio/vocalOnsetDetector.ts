@@ -1,11 +1,16 @@
 /**
  * vocalOnsetDetector.ts
- * Détection automatique du P-Center / Onset Vocal et auto-calage de l'ancre T1 sur `firstActiveStepSec` (< 125 lignes).
- * Ne prend jamais le début brut d'un temps d'anacrouse (`T3.0`) s'il débute par un silence ou contretemps (`[3]_`).
+ * Détection acoustique du P-Center vocalique (démontage complet de R10 : zéro dérivateur HF `cur - 0.95 * prev`)
+ * et auto-calage de l'ancre T1 sur l'éclosion vocalique de la première syllabe active (`grammarVersion: 2`).
  */
 import type { TimeAnchor } from '../types/toadaDocument.types';
 import type { VocalStepData } from '../types/vocalPack.types';
 import { getStepTimeWindowSec } from '../utils/tripletBeatHelper';
+import {
+  computePhoneticPCenterProfile,
+  extractFirstSyllableText,
+  locatePhoneticPCenterWindow,
+} from './pCenterPhoneticDetector';
 
 export interface AutoSnapT1Params {
   pcm: Float32Array;
@@ -21,7 +26,14 @@ export interface AutoSnapT1Params {
 }
 
 function isStepVocalAttack(step?: VocalStepData): boolean {
-  return Boolean(step && step.active && !step.isTie && step.note !== '───' && step.tripletSlot !== 'unused');
+  if (!step || !step.active || step.isTie || step.note === '───' || step.tripletSlot === 'unused') {
+    return false;
+  }
+  if (step.midiNumber !== null && step.midiNumber <= 0) {
+    return false;
+  }
+  const syl = step.syllable?.trim();
+  return syl !== '0' && syl !== '𝄽';
 }
 
 /**
@@ -37,7 +49,8 @@ export function computeExpectedVocalEntryOffsetSec(
   subdivPerBeat = 4
 ): number {
   const beatDur = 60 / Math.max(30, bpm || 88);
-  const B = Math.max(1, beatsPerMeasure || 4), subdiv = Math.max(1, subdivPerBeat || 4);
+  const B = Math.max(1, beatsPerMeasure || 4);
+  const subdiv = Math.max(1, subdivPerBeat || 4);
 
   if (hasAnacrusis && anacrusisSteps && anacrusisSteps.length > 0) {
     const idxA = anacrusisSteps.findIndex(isStepVocalAttack);
@@ -55,7 +68,11 @@ export function computeExpectedVocalEntryOffsetSec(
   }
 
   const firstSung = timeAnchors?.find(
-    (a) => !a.isInitialRest && !a.isRest && !a.isSustainedHold && ((a.syllables && a.syllables.length > 0) || (a.textSlice && a.textSlice.trim().length > 0))
+    (a) =>
+      !a.isInitialRest &&
+      !a.isRest &&
+      !a.isSustainedHold &&
+      ((a.syllables && a.syllables.length > 0) || (a.textSlice && a.textSlice.trim().length > 0))
   );
 
   if (hasAnacrusis) {
@@ -73,7 +90,8 @@ export function computeExpectedVocalEntryOffsetSec(
   }
 
   if (firstSung) {
-    const m = Math.max(0, firstSung.measureOffset || 0), b = Math.max(1, firstSung.beat || 1);
+    const m = Math.max(0, firstSung.measureOffset || 0);
+    const b = Math.max(1, firstSung.beat || 1);
     const s0 = firstSung.syllableSubdivs?.[0] ?? (firstSung.hasLeadingRest ? 2 : 0);
     return (m * B + (b - 1) + s0 / subdiv) * beatDur;
   }
@@ -82,58 +100,59 @@ export function computeExpectedVocalEntryOffsetSec(
 
 export function computeFirstActiveStepSec(params: Omit<AutoSnapT1Params, 'pcm' | 'sampleRate'>): number {
   return params.expectedT1Sec + computeExpectedVocalEntryOffsetSec(
-    params.bpm, params.timeAnchors, params.hasAnacrusis, params.beatsPerMeasure,
-    params.anacrusisSteps, params.mainSteps, params.subdivPerBeat
+    params.bpm,
+    params.timeAnchors,
+    params.hasAnacrusis,
+    params.beatsPerMeasure,
+    params.anacrusisSteps,
+    params.mainSteps,
+    params.subdivPerBeat
   );
 }
 
 /**
- * Détecte l'attaque vocale réelle autour de `firstActiveStepSec` et retourne le `t1OffsetSec` recalé.
+ * Détecte le P-Center vocalique réel autour de `firstActiveStepSec` et retourne le `t1OffsetSec` recalé.
  */
 export function autoSnapT1ToVocalOnset(params: AutoSnapT1Params): number {
   const { pcm, sampleRate, expectedT1Sec } = params;
-  if (!pcm || pcm.length === 0 || sampleRate <= 0) return Math.max(0, expectedT1Sec);
+  if (!pcm || pcm.length === 0 || sampleRate <= 0) {
+    return Math.max(0, expectedT1Sec);
+  }
 
   const totalSec = pcm.length / sampleRate;
   const firstActiveStepSec = computeFirstActiveStepSec(params);
   const entryOffsetSec = firstActiveStepSec - expectedT1Sec;
 
   const searchStartSec = Math.max(0.02, firstActiveStepSec - 0.45);
-  const searchEndSec = Math.min(totalSec - 0.03, firstActiveStepSec + 0.50);
-  if (searchEndSec <= searchStartSec + 0.04) return Math.max(0, expectedT1Sec);
+  const searchEndSec = Math.min(totalSec - 0.025, firstActiveStepSec + 0.50);
+  if (searchEndSec <= searchStartSec + 0.04) {
+    return Math.max(0, expectedT1Sec);
+  }
 
-  const winSamples = Math.max(64, Math.round(sampleRate * 0.01));
-  const hopSamples = Math.max(32, Math.round(sampleRate * 0.005));
   const preNoiseStartSec = Math.max(0.01, searchStartSec - 0.25);
-  const startSample = Math.floor(preNoiseStartSec * sampleRate);
-  const endSample = Math.min(pcm.length - winSamples, Math.floor(searchEndSec * sampleRate));
-  if (endSample <= startSample) return Math.max(0, expectedT1Sec);
+  const firstSyllableText = extractFirstSyllableText({
+    hasAnacrusis: params.hasAnacrusis,
+    anacrusisSteps: params.anacrusisSteps,
+    mainSteps: params.mainSteps,
+    timeAnchors: params.timeAnchors,
+  });
 
-  const frames: { timeSec: number; rms: number; inSearchWindow: boolean }[] = [];
-  for (let s = startSample; s <= endSample; s += hopSamples) {
-    let sumSq = 0, prev = pcm[Math.max(0, s - 1)];
-    for (let i = 0; i < winSamples; i++) {
-      const cur = pcm[s + i], hp = cur - 0.95 * prev;
-      prev = cur; sumSq += hp * hp;
-    }
-    const timeSec = (s + winSamples * 0.5) / sampleRate;
-    frames.push({ timeSec, rms: Math.sqrt(sumSq / winSamples), inSearchWindow: timeSec >= searchStartSec && timeSec <= searchEndSec });
+  const profile = computePhoneticPCenterProfile(pcm, sampleRate, {
+    startSec: preNoiseStartSec,
+    endSec: searchEndSec,
+  });
+  const located = locatePhoneticPCenterWindow({
+    profile,
+    searchStartSec,
+    searchEndSec,
+    expectedSec: firstActiveStepSec,
+    syllableText: firstSyllableText,
+    mode: 'first_attack',
+  });
+
+  if (!located.found) {
+    return Math.max(0, expectedT1Sec);
   }
 
-  const searchFrames = frames.filter((f) => f.inSearchWindow);
-  if (searchFrames.length < 4) return Math.max(0, expectedT1Sec);
-
-  const sortedAll = [...frames].map((f) => f.rms).sort((a, b) => a - b);
-  const sortedSearch = [...searchFrames].map((f) => f.rms).sort((a, b) => a - b);
-  const noiseRms = sortedAll[Math.floor(sortedAll.length * 0.15)] ?? 0;
-  const peakRms = sortedSearch[Math.floor(sortedSearch.length * 0.95)] ?? 0;
-  if (peakRms < Math.max(0.012, noiseRms * 3.0)) return Math.max(0, expectedT1Sec);
-
-  const threshold = noiseRms + 0.22 * (peakRms - noiseRms);
-  for (let i = 0; i < searchFrames.length - 1; i++) {
-    if (searchFrames[i].rms >= threshold && searchFrames[i + 1].rms >= threshold) {
-      return Math.max(0.01, Math.round((searchFrames[i].timeSec - entryOffsetSec) * 1000) / 1000);
-    }
-  }
-  return Math.max(0, expectedT1Sec);
+  return Math.max(0.01, Math.round((located.pCenterSec - entryOffsetSec) * 1000) / 1000);
 }

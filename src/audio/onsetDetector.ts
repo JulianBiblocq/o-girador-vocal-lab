@@ -1,73 +1,82 @@
 /**
  * onsetDetector.ts
- * Détection acoustique des attaques consonantiques (plosives P, T, K, B, D, V, etc.)
- * par creux d'occlusion (Plosive Dip), pic ZCR et rebond d'énergie RMS.
+ * Détection acoustique des attaques syllabiques unifiée sur le moteur P-Center phonétique (Lot 2) :
+ * détecte l'éclosion vocalique `I_pCenter` et le creux d'occlusion dans la bande vocalique
+ * sans jamais déclencher à tort sur une fricative sourde isolée (`ch-/s-`) ou une barre voisée grave (`v-/m-`).
  */
+import {
+  computePhoneticPCenterProfile,
+  locatePhoneticPCenterWindow,
+} from './pCenterPhoneticDetector';
 
-function calculateRMS(pcm: Float32Array, startIdx: number, endIdx: number): number {
-  const start = Math.max(0, startIdx);
-  const end = Math.min(pcm.length, endIdx);
-  if (end <= start) return 0;
-  let sumSq = 0;
-  for (let i = start; i < end; i++) sumSq += pcm[i] * pcm[i];
-  return Math.sqrt(sumSq / (end - start));
-}
-
-function calculateZCR(pcm: Float32Array, startIdx: number, endIdx: number): number {
-  const start = Math.max(0, startIdx);
-  const end = Math.min(pcm.length, endIdx);
-  if (end <= start + 1) return 0;
-  let crossings = 0;
-  for (let i = start + 1; i < end; i++) {
-    if ((pcm[i] >= 0 && pcm[i - 1] < 0) || (pcm[i] < 0 && pcm[i - 1] >= 0)) {
-      crossings++;
-    }
+function meanEnvelopeInRange(
+  env: Float32Array,
+  originSec: number,
+  hopSec: number,
+  startSec: number,
+  endSec: number
+): number {
+  const f0 = Math.max(0, Math.floor((startSec - originSec) / hopSec));
+  const f1 = Math.min(env.length - 1, Math.ceil((endSec - originSec) / hopSec));
+  if (f1 < f0 || env.length === 0) {
+    return 0;
   }
-  return crossings / (end - start);
+  let sum = 0;
+  for (let f = f0; f <= f1; f++) {
+    sum += env[f];
+  }
+  return sum / (f1 - f0 + 1);
 }
 
+/**
+ * Indique si une attaque vocalique (éclosion P-Center ou rebond d'occlusion vocalique)
+ * survient à l'entrée du pas `[stepStartSec, stepEndSec]`.
+ */
 export function hasSyllableAttack(
   pcm: Float32Array,
   sampleRate: number,
   stepStartSec: number,
-  stepEndSec: number
+  stepEndSec: number,
+  syllableText?: string | null
 ): boolean {
-  if (!pcm || pcm.length === 0 || stepStartSec <= 0.03) return false;
+  if (!pcm || pcm.length === 0 || sampleRate <= 0 || stepStartSec <= 0.03) {
+    return false;
+  }
 
-  const stepStartIdx = Math.floor(stepStartSec * sampleRate);
-  const stepEndIdx = Math.floor(stepEndSec * sampleRate);
+  const totalSec = pcm.length / sampleRate;
+  const sliceStart = Math.max(0, stepStartSec - 0.12);
+  const sliceEnd = Math.min(totalSec, stepEndSec + 0.05);
+  const profile = computePhoneticPCenterProfile(pcm, sampleRate, {
+    startSec: sliceStart,
+    endSec: sliceEnd,
+  });
+  if (profile.count < 4) {
+    return false;
+  }
 
-  // 1. Creux d'occlusion (Plosive Dip) : Chute RMS > 35% à la frontière
-  const prevCoreStart = Math.floor((stepStartSec - 0.080) * sampleRate);
-  const prevCoreEnd = Math.floor((stepStartSec - 0.030) * sampleRate);
-  const boundaryStart = Math.floor((stepStartSec - 0.025) * sampleRate);
-  const boundaryEnd = Math.floor((stepStartSec + 0.020) * sampleRate);
+  const winStart = Math.max(profile.originSec, stepStartSec - 0.025);
+  const winEnd = Math.min(totalSec, Math.min(stepEndSec, stepStartSec + 0.065));
+  const located = locatePhoneticPCenterWindow({
+    profile,
+    searchStartSec: winStart,
+    searchEndSec: winEnd,
+    expectedSec: stepStartSec,
+    syllableText,
+    mode: 'strongest',
+  });
 
-  const prevCoreRMS = calculateRMS(pcm, prevCoreStart, prevCoreEnd);
-  const boundaryRMS = calculateRMS(pcm, boundaryStart, boundaryEnd);
-
-  if (prevCoreRMS > 0.015 && boundaryRMS < prevCoreRMS * 0.65) {
+  const fCheck = Math.min(profile.count - 1, Math.max(0, Math.round((located.pCenterSec - profile.originSec) / profile.hopSec) + 1));
+  const hfDominates = sampleRate >= 8000 && profile.eHf[fCheck] > profile.eVowel[fCheck] * 1.15;
+  if (located.found && !hfDominates && located.peakImpulse >= Math.max(0.005, profile.peakVowel * 0.14)) {
     return true;
   }
 
-  // 2. Explosion consonantique (ZCR Burst) : Pic ZCR > 0.16 sur les 35 premières ms
-  const burstEndIdx = Math.min(stepEndIdx, Math.floor((stepStartSec + 0.035) * sampleRate));
-  const burstZCR = calculateZCR(pcm, stepStartIdx, burstEndIdx);
-  const burstRMS = calculateRMS(pcm, stepStartIdx, burstEndIdx);
+  // Fallback creux d'occlusion purement vocalique (> 35 % de chute entre noyau précédent et frontière)
+  const prevCoreVowel = meanEnvelopeInRange(profile.eVowel, profile.originSec, profile.hopSec, stepStartSec - 0.080, stepStartSec - 0.030);
+  const boundaryVowel = meanEnvelopeInRange(profile.eVowel, profile.originSec, profile.hopSec, stepStartSec - 0.020, stepStartSec + 0.015);
+  const nextCoreVowel = meanEnvelopeInRange(profile.eVowel, profile.originSec, profile.hopSec, stepStartSec + 0.025, Math.min(stepEndSec, stepStartSec + 0.080));
 
-  if (burstZCR > 0.16 && burstRMS > 0.008) {
-    return true;
-  }
-
-  // 3. Rebond d'enveloppe : Hausse RMS > +2.5 dB (x1.33) vers le cœur de voyelle
-  const attackEndIdx = Math.floor((stepStartSec + 0.020) * sampleRate);
-  const coreStartIdx = Math.floor((stepStartSec + 0.030) * sampleRate);
-  const coreEndIdx = Math.min(stepEndIdx, Math.floor((stepStartSec + 0.080) * sampleRate));
-
-  const attackRMS = calculateRMS(pcm, stepStartIdx, attackEndIdx);
-  const coreRMS = calculateRMS(pcm, coreStartIdx, coreEndIdx);
-
-  if (coreRMS > 0.015 && coreRMS > attackRMS * 1.33) {
+  if (prevCoreVowel > 0.012 && boundaryVowel < prevCoreVowel * 0.65 && nextCoreVowel > boundaryVowel * 1.33) {
     return true;
   }
 
