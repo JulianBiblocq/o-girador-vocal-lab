@@ -9,6 +9,7 @@ import type { TimeAnchor } from '../types/toadaDocument.types';
 import type { EffectiveVocalBounds } from '../utils/ambitusStorage';
 import { resolveFreshTimeAnchors } from '../utils/timeAnchorParser';
 import { sanitizeVocalStepsInvariants } from '../utils/vocalStepInvariants';
+import { resolvePatternRecordedBpm } from '../utils/patternAudioGeometry';
 import { extractPatternMelodicData } from './melodicExtractionHelper';
 import type { ScaleType } from './scaleQuantizer';
 
@@ -22,6 +23,7 @@ export interface ResetLivret1Params {
   totalDurationSec: number;
   activePattern: VocalPatternItem;
   initialPack: VocalPackExport;
+  projectBpm?: number;
   beatsPerMeasure: number;
   measuresCount: number;
   hasAnacrusis: boolean;
@@ -86,7 +88,7 @@ export function resetLivret1MelodicData(params: ResetLivret1Params): ResetLivret
     scaleType,
     rawTxtCode,
   } = params;
-  const bpm = initialPack.metadata.bpm || activePattern.bpm || 88;
+  const bpm = resolvePatternRecordedBpm(activePattern, params.projectBpm ?? initialPack.metadata.bpm ?? 88);
   const beatResolutions = initialPack.metadata.beatResolutions || [4, 4, 4, 4];
   const freshAnchors = resolveFreshTimeAnchors(
     activePattern.rawLineCode,
@@ -256,7 +258,7 @@ export function upgradeStalePatternStepsIfNeeded(params: {
   sampleRate?: number;
   rawTxtCode?: string;
 }): VocalStepData[] {
-  const bpm = params.initialPack?.metadata?.bpm || params.activePattern.bpm || 88;
+  const bpm = resolvePatternRecordedBpm(params.activePattern, params.initialPack?.metadata?.bpm ?? 88);
   const stepDur = 60 / Math.max(30, bpm) / Math.max(1, params.resPerBeat || 4);
   return normalizePatternDisplaySteps({
     rawDefaultSteps: params.rawDefaultSteps,

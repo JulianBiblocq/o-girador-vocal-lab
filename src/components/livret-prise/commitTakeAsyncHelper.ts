@@ -162,7 +162,22 @@ export function commitRecordedTakeNonBlocking(params: CommitRecordedTakeParams):
     if (needsAutoScale && params.project && params.loadProject) {
       const mergedProj: ToadaProject = {
         ...params.project,
-        patterns: params.project.patterns.map((p) => (p.id === activePattern.id ? { ...p, ...patPatch } : p)),
+        patterns: params.project.patterns.map((p) => {
+          if (p.id !== activePattern.id) return p;
+          const nextVariants = {
+            ...(p.variants || {}),
+            [activeVariant.variantKey]: { ...activeVariant, ...varUpdates },
+          };
+          return {
+            ...p,
+            ...patPatch,
+            recordingResult: recResult,
+            t1OffsetSec: snappedT1,
+            trimStartSec: nextTrimStartSec,
+            trimEndSec: nextTrimEndSec,
+            variants: nextVariants,
+          };
+        }),
       };
       params.loadProject(autoDetectAndApplyACappellaScaleToProject(mergedProj, params.language ?? 'fr'));
       return;

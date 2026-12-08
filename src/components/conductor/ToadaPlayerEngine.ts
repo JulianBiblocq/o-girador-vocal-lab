@@ -13,6 +13,7 @@ import {
 import { HarmonyPlayerEngine } from '../../audio/harmony/HarmonyPlayerEngine';
 import {
   ToadaTimelineClock,
+  buildClockSlotSegments,
   computeMaxPatternPreT1Sec,
   computeSlotsMeasureLayout,
   hasSlot0AnacrusisLeadIn,
@@ -21,6 +22,7 @@ import {
 import { schedulePatternVoice, type ScheduledVoiceResult } from './toadaVoiceScheduler';
 import { getActiveBackingTrack } from '../../utils/backingTrackStorage';
 import { scheduleBackingTrackOnContext, type BackingTrackPlaybackHandle } from '../../audio/BackingTrackEngine';
+import { resolveConductorSlotTargetBpm } from '../../utils/slotEffectiveBpmResolver';
 import type { ConductorLoopRange } from './ConductorBackingAndLoopBar';
 
 export { hasSlot0AnacrusisLeadIn };
@@ -52,8 +54,8 @@ export class ToadaPlayerEngine {
     const clampedBpm = this.clock.getLiveBpm();
     this.activeVoices.forEach((v) => {
       try {
-        const baseBpm = v.scheduledBpm > 20 ? v.scheduledBpm : (v.recordedBpm ?? clampedBpm);
-        const liveRatio = Math.max(0.5, Math.min(2.0, clampedBpm / baseBpm));
+        const baseLiveBpm = v.scheduledLiveBpm > 20 ? v.scheduledLiveBpm : (v.recordedBpm ?? clampedBpm);
+        const liveRatio = Math.max(0.5, Math.min(2.0, clampedBpm / baseLiveBpm));
         v.source.playbackRate.setValueAtTime(liveRatio, now);
       } catch {
         /* source déjà arrêtée */
@@ -67,7 +69,8 @@ export class ToadaPlayerEngine {
     outputDeviceId?: string,
     onProgress?: (slotIndex: number) => void,
     onComplete?: () => void,
-    loopRange?: ConductorLoopRange
+    loopRange?: ConductorLoopRange,
+    initialLiveBpm?: number
   ): Promise<void> {
     this.stop();
     stopAllActiveAudioEngines('conductor-player');
@@ -93,9 +96,14 @@ export class ToadaPlayerEngine {
       : allLayouts;
     if (this.layouts.length === 0) this.layouts = allLayouts;
 
+    const projectBpm = project.bpm || DEFAULT_TOADA_BPM;
+    const startLiveBpm = initialLiveBpm && initialLiveBpm > 20 ? initialLiveBpm : projectBpm;
     const firstStartMeasure = this.layouts[0]?.startMeasure ?? 1;
     const initMeasure = firstStartMeasure === 1 && hasSlot0AnacrusisLeadIn(project) ? 0 : firstStartMeasure;
-    this.clock.init(ctx.currentTime + 0.08, project.bpm || DEFAULT_TOADA_BPM, beatsPerMeasure, initMeasure);
+    this.clock.init(ctx.currentTime + 0.08, startLiveBpm, beatsPerMeasure, initMeasure, {
+      projectBpm,
+      slotSegments: buildClockSlotSegments(project, allLayouts, projectBpm),
+    });
     const m1Time = this.clock.getTimeAtMeasure(firstStartMeasure);
     this.backingHandle = scheduleBackingTrackOnContext(ctx, getActiveBackingTrack(project.id), m1Time, this.clock.getLiveBpm());
 
@@ -118,7 +126,8 @@ export class ToadaPlayerEngine {
     if (!this.ctx || !this.isRunning) return;
     const now = this.ctx.currentTime;
     const liveBpm = this.clock.getLiveBpm();
-    const measureDur = this.clock.getMeasureDurationSec();
+    const projectBpm = project.bpm || DEFAULT_TOADA_BPM;
+    const measureDur = this.clock.getMeasureDurationSec(this.layouts[0]?.startMeasure ?? 1);
     const maxPreT1Sec = computeMaxPatternPreT1Sec(project, this.layouts, liveBpm, beatsPerMeasure);
     const scheduleHorizonSec = Math.max(measureDur + 0.25, maxPreT1Sec + 0.25);
 
@@ -131,6 +140,7 @@ export class ToadaPlayerEngine {
       if (!this.scheduledSlots.has(layout.slotIndex) && slotT1Time <= now + scheduleHorizonSec) {
         this.scheduledSlots.add(layout.slotIndex);
         const slot = project.slots[layout.slotIndex];
+        const slotTargetBpm = resolveConductorSlotTargetBpm(slot, project.patterns, projectBpm, liveBpm);
         const pux = project.patterns.find((p) => p.id === slot.puxadorPatternId);
         const coro = project.patterns.find((p) => p.id === slot.coroPatternId);
         const shiftSt = project.previewListenTarget === 'sung' ? 0 : (project.transpositionSemitones ?? project.toadaMeta?.transpositionSemitones ?? 0);
@@ -143,6 +153,7 @@ export class ToadaPlayerEngine {
             voiceTuningRenderMode: renderMode,
             referencePitchHz: refHz,
             beatsPerMeasure,
+            targetBpm: slotTargetBpm,
           });
           if (v) this.activeVoices.push(v);
         }
@@ -152,6 +163,7 @@ export class ToadaPlayerEngine {
             voiceTuningRenderMode: renderMode,
             referencePitchHz: refHz,
             beatsPerMeasure,
+            targetBpm: slotTargetBpm,
           });
           if (v) this.activeVoices.push(v);
         }
@@ -159,8 +171,8 @@ export class ToadaPlayerEngine {
         const patHarmony = pux?.harmonyGrid || coro?.harmonyGrid || project.globalHarmonyGrid;
         if (project.harmonyConfig?.enabled && patHarmony) {
           this.harmonyEngine.schedule(this.ctx, this.ctx.destination, {
-            grid: patHarmony, bpm: liveBpm, beatsPerMeasure, measuresCount: layout.measuresInSlot,
-            startTime: slotT1Time, totalDurationSec: layout.measuresInSlot * beatsPerMeasure * (60 / liveBpm),
+            grid: patHarmony, bpm: slotTargetBpm, beatsPerMeasure, measuresCount: layout.measuresInSlot,
+            startTime: slotT1Time, totalDurationSec: layout.measuresInSlot * beatsPerMeasure * (60 / slotTargetBpm),
             hasAnacrusis: false, t1OffsetSec: 0, append: true, pitchShiftSemitones: shiftSt,
             referencePitchHz: refHz, vocalTuningCents: project.vocalTuningCents, voiceTuningRenderMode: renderMode,
             profile: project.harmonyConfig.profile, volume: project.harmonyConfig.volume, muteBass: project.harmonyConfig.muteBass,

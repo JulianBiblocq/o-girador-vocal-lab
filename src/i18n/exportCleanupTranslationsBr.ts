@@ -14,6 +14,7 @@ export const exportCleanupTranslationsBr: ExportCleanupTranslations = {
   exportCreateNewBtn: 'Criar nova música ({repLabel})',
   exportNewSongTitleLabel: 'Título da música :',
   exportLinkedToadaBadge: 'Toada associada',
+  exportEmptyShellBadge: 'Música vazia',
   exportIntegrateConfirmBtn: 'Integrar nesta música',
   exportStayInCantadorBtn: 'Ficar no Cantador',
   exportOpenInSequenciadorBtn: 'Ver a música no Sequenciador',

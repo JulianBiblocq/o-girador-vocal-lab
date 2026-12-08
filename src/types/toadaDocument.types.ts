@@ -20,6 +20,7 @@ export interface ToadaDocument {
   rythme?: string;
   annee?: number;
   lienSequenceurId?: string;
+  sequenciadorPresetIsEmptyShell?: boolean;
   audioUrl?: string;
   videoUrl?: string;
   fileUrl?: string;

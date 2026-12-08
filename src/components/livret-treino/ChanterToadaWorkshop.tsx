@@ -22,6 +22,7 @@ import { resolveProjectDualScale, transposeVocalSteps } from '../../utils/scaleT
 import { sanitizePitchHz } from '../../utils/pitchHzContract';
 import { getBeatsPerMeasure } from '../../utils/musicalMath';
 import { resolvePatternRecordedBpm } from '../../utils/patternAudioGeometry';
+import { resolvePatternSectionTargetBpm } from '../../utils/slotEffectiveBpmResolver';
 import { registerTreinoKillSwitch } from '../../audio/maracatuVocalGameEngine';
 import { HarmonyProfileSelector } from '../common/HarmonyProfileSelector';
 import { DEFAULT_HARMONY_CONFIG } from '../../types/harmony.types';
@@ -59,7 +60,9 @@ export const ChanterToadaWorkshop: React.FC = () => {
     return { id: p.id, name: p.name, role: p.role, badge: m.tier100 ? '[100%]' : m.tier88 ? '[88%]' : m.tier75 ? '[75%]' : '' };
   }), [project.id, project.patterns, patternMastery]);
 
-  const baseBpm = project.bpm || project.toadaMeta?.bpmDefaut || 88, bpm = Math.max(30, Math.round(baseBpm * speedRatio));
+  const globalBpm = project.bpm || project.toadaMeta?.bpmDefaut || 88;
+  const baseBpm = resolvePatternSectionTargetBpm(activePattern, globalBpm);
+  const bpm = Math.max(30, Math.round(baseBpm * speedRatio));
   const recordedBpm = resolvePatternRecordedBpm(activePattern, baseBpm);
   const beatsPerMeasure = getBeatsPerMeasure(project.timeSignature), beatDur = 60 / bpm, measuresCount = activePattern.measuresCount;
   const hasAnac = activePattern.hasAnacrusis !== false, totalDurationSec = (hasAnac ? 1 + measuresCount : measuresCount) * beatsPerMeasure * beatDur;

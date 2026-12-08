@@ -12,6 +12,7 @@ import { useLanguage } from '../../i18n/LanguageContext';
 import { resolveProjectDualScale } from '../../utils/scaleTranspositionHelper';
 import { cleanHtmlText } from '../../utils/htmlLyricsHelper';
 import { resolvePatternPlaybackBuffer } from '../../utils/patternAudioGeometry';
+import { resolvePatternSectionTargetBpm } from '../../utils/slotEffectiveBpmResolver';
 import { getOrComputeTroupeTransposedPCM } from '../../audio/formantPreservingPitchShifter';
 import { computeStudentWsolaRatios, stretchPcmWsola } from '../../audio/wsolaTimeStretcher';
 import { getSharedAudioContext, registerAudioKillSwitch, stopAllActiveAudioEngines } from '../../audio/sharedAudioContext';
@@ -41,7 +42,7 @@ export const StudentToadaSheetPanel: React.FC = () => {
   const srcRef = useRef<AudioBufferSourceNode | null>(null);
 
   const dualScale = useMemo(() => resolveProjectDualScale(project, language), [project, language]);
-  const bpm = project.bpm || project.toadaMeta?.bpmDefaut || 88;
+  const globalBpm = project.bpm || project.toadaMeta?.bpmDefaut || 88;
   const measureSuffix = isBr ? 'C' : 'M';
 
   const stopPhrase = () => {
@@ -62,14 +63,15 @@ export const StudentToadaSheetPanel: React.FC = () => {
     const key = `${pat.id}_${speedRatio}`;
     if (playingKey === key) { stopPhrase(); return; }
     stopPhrase(); stopAllActiveAudioEngines('student-sheet-player');
-    const resolved = resolvePatternPlaybackBuffer(pat, bpm, { fallbackSampleRate: recordedSampleRate });
+    const patTargetBpm = resolvePatternSectionTargetBpm(pat, globalBpm);
+    const resolved = resolvePatternPlaybackBuffer(pat, patTargetBpm, { fallbackSampleRate: recordedSampleRate });
     if (!resolved || resolved.pcm.length === 0) return;
     const { pcm: basePcm, sampleRate, trimStartSec, trimEndSec, recordedBpm } = resolved;
     const startIdx = Math.max(0, Math.floor(trimStartSec * sampleRate));
     const endIdx = trimEndSec > trimStartSec ? Math.min(basePcm.length, Math.floor(trimEndSec * sampleRate)) : basePcm.length;
     const sliced = basePcm.subarray(startIdx, Math.max(startIdx + 1, endIdx));
     const troupePcm = dualScale.transpositionSemitones !== 0 ? getOrComputeTroupeTransposedPCM(sliced, sampleRate, dualScale.transpositionSemitones) : sliced;
-    const { timeScaleRatio } = computeStudentWsolaRatios(recordedBpm, bpm, speedRatio);
+    const { timeScaleRatio } = computeStudentWsolaRatios(recordedBpm, patTargetBpm, speedRatio);
     const finalPcm = Math.abs(timeScaleRatio - 1.0) >= 0.002
       ? stretchPcmWsola(troupePcm, sampleRate, timeScaleRatio, 0.005)
       : troupePcm;
@@ -91,7 +93,7 @@ export const StudentToadaSheetPanel: React.FC = () => {
             <h2 className="font-cactus text-base sm:text-lg font-bold uppercase tracking-wider text-theme-ink">{project.toadaMeta?.titre || project.title || t('studentSheetTitle')}</h2>
           </div>
           <div className="flex items-center gap-2 flex-wrap font-mono text-xs">
-            <span className="px-2.5 py-1 cordel-card-sm rounded font-black inline-flex items-center gap-1.5 text-theme-ink"><Drum className="w-3.5 h-3.5 text-[#9a3412] dark:text-amber-300" /><span>{bpm} BPM</span></span>
+            <span className="px-2.5 py-1 cordel-card-sm rounded font-black inline-flex items-center gap-1.5 text-theme-ink"><Drum className="w-3.5 h-3.5 text-[#9a3412] dark:text-amber-300" /><span>{globalBpm} BPM</span></span>
             <span className="px-2.5 py-1 cordel-card-sm rounded font-black inline-flex items-center gap-1.5 text-theme-ink"><Music2 className="w-3.5 h-3.5 text-[#0f766e] dark:text-teal-300" /><span>{dualScale.troupeScaleLabel}</span></span>
           </div>
         </div>
@@ -112,12 +114,15 @@ export const StudentToadaSheetPanel: React.FC = () => {
         <div className="flex flex-col gap-2 pt-1">
           {project.patterns.map((pat) => {
             const isPux = pat.role === 'puxador', cleanText = formatCleanLyric(pat.assignedLyricsText, pat.name);
-            const hasAudio = Boolean(resolvePatternPlaybackBuffer(pat, bpm, { fallbackSampleRate: recordedSampleRate })?.pcm?.length);
+            const patTargetBpm = resolvePatternSectionTargetBpm(pat, globalBpm);
+            const showPatBpmBadge = Math.round(patTargetBpm) !== Math.round(globalBpm);
+            const hasAudio = Boolean(resolvePatternPlaybackBuffer(pat, patTargetBpm, { fallbackSampleRate: recordedSampleRate })?.pcm?.length);
             const isPlay100 = playingKey === `${pat.id}_1`, isPlay75 = playingKey === `${pat.id}_0.75`;
             return (
               <div key={pat.id} className="cordel-card-sm p-2.5 rounded flex flex-wrap items-center justify-between gap-2.5">
                 <div className="flex items-start gap-2.5 min-w-0 flex-1">
                   <span className={`px-2 py-0.5 text-[10px] font-mono font-black uppercase rounded text-white shrink-0 mt-0.5 ${isPux ? 'bg-[#9a3412]' : 'bg-[#0f766e]'}`}>{isPux ? t('rolePuxador') : t('roleCoro')}</span>
+                  {showPatBpmBadge && <span className="px-1.5 py-0.5 text-[10px] font-mono font-bold rounded bg-amber-500/20 text-[#9a3412] dark:text-amber-300 shrink-0 mt-0.5">{Math.round(patTargetBpm)} BPM</span>}
                   <div className="flex flex-col min-w-0">
                     <span className="font-serif text-sm sm:text-base text-theme-ink leading-snug">{cleanText || t('studentNoLyricsYet')}</span>
                     {shouldDisplayPhoneticLine(cleanText, pat.assignedPhoneticText) && <span className="text-[11px] font-mono italic text-[var(--cordel-secondary-text)]">[Phon.] {pat.assignedPhoneticText}</span>}

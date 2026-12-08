@@ -25,7 +25,17 @@ export function useProjectBatchActions(
   applyScope: MetricApplyScope,
   selectedPatternIds: string[]
 ) {
-  const updateScopedBpm = useCallback((bpm: number) => setProjectWithHistory((prev) => batchUpdateProjectBpm(prev, applyScope, selectedPatternIds, bpm)), [setProjectWithHistory, applyScope, selectedPatternIds]);
+  const updateScopedBpm = useCallback(
+    (
+      bpm: number,
+      scopeOverride?: MetricApplyScope,
+      options?: { preserveProjectMasterBpm?: boolean }
+    ) =>
+      setProjectWithHistory((prev) =>
+        batchUpdateProjectBpm(prev, scopeOverride ?? applyScope, selectedPatternIds, bpm, options)
+      ),
+    [setProjectWithHistory, applyScope, selectedPatternIds]
+  );
   const updateScopedMeasuresCount = useCallback((count: 1 | 2 | 3 | 4) => setProjectWithHistory((prev) => batchUpdateProjectMeasures(prev, applyScope, selectedPatternIds, count)), [setProjectWithHistory, applyScope, selectedPatternIds]);
   const updateScopedHasAnacrusis = useCallback((has: boolean) => setProjectWithHistory((prev) => batchUpdateProjectAnacrusis(prev, applyScope, selectedPatternIds, has)), [setProjectWithHistory, applyScope, selectedPatternIds]);
   const updateScopedReferencePitch = useCallback((p: string) => setProjectWithHistory((prev) => batchUpdateProjectPitch(prev, applyScope, selectedPatternIds, p)), [setProjectWithHistory, applyScope, selectedPatternIds]);

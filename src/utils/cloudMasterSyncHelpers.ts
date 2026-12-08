@@ -15,9 +15,12 @@ import {
 import { freezeRecordedBpmOnProjectPatterns } from './sequenciadorMasterLock';
 import { LEGACY_DEFAULT_TOADA_ID } from './toadaPackIdResolver';
 import { normalizeSongTitle } from './varalSongFilter';
+import { isEmptySequenciadorPreset } from './sequenciadorPresetStateDetector';
+import { isPatternSectionTempoDivergent } from './slotEffectiveBpmResolver';
 
 export interface CloudMasterSnapshot {
   officialBpm?: number;
+  isEmptyShell?: boolean;
   troupeKey?: string;
   sungKey?: string;
   transpositionSemitones?: number;
@@ -49,6 +52,20 @@ export function extractMasterMetadataFromPresetDoc(
     return null;
   }
   const parsed = parseSequenciadorPresetData(rawDoc.data);
+  const toadaDocId = typeof rawDoc.toadaDocId === 'string' && rawDoc.toadaDocId.trim()
+    ? rawDoc.toadaDocId.trim()
+    : (typeof parsed?.metadata?.toadaDocId === 'string' && parsed.metadata.toadaDocId.trim() ? parsed.metadata.toadaDocId.trim() : undefined);
+
+  if (isEmptySequenciadorPreset(rawDoc, parsed)) {
+    return {
+      officialBpm: undefined,
+      isEmptyShell: true,
+      lienSequenceurId: presetId,
+      toadaDocId,
+      source: 'preset',
+    };
+  }
+
   const meta = parsed?.metadata && typeof parsed.metadata === 'object' ? parsed.metadata : {};
   const officialBpm = toValidBpm(rawDoc.bpm ?? meta.officialBpm ?? parsed?.bpm);
   const troupeKey = typeof rawDoc.troupeKey === 'string' && rawDoc.troupeKey.trim()
@@ -63,12 +80,10 @@ export function extractMasterMetadataFromPresetDoc(
     meta.packTranspositionSemitones ??
     parsed?.vocalTransposeSteps
   );
-  const toadaDocId = typeof rawDoc.toadaDocId === 'string' && rawDoc.toadaDocId.trim()
-    ? rawDoc.toadaDocId.trim()
-    : (typeof meta.toadaDocId === 'string' && meta.toadaDocId.trim() ? meta.toadaDocId.trim() : undefined);
 
   return {
     officialBpm,
+    isEmptyShell: false,
     troupeKey,
     sungKey,
     transpositionSemitones,
@@ -129,18 +144,35 @@ export function applyCloudMasterSnapshotToProject(
     changed = true;
   }
 
-  const nextBpm = toValidBpm(snapshot.officialBpm);
+  if (snapshot.source === 'preset') {
+    const nextEmptyFlag = Boolean(snapshot.isEmptyShell);
+    if (Boolean(nextProj.toadaMeta?.sequenciadorPresetIsEmptyShell) !== nextEmptyFlag) {
+      nextProj = {
+        ...nextProj,
+        toadaMeta: { ...(nextProj.toadaMeta || {}), sequenciadorPresetIsEmptyShell: nextEmptyFlag },
+      };
+      changed = true;
+    }
+  }
+
+  const nextBpm = snapshot.isEmptyShell ? undefined : toValidBpm(snapshot.officialBpm);
   if (nextBpm && Math.round(nextBpm) !== Math.round(nextProj.bpm || 88)) {
     const frozenPatterns = freezeRecordedBpmOnProjectPatterns(nextProj.patterns || [], nextProj.bpm || nextBpm);
     nextProj = {
       ...nextProj,
       bpm: nextBpm,
       toadaMeta: { ...(nextProj.toadaMeta || {}), bpmDefaut: nextBpm },
-      patterns: frozenPatterns.map((pattern) => ({
-        ...pattern,
-        bpm: nextBpm,
-        baseBpm: nextBpm,
-      })),
+      patterns: frozenPatterns.map((pattern) => {
+        const refPatBpm = pattern.recordedBpm ?? pattern.bpm ?? pattern.baseBpm;
+        if (isPatternSectionTempoDivergent(refPatBpm, nextBpm)) {
+          return pattern;
+        }
+        return {
+          ...pattern,
+          bpm: nextBpm,
+          baseBpm: nextBpm,
+        };
+      }),
     };
     changed = true;
   }

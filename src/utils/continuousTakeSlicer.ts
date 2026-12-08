@@ -30,12 +30,21 @@ function computeWindowRms(pcm: Float32Array, sampleRate: number, startSec: numbe
 }
 
 function prepareContinuousSlices(
-  project: ToadaProject, targetRole: VocalRole, fullPCM: Float32Array, sampleRate: number, preM0MarginSec: number
+  project: ToadaProject,
+  targetRole: VocalRole,
+  fullPCM: Float32Array,
+  sampleRate: number,
+  preM0MarginSec: number,
+  takeBpm?: number
 ): Map<string, PreparedPatternSlice> {
-  const bpm = project.bpm || 88, beatsPerMeasure = getBeatsPerMeasure(project.timeSignature);
+  const bpm =
+    typeof takeBpm === 'number' && Number.isFinite(takeBpm) && takeBpm > 20
+      ? takeBpm
+      : (project.bpm || 88);
+  const beatsPerMeasure = getBeatsPerMeasure(project.timeSignature);
   const beatDuration = 60 / bpm, measureDuration = beatsPerMeasure * beatDuration;
   const defaultRes = getDefaultBeatResolutions(project.timeSignature);
-  const timeline = buildConductorRoleTimeline(project, targetRole, preM0MarginSec);
+  const timeline = buildConductorRoleTimeline(project, targetRole, preM0MarginSec, undefined, bpm);
   const occurrencesByPatId = new Map<string, RoleTimelineItem[]>();
   for (const item of timeline) {
     if (item.isRoleGap || !item.patternId) continue;
@@ -96,7 +105,7 @@ function applyMelodicToSlicedPattern(prep: PreparedPatternSlice, melodic: Extrac
   const activeVarKey = pat.activeVariantKey || 'spd100_pit0';
   const updatedVariant = { ...(pat.variants?.[activeVarKey] || {}), recordingResult: recResult, t1OffsetSec, trimStartSec, trimEndSec, anacrusisSteps: melodic.anacrusisSteps, mainSteps: melodic.mainSteps, pitchCurve: melodic.pitchCurve };
   return {
-    ...pat, recordedBpm: bpm, bpm, baseBpm: pat.baseBpm ?? bpm, recordingResult: recResult, rawAudioSamples: melodic.cleanPCM, rawPitchCurve: melodic.pitchCurve,
+    ...pat, recordedBpm: bpm, bpm, baseBpm: bpm, recordingResult: recResult, rawAudioSamples: melodic.cleanPCM, rawPitchCurve: melodic.pitchCurve,
     t1OffsetSec, trimStartSec, trimEndSec, anacrusisSteps: melodic.anacrusisSteps, mainSteps: melodic.mainSteps, pitchCurve: melodic.pitchCurve,
     pack: melodic.pack ? { ...melodic.pack, metadata: { ...melodic.pack.metadata, bpm } } : melodic.pack, timeAnchors: effectiveAnchors ?? pat.timeAnchors, grooveOffsetSec: melodic.grooveOffsetSec, alphaRubato: melodic.alphaRubato,
     analysisFingerprint, midiLocked: true, isMidiInitialized: true, hasCanonicalAlignment: true,
@@ -104,14 +113,28 @@ function applyMelodicToSlicedPattern(prep: PreparedPatternSlice, melodic: Extrac
   };
 }
 
-export function sliceContinuousTake(project: ToadaProject, targetRole: VocalRole, fullPCM: Float32Array, sampleRate: number, preM0MarginSec = 0): SlicedTakeResult {
-  const prepared = prepareContinuousSlices(project, targetRole, fullPCM, sampleRate, preM0MarginSec);
+export function sliceContinuousTake(
+  project: ToadaProject,
+  targetRole: VocalRole,
+  fullPCM: Float32Array,
+  sampleRate: number,
+  preM0MarginSec = 0,
+  takeBpm?: number
+): SlicedTakeResult {
+  const prepared = prepareContinuousSlices(project, targetRole, fullPCM, sampleRate, preM0MarginSec, takeBpm);
   const updatedPatterns = project.patterns.map((pat) => { const prep = prepared.get(pat.id); return prep ? applyMelodicToSlicedPattern(prep, extractPatternMelodicData(prep.extractParams)) : pat; });
   return { updatedPatterns, processedCount: prepared.size };
 }
 
-export async function sliceContinuousTakeAsync(project: ToadaProject, targetRole: VocalRole, fullPCM: Float32Array, sampleRate: number, preM0MarginSec = 0): Promise<SlicedTakeResult> {
-  const prepared = prepareContinuousSlices(project, targetRole, fullPCM, sampleRate, preM0MarginSec);
+export async function sliceContinuousTakeAsync(
+  project: ToadaProject,
+  targetRole: VocalRole,
+  fullPCM: Float32Array,
+  sampleRate: number,
+  preM0MarginSec = 0,
+  takeBpm?: number
+): Promise<SlicedTakeResult> {
+  const prepared = prepareContinuousSlices(project, targetRole, fullPCM, sampleRate, preM0MarginSec, takeBpm);
   const melodicByPatId = new Map<string, ExtractMelodicResult>();
   for (const [patId, prep] of prepared.entries()) melodicByPatId.set(patId, await extractMelodicDataInWorker(prep.extractParams));
   const updatedPatterns = project.patterns.map((pat) => { const prep = prepared.get(pat.id), mel = melodicByPatId.get(pat.id); return prep && mel ? applyMelodicToSlicedPattern(prep, mel) : pat; });

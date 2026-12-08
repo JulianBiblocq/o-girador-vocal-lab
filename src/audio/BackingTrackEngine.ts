@@ -11,6 +11,26 @@ export interface BackingTrackPlaybackHandle {
   stop: () => void;
 }
 
+/** Écart relatif maximal (`30 %`) toléré avant suspension automatique du bounce percussif en prise lente. */
+export const MAX_BACKING_VARISPEED_DIVERGENCE_RATIO = 0.30;
+
+/**
+ * Indique si le bounce percussif doit être suspendu pendant une prise au tempo `takeBpm`
+ * pour éviter une distorsion varispeed extrême (ex. `110 BPM` lu à `55 BPM` = `-12 ST`).
+ */
+export function shouldSuspendBackingTrackForTakeTempo(
+  takeBpm: number,
+  referenceBpm?: number | null
+): boolean {
+  if (!Number.isFinite(takeBpm) || takeBpm <= 20) {
+    return false;
+  }
+  if (typeof referenceBpm !== 'number' || !Number.isFinite(referenceBpm) || referenceBpm <= 20) {
+    return false;
+  }
+  return Math.abs(takeBpm - referenceBpm) / referenceBpm > MAX_BACKING_VARISPEED_DIVERGENCE_RATIO;
+}
+
 export function computeBackingVarispeedRate(currentBpm: number, referenceBpm: number): number {
   const ref = referenceBpm > 20 ? referenceBpm : currentBpm || 88;
   const cur = currentBpm > 20 ? currentBpm : ref;

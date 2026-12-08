@@ -26,6 +26,7 @@ export interface ContinuousLiveStatus {
 export interface ContinuousRecordParams {
   project: ToadaProject; targetRole: VocalRole; engine: MetronomeEngine; recorder: VocalRecorderEngine;
   listeningMode: ListeningMode; selectedDeviceId: string; selectedOutputDeviceId: string;
+  takeBpm?: number;
   counterRoleCueEnabled?: boolean;
   onPrompterUpdate: (info: ContinuousPrompterSlotInfo) => void;
   onComplete: (pcm: Float32Array, sampleRate: number, marginBeforeM0Sec: number) => void;
@@ -48,19 +49,32 @@ export class ContinuousTakeSession {
   }
 
   public async start(params: ContinuousRecordParams): Promise<void> {
-    const { project, targetRole, engine, recorder, selectedDeviceId, selectedOutputDeviceId, counterRoleCueEnabled = true, onPrompterUpdate, onComplete } = params;
+    const {
+      project, targetRole, engine, recorder, selectedDeviceId, selectedOutputDeviceId,
+      takeBpm, counterRoleCueEnabled = true, onPrompterUpdate, onComplete,
+    } = params;
     this.stop(recorder, engine);
     this.isRunning = true;
 
     const ctx = await engine.initContext();
     this.ctxRef = ctx;
     const sampleRate = await recorder.prepare(ctx, selectedDeviceId);
+    const effectiveTakeBpm =
+      typeof takeBpm === 'number' && Number.isFinite(takeBpm) && takeBpm > 20
+        ? takeBpm
+        : (project.bpm || 88);
     const beatsPerMeasure = getBeatsPerMeasure(project.timeSignature);
-    const beatDuration = 60 / (project.bpm || 88), measureDurationSec = beatsPerMeasure * beatDuration;
+    const beatDuration = 60 / effectiveTakeBpm, measureDurationSec = beatsPerMeasure * beatDuration;
     this.beatDurSec = beatDuration;
 
     const marginBeforeM0Sec = 0.6;
-    const timeline = buildConductorRoleTimeline(project, targetRole, 0, CONTINUOUS_LEAD_IN_MEASURES);
+    const timeline = buildConductorRoleTimeline(
+      project,
+      targetRole,
+      0,
+      CONTINUOUS_LEAD_IN_MEASURES,
+      effectiveTakeBpm
+    );
     const lastItem = timeline[timeline.length - 1];
     const songMeasuresCount = lastItem ? (lastItem.startMeasure - 1) + lastItem.measuresCount : 0;
     const totalGridMeasures = CONTINUOUS_LEAD_IN_MEASURES + songMeasuresCount;
@@ -72,7 +86,16 @@ export class ContinuousTakeSession {
     this.m0StartTime = audioCtxStart + marginBeforeM0Sec;
     const latencySec = getSavedLatencyOffsetMs(buildDeviceSignature(selectedDeviceId, selectedOutputDeviceId, sampleRate)) / 1000;
     recorder.start(this.m0StartTime - latencySec, totalTakeSec);
-    if (counterRoleCueEnabled) this.cueHandle = scheduleContinuousCounterRole(ctx, project, targetRole, audioCtxStart, marginBeforeM0Sec);
+    if (counterRoleCueEnabled) {
+      this.cueHandle = scheduleContinuousCounterRole(
+        ctx,
+        project,
+        targetRole,
+        audioCtxStart,
+        marginBeforeM0Sec,
+        effectiveTakeBpm
+      );
+    }
 
     const callInBeats = new Set<number>(), sungBeats = new Set<number>();
     timeline.forEach((item, idx) => {

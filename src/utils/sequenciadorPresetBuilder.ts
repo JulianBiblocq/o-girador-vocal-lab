@@ -7,10 +7,13 @@
 import type { ToadaProject } from '../types/toadaProject.types';
 import { freezePatternRecordedBpm, hasPatternRecordedAudio } from './sequenciadorMasterLock';
 import { sanitizeVocalStepsInvariants } from './vocalStepInvariants';
+import { isEmptySequenciadorPreset } from './sequenciadorPresetStateDetector';
+import { resolveVocalTrackAssignments } from './sequenciadorVocalPlacementHelper';
+import { isPatternSectionTempoDivergent } from './slotEffectiveBpmResolver';
 
 export interface SamambaiaMorceauSummary {
   id: string; name: string; bpm: number; ritmo?: string; nacao?: string;
-  toadaPackId?: string; hasVocalToada: boolean; updatedAt?: number;
+  toadaPackId?: string; hasVocalToada: boolean; isEmptyShell?: boolean; updatedAt?: number;
   rawDoc?: Record<string, any>; parsedPreset?: Record<string, any>;
 }
 
@@ -55,10 +58,15 @@ function convertStepsForSequenciador(rawSteps: any[] = [], count: number, roleSy
 }
 
 export function injectToadaPackIntoSequenciadorPreset(
-  existingPreset: Record<string, any> | null, toadaPack: Record<string, any>, sequenciadorBpm: number, presetId?: string
+  existingPreset: Record<string, any> | null,
+  toadaPack: Record<string, any>,
+  sequenciadorBpm: number,
+  presetId?: string,
+  options?: { isEmptyShell?: boolean }
 ): Record<string, any> {
   const masterBpm = Math.max(30, Math.round(Number(sequenciadorBpm || existingPreset?.bpm || 96)));
   const base = existingPreset ? JSON.parse(JSON.stringify(existingPreset)) : { bpm: masterBpm, timeSig: toadaPack.timeSignature || '4/4', totalMeasures: 8, tracks: [], metadata: {} };
+  const isEmptyTarget = options?.isEmptyShell ?? (!existingPreset || isEmptySequenciadorPreset(null, existingPreset));
   const rawSlots: any[] = toadaPack.slots || toadaPack.arrangementSlots || [], rawPatterns: any[] = toadaPack.patterns || [];
   const baseId = Date.now() + 10000, patIdMap = new Map<string, number>();
   rawPatterns.forEach((p, idx) => patIdMap.set(p.id, baseId + idx * 1000));
@@ -72,9 +80,23 @@ export function injectToadaPackIntoSequenciadorPreset(
   const cycleMeasures = conductorSlots.reduce((acc, s) => acc + s.advanceMeasures, 0);
   const nextTotal = Math.max(Number(base.totalMeasures) || 8, cycleMeasures || 8);
   const packIgnorePitch = Boolean(toadaPack.ignoreMelodyPitch ?? (toadaPack.sequenciadorExportMode === 'rhythm_only')), shiftSt = Number(toadaPack.transpositionSemitones ?? 0);
+  const padArr = <T>(arr: T[] | undefined, fill: T): T[] => Array.from({ length: nextTotal }, (_, i) => (Array.isArray(arr) && arr[i] !== undefined ? arr[i] : fill));
+  const resolvedMeasureBpms = isEmptyTarget ? Array(nextTotal).fill(masterBpm) : padArr(base.measureBpms, masterBpm);
+  const baseTracks = Array.isArray(base.tracks) ? base.tracks : [];
+  const vocalAssignmentsMap = resolveVocalTrackAssignments({
+    baseTracks,
+    conductorSlots,
+    rawPatterns,
+    patIdMap,
+    resolvedMeasureBpms,
+    existingMeasureBpmsCount: Array.isArray(base.measureBpms) ? base.measureBpms.length : nextTotal,
+    nextTotal,
+    masterBpm,
+    isEmptyTarget,
+  });
 
   // Continuité du Baque : bouclage des measureAssignments des pistes d'instruments (< 10) jusqu'à nextTotal
-  const baqueTracks = (Array.isArray(base.tracks) ? base.tracks : []).filter((t: any) => t && t.instrumentIdx !== 10 && t.instrumentIdx !== 11).map((t: any) => ({
+  const baqueTracks = baseTracks.filter((t: any) => t && t.instrumentIdx !== 10 && t.instrumentIdx !== 11).map((t: any) => ({
     ...t,
     patterns: (t.patterns || []).map((ptn: any) => {
       const prev: boolean[] = Array.isArray(ptn.measureAssignments) ? ptn.measureAssignments.map(Boolean) : [];
@@ -89,16 +111,10 @@ export function injectToadaPackIntoSequenciadorPreset(
     const ignorePitch = p.ignoreMelodyPitch !== undefined ? Boolean(p.ignoreMelodyPitch) : packIgnorePitch;
     const mainConv = convertStepsForSequenciador(p.mainSteps || [], stepsCount + 4, roleSym, ignorePitch), preConv = convertStepsForSequenciador(p.anacrusisSteps || [], 16, roleSym, ignorePitch);
     const hasAudio = Boolean(p.audioUrl), t1Off = Number(p.t1OffsetSec ?? 0), trimStart = Number(p.trimStartSec ?? 0), trimEnd = Number(p.trimEndSec ?? 0);
-    const startOff = trimStart - t1Off, anacSec = Math.max(0, -startOff), assign = Array(nextTotal).fill(false);
-    let curM = 0;
-    for (const slot of conductorSlots) {
-      if (!slot.isSilenceSlot && (role === 'puxador' ? slot.puxadorPatternId : slot.coroPatternId) === numId) {
-        for (let m = curM; m < curM + slot.advanceMeasures && m < nextTotal; m++) assign[m] = true;
-      }
-      curM += slot.advanceMeasures;
-    }
+    const startOff = trimStart - t1Off, anacSec = Math.max(0, -startOff);
+    const assign = vocalAssignmentsMap.get(p.id) ?? Array(nextTotal).fill(false);
     return {
-      id: numId, name: p.name || (role === 'coro' ? 'Coro' : 'Puxador'), steps: stepsCount,
+      id: numId, cantadorPatternId: p.id, name: p.name || (role === 'coro' ? 'Coro' : 'Puxador'), steps: stepsCount,
       activeSteps: mainConv.activeSteps.slice(0, stepsCount), notes: mainConv.notes.slice(0, stepsCount), lyrics: mainConv.lyrics.slice(0, stepsCount), volumes: mainConv.volumes.slice(0, stepsCount), decays: mainConv.decays.slice(0, stepsCount),
       tailActiveSteps: mainConv.activeSteps.slice(stepsCount, stepsCount + 4), tailNotes: mainConv.notes.slice(stepsCount, stepsCount + 4), tailLyrics: mainConv.lyrics.slice(stepsCount, stepsCount + 4),
       preRollActiveSteps: preConv.activeSteps, preRollNotes: preConv.notes, preRollLyrics: preConv.lyrics, preRollVolumes: preConv.volumes, preRollDecays: preConv.decays,
@@ -109,15 +125,14 @@ export function injectToadaPackIntoSequenciadorPreset(
   });
 
   const makeVocalTrack = (id: number, instIdx: number, pats: any[]) => ({ id, instrumentIdx: instIdx, patterns: pats, selectedPatternId: pats[0]?.id ?? 0, isMute: false, isSolo: false, isHidden: false, volumeVal: 80, reverbVal: 0, panVal: 0, pan: 0, tuning: 0, fxSends: { reverb: 0, distortion: 0 } });
-  const padArr = <T>(arr: T[] | undefined, fill: T): T[] => Array.from({ length: nextTotal }, (_, i) => (Array.isArray(arr) && arr[i] !== undefined ? arr[i] : fill));
 
   return {
     ...base, bpm: masterBpm, totalMeasures: nextTotal, tracks: [...baqueTracks, makeVocalTrack(9101, 10, buildRolePatterns('puxador')), makeVocalTrack(9102, 11, buildRolePatterns('coro'))],
-    toadaConductorSlots: conductorSlots, vocalTransposeSteps: shiftSt, measureBpms: padArr(base.measureBpms, masterBpm),
+    toadaConductorSlots: conductorSlots, vocalTransposeSteps: shiftSt, measureBpms: resolvedMeasureBpms,
     measureTimeSigs: padArr(base.measureTimeSigs, base.timeSig || toadaPack.timeSignature || '4/4'), measureVols: padArr(base.measureVols, 100),
     measureBpmTransitions: padArr(base.measureBpmTransitions, 'immediate'), measureVolTransitions: padArr(base.measureVolTransitions, 'immediate'), measureSignals: padArr(base.measureSignals, null),
     metadata: {
-      ...(base.metadata || {}), toada: toadaPack.title || base.metadata?.toada || '', morceauId: presetId || base.metadata?.morceauId,
+      ...(base.metadata || {}), officialBpm: masterBpm, toada: toadaPack.title || base.metadata?.toada || '', morceauId: presetId || base.metadata?.morceauId,
       toadaPackId: toadaPack.id, ignoreMelodyPitch: packIgnorePitch, sequenciadorExportMode: packIgnorePitch ? 'rhythm_only' : 'with_notes',
       sungKey: toadaPack.sungKey, troupeKey: toadaPack.troupeKey, sungScaleMode: toadaPack.sungScaleMode, packTranspositionSemitones: shiftSt, transpositionSemitones: shiftSt,
     },
@@ -140,16 +155,25 @@ export function applySequenciadorBpmBackToProject(
       ...(project.toadaMeta || {}),
       bpmDefaut: targetBpm,
       lienSequenceurId: linkedMorceauId,
+      sequenciadorPresetIsEmptyShell: false,
       repertoireId: project.toadaMeta?.repertoireId || linkedMorceauId,
     },
     patterns: (project.patterns || []).map((p) => {
+      const refPatBpm = p.recordedBpm ?? p.bpm ?? p.baseBpm;
+      const keepSectionTempo = isPatternSectionTempoDivergent(refPatBpm, targetBpm);
       if (hasPatternRecordedAudio(p)) {
         const frozen = freezePatternRecordedBpm(p, fallbackBpm);
+        if (keepSectionTempo) {
+          return frozen;
+        }
         return {
           ...frozen,
           bpm: targetBpm,
           baseBpm: targetBpm,
         };
+      }
+      if (keepSectionTempo) {
+        return p;
       }
       return {
         ...p,

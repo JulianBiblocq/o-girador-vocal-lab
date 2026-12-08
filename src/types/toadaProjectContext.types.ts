@@ -55,7 +55,11 @@ export interface ToadaProjectContextValue {
   toggleSelectPattern: (id: string) => void;
   selectAllPatterns: (select: boolean) => void;
   clearSelectedPatterns: () => void;
-  updateScopedBpm: (bpm: number) => void;
+  updateScopedBpm: (
+    bpm: number,
+    scopeOverride?: MetricApplyScope,
+    options?: { preserveProjectMasterBpm?: boolean }
+  ) => void;
   updateScopedMeasuresCount: (count: 1 | 2 | 3 | 4) => void;
   updateScopedHasAnacrusis: (has: boolean) => void;
   updateScopedReferencePitch: (pitch: string) => void;

@@ -36,9 +36,13 @@ export function buildConductorRoleTimeline(
   project: ToadaProject,
   targetRole: VocalRole,
   preM0MarginSec = 0,
-  leadInMeasures = CONTINUOUS_LEAD_IN_MEASURES
+  leadInMeasures = CONTINUOUS_LEAD_IN_MEASURES,
+  overrideBpm?: number
 ): RoleTimelineItem[] {
-  const bpm = project.bpm || 88;
+  const bpm =
+    typeof overrideBpm === 'number' && Number.isFinite(overrideBpm) && overrideBpm > 20
+      ? overrideBpm
+      : (project.bpm || 88);
   const beatsPerMeasure = getBeatsPerMeasure(project.timeSignature);
   const beatDuration = 60 / bpm;
   const measureDuration = beatsPerMeasure * beatDuration;

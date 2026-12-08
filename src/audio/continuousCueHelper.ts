@@ -19,10 +19,14 @@ export function scheduleContinuousCounterRole(
   project: ToadaProject,
   targetRole: VocalRole,
   audioCtxStart: number,
-  marginBeforeM0Sec: number
+  marginBeforeM0Sec: number,
+  takeBpm?: number
 ): ContinuousCueHandle {
   const counterRole: VocalRole = targetRole === 'puxador' ? 'coro' : 'puxador';
-  const projectBpm = project.bpm || 88;
+  const projectBpm =
+    typeof takeBpm === 'number' && Number.isFinite(takeBpm) && takeBpm > 20
+      ? takeBpm
+      : (project.bpm || 88);
   const beatsPerMeasure = getBeatsPerMeasure(project.timeSignature);
   const beatDuration = 60 / projectBpm;
   const measureDurationSec = beatsPerMeasure * beatDuration;

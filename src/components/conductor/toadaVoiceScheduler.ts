@@ -16,6 +16,7 @@ export interface ScheduledVoiceResult {
   source: AudioBufferSourceNode;
   recordedBpm?: number;
   scheduledBpm: number;
+  scheduledLiveBpm: number;
   usedWsola: boolean;
 }
 
@@ -24,6 +25,7 @@ export interface SchedulePatternVoiceOptions {
   voiceTuningRenderMode?: VoiceTuningRenderMode;
   referencePitchHz?: number;
   beatsPerMeasure?: number;
+  targetBpm?: number;
 }
 
 const MAX_WSOLA_CACHE_ENTRIES = 64;
@@ -66,6 +68,7 @@ export function schedulePatternVoice(
   options: SchedulePatternVoiceOptions = {}
 ): ScheduledVoiceResult | null {
   const liveBpm = clock.getLiveBpm();
+  const targetBpm = options.targetBpm && options.targetBpm > 20 ? options.targetBpm : liveBpm;
   const beatsPerMeasure = options.beatsPerMeasure ?? 4;
   const singlePassOpts = {
     transpositionSemitones,
@@ -75,7 +78,7 @@ export function schedulePatternVoice(
     beatsPerMeasure,
   };
   const needsDsp = doesPatternRequireSinglePassDsp(pat, singlePassOpts);
-  const resolved = resolvePatternPlaybackBuffer(pat, liveBpm, {
+  const resolved = resolvePatternPlaybackBuffer(pat, targetBpm, {
     beatsPerMeasure,
     preferRawForSinglePass: needsDsp,
     allowCorrected: false,
@@ -93,8 +96,8 @@ export function schedulePatternVoice(
   }
 
   const rawSlice = fullPcm.subarray(sStart, sEnd);
-  const usedWsola = Math.abs(liveBpm - recordedBpm) >= 0.25;
-  const timeScaleRatio = usedWsola ? recordedBpm / liveBpm : 1.0;
+  const usedWsola = Math.abs(targetBpm - recordedBpm) >= 0.25;
+  const timeScaleRatio = usedWsola ? recordedBpm / targetBpm : 1.0;
 
   let playPcm: Float32Array;
   if (usedWsola) {
@@ -102,7 +105,7 @@ export function schedulePatternVoice(
       pat.id,
       trimStartSec.toFixed(4),
       trimEndSec.toFixed(4),
-      liveBpm.toFixed(2),
+      targetBpm.toFixed(2),
       recordedBpm.toFixed(2),
       Math.round(transpositionSemitones),
       Math.round(options.vocalTuningCents ?? 0),
@@ -142,7 +145,7 @@ export function schedulePatternVoice(
         return null;
       }
     }
-    return { source, recordedBpm, scheduledBpm: liveBpm, usedWsola };
+    return { source, recordedBpm, scheduledBpm: targetBpm, scheduledLiveBpm: liveBpm, usedWsola };
   } catch {
     try {
       source.disconnect();

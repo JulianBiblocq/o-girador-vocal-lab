@@ -7,6 +7,7 @@ import React, { useRef, useEffect, useMemo } from 'react';
 import type { ToadaProject, VocalPatternItem } from '../../types/toadaProject.types';
 import { getBeatsPerMeasure } from '../../utils/musicalMath';
 import { resolvePatternPlaybackBuffer } from '../../utils/patternAudioGeometry';
+import { resolveConductorSlotTargetBpm } from '../../utils/slotEffectiveBpmResolver';
 import { computeSlotsMeasureLayout } from './toadaTimingScheduler';
 import type { ToadaPlayerEngine } from './ToadaPlayerEngine';
 
@@ -67,11 +68,12 @@ export const ConductorWaveformTimeline: React.FC<ConductorWaveformTimelineProps>
     const drawPatternBlock = (
       pat: VocalPatternItem,
       startMeasure: number,
+      slotBpm: number,
       yTop: number,
       boxH: number,
       showJoint: boolean
     ) => {
-      const resolved = resolvePatternPlaybackBuffer(pat, projectBpm, { beatsPerMeasure });
+      const resolved = resolvePatternPlaybackBuffer(pat, slotBpm, { beatsPerMeasure });
       if (!resolved || resolved.activeDurationSec <= 0) return;
 
       const startM = startMeasure + resolved.offsetFromT1Sec / resolved.measureDurationSec;
@@ -96,6 +98,7 @@ export const ConductorWaveformTimeline: React.FC<ConductorWaveformTimelineProps>
 
     layouts.forEach((lay, idx) => {
       const slot = project.slots[lay.slotIndex];
+      const slotBpm = resolveConductorSlotTargetBpm(slot, project.patterns, projectBpm, projectBpm);
       const puxPat = slot.puxadorPatternId
         ? project.patterns.find((p) => p.id === slot.puxadorPatternId)
         : undefined;
@@ -107,12 +110,13 @@ export const ConductorWaveformTimeline: React.FC<ConductorWaveformTimelineProps>
       const showJoint = idx < layouts.length - 1;
 
       if (puxPat) {
-        drawPatternBlock(puxPat, lay.startMeasure, 12, hasBoth ? trackH / 2 - 1 : trackH, showJoint);
+        drawPatternBlock(puxPat, lay.startMeasure, slotBpm, 12, hasBoth ? trackH / 2 - 1 : trackH, showJoint);
       }
       if (coroPat) {
         drawPatternBlock(
           coroPat,
           lay.startMeasure,
+          slotBpm,
           hasBoth ? 12 + trackH / 2 + 1 : 12,
           hasBoth ? trackH / 2 - 1 : trackH,
           showJoint

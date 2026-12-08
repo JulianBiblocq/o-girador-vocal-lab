@@ -7,6 +7,7 @@
 import type { VocalPatternItem } from '../types/toadaProject.types';
 import { buildNormalizedPatternKey } from './timeAnchorParser';
 import { normalizeLyricsForComparison } from './sheetSlotBuilder';
+import { isPatternSectionTempoDivergent } from './slotEffectiveBpmResolver';
 
 function hasTakeOrUrl(p: VocalPatternItem): boolean {
   return Boolean(p.recordingResult?.pcm?.length || p.rawAudioSamples?.length || (p as any).audioUrl);
@@ -57,10 +58,12 @@ export function mergeCloudOnlyMatchedPattern(newPat: VocalPatternItem, matched: 
   const audioUrl = (matched as any).audioUrl as string | undefined;
   const sameLyrics = normalizeLyricsForComparison(newPat.assignedLyricsText || '') === normalizeLyricsForComparison(matched.assignedLyricsText || '');
   const keepSteps = sameLyrics && (matched.mainSteps?.length ?? 0) > 0;
+  const matchedRefBpm = matched.recordedBpm ?? matched.recordingResult?.recordedBpm ?? matched.bpm ?? matched.baseBpm;
+  const keepSectionTempo = isPatternSectionTempoDivergent(matchedRefBpm, targetBpm);
   return {
     ...newPat,
-    baseBpm: targetBpm,
-    bpm: targetBpm,
+    baseBpm: keepSectionTempo ? (matched.baseBpm ?? matchedRefBpm ?? targetBpm) : targetBpm,
+    bpm: keepSectionTempo ? (matched.bpm ?? matchedRefBpm ?? targetBpm) : targetBpm,
     referencePitch: matched.referencePitch || newPat.referencePitch,
     tessitura: matched.tessitura ?? newPat.tessitura,
     referenceMidiNotes: sameLyrics ? (matched.referenceMidiNotes ?? newPat.referenceMidiNotes) : newPat.referenceMidiNotes,

@@ -71,4 +71,11 @@ export interface FitaBandeirolasTranslations {
   sequenciadorMasterBpmHint: string;
   sequenciadorMasterTroupeKeyHint: string;
   sequenciadorOpenPresetBtn: string;
+  cabineTakeTempoLabel: string;
+  cabineScopeBlockBtn: string;
+  cabineScopeSongBtn: string;
+  cabineTempoSeqDivergenceBadge: string;
+  cabineTempoLocalDivergenceBadge: string;
+  cabineBackingSuspendedBadge: string;
+  bpmPopoverBlockSectionLabel: string;
 }

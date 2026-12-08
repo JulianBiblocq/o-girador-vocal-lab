@@ -17,6 +17,7 @@ import { getEcosystemAppUrl } from '../utils/ecosystemUrls';
 import { resolveActiveTenantContext, buildGroupCandidates } from './activeTenantResolver';
 import { isLegacyDefaultToadaId, resolveCanonicalToadaPackId } from '../utils/toadaPackIdResolver';
 import { resolvePatternRecordedBpm } from '../utils/patternAudioGeometry';
+import { isEmptySequenciadorPreset } from '../utils/sequenciadorPresetStateDetector';
 
 function detectHasVocalToada(parsed: Record<string, any> | null, rawDoc: Record<string, any>): boolean {
   if (rawDoc?.toadaPackId || parsed?.metadata?.toadaPackId) return true;
@@ -56,7 +57,9 @@ export async function fetchSamambaiaSavedMorceaux(explicitGroupId?: string | nul
       list.push({
         id: docSnap.id, name, bpm, ritmo: parsed?.metadata?.ritmo || raw.ritmo || 'Baque Virado',
         nacao: parsed?.metadata?.nacao || raw.nacao || '', toadaPackId: parsed?.metadata?.toadaPackId || raw.toadaPackId,
-        hasVocalToada: detectHasVocalToada(parsed, raw), updatedAt: Number(raw.updatedAt || raw.createdAt || 0),
+        hasVocalToada: detectHasVocalToada(parsed, raw),
+        isEmptyShell: isEmptySequenciadorPreset(raw, parsed),
+        updatedAt: Number(raw.updatedAt || raw.createdAt || 0),
         rawDoc: raw, parsedPreset: parsed || undefined,
       });
     });
@@ -80,8 +83,15 @@ export async function integrateToadaIntoSamambaiaMorceau(
 ): Promise<IntegrateMorceauResult> {
   const target = options.targetMorceau;
   const wasTargetLegacyDefault = target?.toadaPackId === 'toada-default';
+  const targetIsEmptyShell = Boolean(
+    target && (target.isEmptyShell ?? isEmptySequenciadorPreset(target.rawDoc, target.parsedPreset))
+  );
   const canonicalProject: ToadaProject = { ...project, id: resolveCanonicalToadaPackId(project) };
-  const sequenciadorBpm = target ? target.bpm : Math.max(30, Math.round(Number(options.createNewMorceau?.bpm || project.bpm || 96)));
+  const sequenciadorBpm = target
+    ? (targetIsEmptyShell
+      ? Math.max(30, Math.round(Number(project.bpm || project.toadaMeta?.bpmDefaut || target.bpm || 96)))
+      : target.bpm)
+    : Math.max(30, Math.round(Number(options.createNewMorceau?.bpm || project.bpm || 96)));
   const morceauName = target ? target.name : (options.createNewMorceau?.name?.trim() || project.title || 'Nouvelle Toada');
   const firstPat = canonicalProject.patterns[0];
   const recordedBpm = Math.round(
@@ -101,12 +111,19 @@ export async function integrateToadaIntoSamambaiaMorceau(
   const resolvedGroupId = String(target?.rawDoc?.groupId || project.toadaMeta?.groupId || tenant.groupId || '').trim().toLowerCase();
   if (!resolvedGroupId) throw new Error('Aucun groupe actif identifié pour ce morceau.');
   let finalPresetId = target?.id || '';
-  const mergedPreset = injectToadaPackIntoSequenciadorPreset(basePreset, pubRes.publishedPack, sequenciadorBpm, finalPresetId || undefined);
+  const mergedPreset = injectToadaPackIntoSequenciadorPreset(
+    basePreset,
+    pubRes.publishedPack,
+    sequenciadorBpm,
+    finalPresetId || undefined,
+    { isEmptyShell: targetIsEmptyShell || !target }
+  );
   const docId = project.toadaMeta?.id;
   const presetPayload: Record<string, any> = {
     name: morceauName,
     data: encodeSequenciadorPresetData(mergedPreset),
     bpm: sequenciadorBpm,
+    officialBpm: sequenciadorBpm,
     toadaPackId: pubRes.toadaId,
     ...(docId && !isLegacyDefaultToadaId(docId) ? { toadaDocId: docId } : {}),
     sungKey: pubRes.publishedPack.sungKey,
@@ -129,8 +146,14 @@ export async function integrateToadaIntoSamambaiaMorceau(
 
   if (docId && !isLegacyDefaultToadaId(docId)) {
     await updateDoc(doc(db, 'documents', docId), {
-      cantadorToadaId: pubRes.toadaId, cantadorValidated: true, bpmDefaut: sequenciadorBpm,
-      bpm: sequenciadorBpm, lienSequenceurId: finalPresetId, tonaliteDefaut: pubRes.publishedPack.troupeKey, updatedAt: new Date().toISOString(),
+      cantadorToadaId: pubRes.toadaId,
+      cantadorValidated: true,
+      bpmDefaut: sequenciadorBpm,
+      bpm: sequenciadorBpm,
+      lienSequenceurId: finalPresetId,
+      sequenciadorPresetIsEmptyShell: false,
+      tonaliteDefaut: pubRes.publishedPack.troupeKey,
+      updatedAt: new Date().toISOString(),
     }).catch(() => {});
   }
 

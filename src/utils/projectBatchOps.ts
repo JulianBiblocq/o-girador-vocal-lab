@@ -48,7 +48,11 @@ export function getTargetPatternIds(project: ToadaProject, scope: MetricApplySco
 }
 
 export function batchUpdateProjectBpm(
-  project: ToadaProject, scope: MetricApplyScope, selectedIds: string[], bpm: number
+  project: ToadaProject,
+  scope: MetricApplyScope,
+  selectedIds: string[],
+  bpm: number,
+  options?: { preserveProjectMasterBpm?: boolean }
 ): ToadaProject {
   const targets = getTargetPatternIds(project, scope, selectedIds);
   const updatedPatterns = project.patterns.map((p) => {
@@ -63,10 +67,14 @@ export function batchUpdateProjectBpm(
     return { ...p, baseBpm: bpm, bpm, pack, metricConfig };
   });
 
+  const shouldUpdateGlobal = scope === 'all' && !options?.preserveProjectMasterBpm;
   return {
     ...project,
-    bpm: scope === 'all' ? bpm : project.bpm,
-    toadaMeta: scope === 'all' && project.toadaMeta ? { ...project.toadaMeta, bpmDefaut: bpm } : project.toadaMeta,
+    bpm: shouldUpdateGlobal ? bpm : project.bpm,
+    toadaMeta:
+      shouldUpdateGlobal && project.toadaMeta
+        ? { ...project.toadaMeta, bpmDefaut: bpm }
+        : project.toadaMeta,
     patterns: updatedPatterns,
   };
 }

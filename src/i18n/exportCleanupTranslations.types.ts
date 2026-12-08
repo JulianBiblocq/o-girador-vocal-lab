@@ -12,6 +12,7 @@ export interface ExportCleanupTranslations {
   exportCreateNewBtn: string;
   exportNewSongTitleLabel: string;
   exportLinkedToadaBadge: string;
+  exportEmptyShellBadge: string;
   exportIntegrateConfirmBtn: string;
   exportStayInCantadorBtn: string;
   exportOpenInSequenciadorBtn: string;

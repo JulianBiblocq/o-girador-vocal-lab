@@ -21,6 +21,7 @@ import { resolvePatternRecordedBpm } from './patternAudioGeometry';
 import { freezePatternRecordedBpm } from './sequenciadorMasterLock';
 import { doesToadaPackMatchProject } from './cloudMasterSyncHelpers';
 import { fetchSequenciadorMasterSnapshot } from '../services/cloudMasterSyncService';
+import { isPatternSectionTempoDivergent } from './slotEffectiveBpmResolver';
 
 export function applySequenciadorPackTranspositionToProject(
   project: ToadaProject,
@@ -82,11 +83,14 @@ function applySyncedPatternMelodic(
 ): VocalPatternItem {
   const rec = matched.recordingResult!;
   const frozenMatched = freezePatternRecordedBpm(matched, physicalRecBpm);
+  const keepSectionTempo = isPatternSectionTempoDivergent(physicalRecBpm, targetBpm);
+  const patDisplayBpm = keepSectionTempo ? (matched.bpm ?? physicalRecBpm) : targetBpm;
+  const patBaseBpm = keepSectionTempo ? (matched.baseBpm ?? physicalRecBpm) : targetBpm;
   const packWithRecBpm = melodic.pack
     ? { ...melodic.pack, metadata: { ...melodic.pack.metadata, bpm: physicalRecBpm } }
     : melodic.pack;
   return {
-    ...newPat, baseBpm: targetBpm, bpm: targetBpm, recordedBpm: physicalRecBpm,
+    ...newPat, baseBpm: patBaseBpm, bpm: patDisplayBpm, recordedBpm: physicalRecBpm,
     referencePitch: matched.referencePitch || newPat.referencePitch, tessitura: matched.tessitura,
     referenceMidiNotes: matched.referenceMidiNotes,
     variants: frozenMatched.variants, activeVariantKey: matched.activeVariantKey,
@@ -173,9 +177,14 @@ export async function syncProjectWithOrganizador(
       const masterSnap = await fetchSequenciadorMasterSnapshot(linkedPresetId);
       if (masterSnap) {
         doc.lienSequenceurId = masterSnap.lienSequenceurId || linkedPresetId;
-        if (masterSnap.officialBpm) doc.bpmDefaut = masterSnap.officialBpm;
-        if (masterSnap.troupeKey) doc.tonaliteDefaut = masterSnap.troupeKey;
-        if (masterSnap.transpositionSemitones !== undefined) doc.transpositionSemitones = masterSnap.transpositionSemitones;
+        if (masterSnap.isEmptyShell) {
+          doc.sequenciadorPresetIsEmptyShell = true;
+        } else {
+          doc.sequenciadorPresetIsEmptyShell = false;
+          if (masterSnap.officialBpm) doc.bpmDefaut = masterSnap.officialBpm;
+          if (masterSnap.troupeKey) doc.tonaliteDefaut = masterSnap.troupeKey;
+          if (masterSnap.transpositionSemitones !== undefined) doc.transpositionSemitones = masterSnap.transpositionSemitones;
+        }
       }
     }
   } catch (err) {

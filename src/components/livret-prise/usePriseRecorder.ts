@@ -15,7 +15,11 @@ import { NO_ANACRUSIS_PRE_MARGIN_SEC, getPatternTotalDurationSec, resolvePattern
 import { registerAudioKillSwitch, stopAllActiveAudioEngines } from '../../audio/sharedAudioContext';
 import { createComfortMonitoringGraph, type ComfortMonitoringPreset, type ComfortMonitoringHandle } from '../../audio/ComfortMonitoringNode';
 import { getActiveBackingTrack } from '../../utils/backingTrackStorage';
-import { scheduleBackingTrackOnContext, type BackingTrackPlaybackHandle } from '../../audio/BackingTrackEngine';
+import {
+  scheduleBackingTrackOnContext,
+  shouldSuspendBackingTrackForTakeTempo,
+  type BackingTrackPlaybackHandle,
+} from '../../audio/BackingTrackEngine';
 import { prepareExistingTakeForPunchIn, schedulePunchInLeadInAudio } from '../../audio/punchInMerger';
 import { resolvePatternRecordedBpm } from '../../utils/patternAudioGeometry';
 import { commitRecordedTakeNonBlocking } from './commitTakeAsyncHelper';
@@ -100,7 +104,20 @@ export function usePriseRecorder(params: UsePriseRecorderParams) {
     recorder.setOnPeakUpdate((db, clipped) => { peakDbRef.current = db; peakListenerRef.current?.(db); if (clipped) setHasClipped(true); });
     const srcNode = recorder.getSourceNode();
     if (listeningMode === 'headphones' && srcNode && comfortPreset !== 'off') comfortRef.current = createComfortMonitoringGraph(ctx, srcNode, comfortPreset, comfortMix);
-    if (listeningMode === 'headphones' && backingInHeadphones) backingRef.current = scheduleBackingTrackOnContext(ctx, getActiveBackingTrack(), targetT1Time, effectiveBpm, effectiveRecSec);
+    const activeBacking = getActiveBackingTrack(project?.id);
+    const backingSuspended = shouldSuspendBackingTrackForTakeTempo(
+      effectiveBpm,
+      activeBacking?.referenceBpm
+    );
+    if (listeningMode === 'headphones' && backingInHeadphones && activeBacking && !backingSuspended) {
+      backingRef.current = scheduleBackingTrackOnContext(
+        ctx,
+        activeBacking,
+        targetT1Time,
+        effectiveBpm,
+        effectiveRecSec
+      );
+    }
     if (isPunchIn && listeningMode === 'headphones' && activeVariant.recordingResult && punchMeasureIndex) {
       const existingRecBpm = resolvePatternRecordedBpm(activePattern, effectiveBpm, activeVariant);
       const baseTake = prepareExistingTakeForPunchIn(
@@ -136,7 +153,7 @@ export function usePriseRecorder(params: UsePriseRecorderParams) {
       if (sessionTokenRef.current !== token) return;
       stopAuxHandles(); commitRecordedTake(recorder.stop(), sampleRate, t1OffsetSec, totalRecordedSec); setIsCycleActive(false);
     }, cycleStart);
-  }, [engine, recorder, isCycleActive, abortCycle, stopAuxHandles, commitRecordedTake, selectedDeviceId, selectedOutputDeviceId, effectiveBpm, timeSignature, measuresCount, effectivePitch, listeningMode, beatsPerMeasure, beatDuration, cueMode, getPreviousConductorPattern, projectPatterns, activePattern, activeVariant, recordedSampleRate, setRecordedSampleRate, hasAnacrusis, harmonyConfig, referencePitchHz, comfortPreset, comfortMix, backingInHeadphones, punchMeasureIndex]);
+  }, [engine, recorder, isCycleActive, abortCycle, stopAuxHandles, commitRecordedTake, selectedDeviceId, selectedOutputDeviceId, effectiveBpm, timeSignature, measuresCount, effectivePitch, listeningMode, beatsPerMeasure, beatDuration, cueMode, getPreviousConductorPattern, projectPatterns, project?.id, activePattern, activeVariant, recordedSampleRate, setRecordedSampleRate, hasAnacrusis, harmonyConfig, referencePitchHz, comfortPreset, comfortMix, backingInHeadphones, punchMeasureIndex]);
 
   useEffect(() => {
     setIsRecording(isCycleActive);

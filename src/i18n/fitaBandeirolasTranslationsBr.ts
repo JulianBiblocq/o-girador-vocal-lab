@@ -73,4 +73,11 @@ export const fitaBandeirolasTranslationsBr: FitaBandeirolasTranslations = {
   sequenciadorMasterBpmHint: 'O andamento oficial da tropa é ajustado ao salvar a música no Sequenciador. Suas gravações mantêm o andamento original no Estúdio.',
   sequenciadorMasterTroupeKeyHint: 'A Tonalidade da Tropa está bloqueada pela música no Sequenciador. Você pode ajustar localmente o tom cantado na gravação.',
   sequenciadorOpenPresetBtn: 'Abrir no Sequenciador',
+  cabineTakeTempoLabel: 'Andamento da tomada',
+  cabineScopeBlockBtn: 'Este bloco',
+  cabineScopeSongBtn: 'Toda a toada',
+  cabineTempoSeqDivergenceBadge: 'Oficial Sequenciador : {officialBpm} BPM • Tomada : {takeBpm} BPM',
+  cabineTempoLocalDivergenceBadge: 'Toada : {officialBpm} BPM • Tomada : {takeBpm} BPM',
+  cabineBackingSuspendedBadge: 'Baque suspenso ({refBpm} ➔ {takeBpm} BPM > 30 %) • Apenas metrônomo',
+  bpmPopoverBlockSectionLabel: 'Andamento deste bloco (livre)',
 };

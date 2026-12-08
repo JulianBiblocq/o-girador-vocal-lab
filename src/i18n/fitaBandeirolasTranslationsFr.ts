@@ -73,4 +73,11 @@ export const fitaBandeirolasTranslationsFr: FitaBandeirolasTranslations = {
   sequenciadorMasterBpmHint: 'Le tempo officiel de la troupe se règle en sauvegardant le morceau dans Sequenciador. Vos prises conservent leur tempo d’origine au Studio.',
   sequenciadorMasterTroupeKeyHint: 'La Tonalité Troupe est verrouillée par le morceau Sequenciador. Vous pouvez ajuster localement la tonalité chantée à la prise.',
   sequenciadorOpenPresetBtn: 'Ouvrir dans Sequenciador',
+  cabineTakeTempoLabel: 'Tempo de prise',
+  cabineScopeBlockBtn: 'Ce bloc',
+  cabineScopeSongBtn: 'Tout le chant',
+  cabineTempoSeqDivergenceBadge: 'Officiel Sequenciador : {officialBpm} BPM • Prise : {takeBpm} BPM',
+  cabineTempoLocalDivergenceBadge: 'Toada : {officialBpm} BPM • Prise : {takeBpm} BPM',
+  cabineBackingSuspendedBadge: 'Baque suspendu ({refBpm} ➔ {takeBpm} BPM > 30 %) • Métronome seul',
+  bpmPopoverBlockSectionLabel: 'Tempo de ce bloc (libre)',
 };

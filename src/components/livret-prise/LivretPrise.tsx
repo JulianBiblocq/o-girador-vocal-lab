@@ -14,6 +14,9 @@ import { AFitaFrame } from '../fita/AFitaFrame';
 import { CabineMonitoringAndPunchBar } from './CabineMonitoringAndPunchBar';
 import type { ComfortMonitoringPreset } from '../../audio/ComfortMonitoringNode';
 import { getActiveBackingTrack, subscribeBackingTrack } from '../../utils/backingTrackStorage';
+import { shouldSuspendBackingTrackForTakeTempo } from '../../audio/BackingTrackEngine';
+import { isProjectDrivenBySequenciador } from '../../utils/sequenciadorMasterLock';
+import { CabineTempoControl, type CabineTempoScope } from '../cabine/CabineTempoControl';
 import { CabineTimelineRibbon } from './CabineTimelineRibbon';
 import { CabineTransportRow } from './CabineTransportRow';
 import { CabineTakeActionsRow } from './CabineTakeActionsRow';
@@ -30,7 +33,10 @@ import { getBeatsPerMeasure, transposePitchNote } from '../../utils/musicalMath'
 import { resolveProjectExtractionOptions } from '../../utils/projectExtractionOptions';
 
 export const LivretPrise: React.FC = () => {
-  const { project, activePattern, activeVariant, updatePattern, updateVariant, updatePatternAndVariant, cueMode, getPreviousConductorPattern, loadProject } = useToadaProject();
+  const {
+    project, activePattern, activeVariant, updatePattern, updateVariant,
+    updatePatternAndVariant, cueMode, getPreviousConductorPattern, loadProject, updateScopedBpm,
+  } = useToadaProject();
   const { engine, recorder, selectedDeviceId, selectedOutputDeviceId, listeningMode, recordedSampleRate, setRecordedSampleRate } = useAudioHardware();
   const { t, language } = useLanguage();
   const activeLivret = useVocalTransportStore((s) => s.activeLivret), setActiveLivret = useVocalTransportStore((s) => s.setActiveLivret);
@@ -38,21 +44,47 @@ export const LivretPrise: React.FC = () => {
   const [comfortPreset, setComfortPreset] = useState<ComfortMonitoringPreset>('off');
   const [comfortMix, setComfortMix] = useState<number>(0.35);
   const [backingInHeadphones, setBackingInHeadphones] = useState<boolean>(true);
+  const [cabineScope, setCabineScope] = useState<CabineTempoScope>('active');
+  const [cabineTakeOverride, setCabineTakeOverride] = useState<{
+    patternId: string;
+    patBpm?: number;
+    projBpm: number;
+    bpm: number;
+  } | null>(null);
   const [punchState, setPunchState] = useState<{ patternId: string; index: number | null }>({ patternId: activePattern.id, index: null });
   const punchMeasureIndex = punchState.patternId === activePattern.id ? punchState.index : null;
   const setPunchMeasureIndex = useCallback(
     (index: number | null) => setPunchState({ patternId: activePattern.id, index }),
     [activePattern.id]
   );
-  const hasBackingTrack = useSyncExternalStore(
+  const activeBackingTrack = useSyncExternalStore(
     subscribeBackingTrack,
-    () => Boolean(getActiveBackingTrack(project.id)?.enabled),
-    () => false
+    () => getActiveBackingTrack(project.id),
+    () => null
   );
+  const hasBackingTrack = Boolean(activeBackingTrack?.enabled);
 
-  const bpm = project.bpm ?? activePattern.bpm ?? activePattern.baseBpm ?? 88, referencePitch = activePattern.referencePitch ?? 'C4';
+  const isSeqDriven = isProjectDrivenBySequenciador(project);
+  const projectGlobalBpm = project.bpm ?? 88;
+  const defaultPatternTakeBpm =
+    typeof activePattern.bpm === 'number' &&
+    Math.round(activePattern.bpm) !== Math.round(projectGlobalBpm)
+      ? activePattern.bpm
+      : (activePattern.recordedBpm ?? activePattern.bpm ?? activePattern.baseBpm ?? projectGlobalBpm);
+  const hasValidOverride = Boolean(
+    cabineTakeOverride &&
+    cabineTakeOverride.patternId === activePattern.id &&
+    cabineTakeOverride.patBpm === activePattern.bpm &&
+    cabineTakeOverride.projBpm === projectGlobalBpm
+  );
+  const bpm = hasValidOverride ? cabineTakeOverride!.bpm : defaultPatternTakeBpm;
+  const referencePitch = activePattern.referencePitch ?? 'C4';
   const timeSignature = project.timeSignature, measuresCount = activePattern.measuresCount, hasAnacrusis = activePattern.hasAnacrusis !== false;
   const beatsPerMeasure = getBeatsPerMeasure(timeSignature), effectiveBpm = Math.max(30, Math.round(bpm * activeVariant.speedRatio));
+  const isBackingSuspended = Boolean(
+    activeBackingTrack?.enabled &&
+    shouldSuspendBackingTrackForTakeTempo(effectiveBpm, activeBackingTrack.referenceBpm)
+  );
   const effectivePitch = useMemo(() => transposePitchNote(referencePitch, activeVariant.pitchShiftSemitones), [referencePitch, activeVariant.pitchShiftSemitones]);
   const extractionOpts = useMemo(() => resolveProjectExtractionOptions(project, activePattern), [project, activePattern]);
   const beatDuration = 60 / effectiveBpm;
@@ -68,8 +100,23 @@ export const LivretPrise: React.FC = () => {
   });
 
   const { takeMode, setTakeMode, isContinuousActive, prompterInfo, counterRoleCueEnabled, setCounterRoleCueEnabled, getContinuousLiveStatus, handleToggleContinuous } = useContinuousTakeController({
-    project, loadProject, engine, recorder, listeningMode, selectedDeviceId, selectedOutputDeviceId, activeLivret,
+    project, loadProject, engine, recorder, listeningMode, selectedDeviceId, selectedOutputDeviceId, activeLivret, takeBpm: bpm,
   });
+
+  const handleChangeTakeBpm = useCallback(
+    (nextBpm: number) => {
+      const clamped = Math.max(30, Math.min(240, Math.round(nextBpm)));
+      const effectiveScope: CabineTempoScope = takeMode === 'pattern' ? cabineScope : 'all';
+      setCabineTakeOverride({
+        patternId: activePattern.id,
+        patBpm: clamped,
+        projBpm: isSeqDriven ? projectGlobalBpm : (effectiveScope === 'all' ? clamped : projectGlobalBpm),
+        bpm: clamped,
+      });
+      updateScopedBpm(clamped, effectiveScope, { preserveProjectMasterBpm: isSeqDriven });
+    },
+    [takeMode, cabineScope, activePattern.id, isSeqDriven, projectGlobalBpm, updateScopedBpm]
+  );
 
   const isRecordingAny = isCycleActive || isContinuousActive;
   const { livePeakBinsRef, sampleAnalyserPeak, micLevelRef, isMicProbeActive, startIdleProbe, stopIdleProbe, isReplaying, toggleReplay } = useCabineLiveWaveAndMic({
@@ -112,6 +159,18 @@ export const LivretPrise: React.FC = () => {
           counterRoleCueEnabled={counterRoleCueEnabled} onToggleCounterRoleCue={() => setCounterRoleCueEnabled((v) => !v)}
           getContinuousLiveStatus={getContinuousLiveStatus} livePeakBinsRef={livePeakBinsRef} sampleLivePeak={sampleAnalyserPeak}
         >
+          <CabineTempoControl
+            takeBpm={bpm}
+            projectBpm={projectGlobalBpm}
+            scope={cabineScope}
+            onChangeScope={setCabineScope}
+            onChangeTakeBpm={handleChangeTakeBpm}
+            isSequenciadorLocked={isSeqDriven}
+            isContinuousMode={takeMode !== 'pattern'}
+            isBackingSuspended={isBackingSuspended}
+            backingReferenceBpm={activeBackingTrack?.referenceBpm}
+            disabled={isRecordingAny}
+          />
           <CabineTransportRow
             isCycleActive={takeMode === 'pattern' ? isCycleActive : isContinuousActive} measuresCount={measuresCount}
             hasExistingAudio={hasExistingAudio} isReplaying={isReplaying} isMicProbeActive={isMicProbeActive}

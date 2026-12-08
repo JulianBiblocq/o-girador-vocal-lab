@@ -23,10 +23,11 @@ export interface UseContinuousTakeControllerParams {
   selectedDeviceId: string;
   selectedOutputDeviceId: string;
   activeLivret: string;
+  takeBpm?: number;
 }
 
 export function useContinuousTakeController(params: UseContinuousTakeControllerParams) {
-  const { project, loadProject, engine, recorder, listeningMode, selectedDeviceId, selectedOutputDeviceId, activeLivret } = params;
+  const { project, loadProject, engine, recorder, listeningMode, selectedDeviceId, selectedOutputDeviceId, activeLivret, takeBpm } = params;
   const { language } = useLanguage();
   const [takeMode, setTakeMode] = useState<TakeRecordingMode>('pattern');
   const [isContinuousActive, setIsContinuousActive] = useState(false);
@@ -34,6 +35,7 @@ export function useContinuousTakeController(params: UseContinuousTakeControllerP
   const [counterRoleCueEnabled, setCounterRoleCueEnabled] = useState<boolean>(true);
 
   const sessionRef = useRef<ContinuousTakeSession>(new ContinuousTakeSession());
+  const activeTakeBpmRef = useRef<number>(takeBpm ?? project.bpm ?? 88);
   const setIsRecording = useVocalTransportStore((s) => s.setIsRecording);
 
   const abortContinuous = useCallback(() => {
@@ -49,7 +51,14 @@ export function useContinuousTakeController(params: UseContinuousTakeControllerP
     setIsContinuousActive(false);
     setPrompterInfo(null);
     setIsRecording(false);
-    const { updatedPatterns, processedCount } = await sliceContinuousTakeAsync(project, targetRole, pcm, sampleRate, marginBeforeM0Sec);
+    const { updatedPatterns, processedCount } = await sliceContinuousTakeAsync(
+      project,
+      targetRole,
+      pcm,
+      sampleRate,
+      marginBeforeM0Sec,
+      activeTakeBpmRef.current
+    );
     const baseProject = { ...project, patterns: updatedPatterns };
     const nextProject = processedCount > 0 ? autoDetectAndApplyACappellaScaleToProject(baseProject, language) : baseProject;
     loadProject(nextProject);
@@ -75,6 +84,11 @@ export function useContinuousTakeController(params: UseContinuousTakeControllerP
 
     stopAllActiveAudioEngines('continuous-recorder');
     registerAudioKillSwitch('continuous-recorder', abortContinuous);
+    const resolvedTakeBpm =
+      typeof takeBpm === 'number' && Number.isFinite(takeBpm) && takeBpm > 20
+        ? takeBpm
+        : (project.bpm || 88);
+    activeTakeBpmRef.current = resolvedTakeBpm;
     setIsContinuousActive(true);
     await sessionRef.current.start({
       project,
@@ -84,11 +98,12 @@ export function useContinuousTakeController(params: UseContinuousTakeControllerP
       listeningMode,
       selectedDeviceId,
       selectedOutputDeviceId,
+      takeBpm: resolvedTakeBpm,
       counterRoleCueEnabled,
       onPrompterUpdate: (info) => setPrompterInfo(info),
       onComplete: (pcm, sr, margin) => handleFinishContinuous(pcm, sr, margin),
     });
-  }, [takeMode, isContinuousActive, abortContinuous, project, engine, recorder, listeningMode, selectedDeviceId, selectedOutputDeviceId, counterRoleCueEnabled, handleFinishContinuous]);
+  }, [takeMode, isContinuousActive, abortContinuous, project, engine, recorder, listeningMode, selectedDeviceId, selectedOutputDeviceId, takeBpm, counterRoleCueEnabled, handleFinishContinuous]);
 
   const getContinuousLiveStatus = useCallback(() => sessionRef.current.getLiveStatus(), []);
 

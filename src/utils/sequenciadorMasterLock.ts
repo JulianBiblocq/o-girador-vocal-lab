@@ -13,7 +13,10 @@ import { resolvePatternRecordedBpm } from './patternAudioGeometry';
 export function isProjectDrivenBySequenciador(
   project?: Pick<ToadaProject, 'toadaMeta'> | null
 ): boolean {
-  return Boolean(project?.toadaMeta?.lienSequenceurId?.trim());
+  return Boolean(
+    project?.toadaMeta?.lienSequenceurId?.trim() &&
+    project?.toadaMeta?.sequenciadorPresetIsEmptyShell !== true
+  );
 }
 
 /**

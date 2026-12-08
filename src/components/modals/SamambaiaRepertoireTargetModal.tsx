@@ -66,7 +66,11 @@ export const SamambaiaRepertoireTargetModal: React.FC<SamambaiaRepertoireTargetM
 
   const selectedMorceau = morceaux.find((m) => m.id === selectedId) || null, firstPat = project.patterns[0];
   const recordedBpm = Math.round(Number((firstPat as any)?.recordedBpm || firstPat?.recordingResult?.recordedBpm || firstPat?.baseBpm || project.bpm || 88));
-  const sequenciadorBpm = isCreatingNew ? Math.max(30, Math.round(newBpm || 96)) : (selectedMorceau?.bpm || project.bpm || 96);
+  const sequenciadorBpm = isCreatingNew
+    ? Math.max(30, Math.round(newBpm || 96))
+    : (selectedMorceau?.isEmptyShell
+      ? Math.max(30, Math.round(project.bpm || recordedBpm || 96))
+      : (selectedMorceau?.bpm || project.bpm || 96));
   const dualScale = resolveProjectDualScale(project, language), exportMode = project.sequenciadorExportMode ?? 'rhythm_only';
 
   const handleIntegrate = async () => {

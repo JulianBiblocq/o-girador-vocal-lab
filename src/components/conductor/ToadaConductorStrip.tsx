@@ -39,7 +39,7 @@ export const ToadaConductorStrip: React.FC<StripProps> = ({ outputDeviceId, isMa
   const handleTogglePlay = async () => {
     if (isPlaying) { player.stop(); setIsPlaying(false); setCurrentSlotIdx(null); return; }
     setIsPlaying(true);
-    await player.play({ ...project, bpm: liveBpm }, outputDeviceId, (idx) => setCurrentSlotIdx(idx), () => { setIsPlaying(false); setCurrentSlotIdx(null); }, loopRange);
+    await player.play(project, outputDeviceId, (idx) => setCurrentSlotIdx(idx), () => { setIsPlaying(false); setCurrentSlotIdx(null); }, loopRange, liveBpm);
   };
 
   const drag = useMemo(() => ({

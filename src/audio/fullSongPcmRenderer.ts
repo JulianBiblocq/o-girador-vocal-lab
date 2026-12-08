@@ -20,6 +20,7 @@ import {
   resolveVoiceTuningRenderMode,
 } from '../utils/projectExtractionOptions';
 import { sanitizePitchHz } from '../utils/pitchHzContract';
+import { resolveConductorSlotTargetBpm } from '../utils/slotEffectiveBpmResolver';
 import { applyMicroEdgeFade, stretchPcmWsola } from './wsolaTimeStretcher';
 import { resamplePcmHermite } from '../services/toadaPublishHelpers';
 
@@ -31,6 +32,7 @@ export interface FullSongSlotPlacement {
   audioStartSec: number;
   audioEndSec: number;
   recordedBpm: number;
+  targetBpm?: number;
   usedWsola: boolean;
   rmsDbfs: number;
 }
@@ -160,6 +162,7 @@ function preparePatternPlacement(
     audioStartSec,
     audioEndSec,
     recordedBpm: resolved.recordedBpm,
+    targetBpm: projectBpm,
     usedWsola,
     pcm: finalPcm,
     rmsDbfs: computeRmsDbfs(finalPcm),
@@ -174,21 +177,27 @@ export function renderFullSongPcm(
   project: ToadaProject,
   options?: { sampleRate?: number }
 ): RenderedFullSongPcm {
-  const bpm = project.bpm || 88;
+  const projectBpm = project.bpm || 88;
   const beatsPerMeasure = getBeatsPerMeasure(project.timeSignature);
-  const measureDurationSec = beatsPerMeasure * (60 / bpm);
+  const measureDurationSec = beatsPerMeasure * (60 / projectBpm);
   const layouts = computeSlotsMeasureLayout(project.slots, project.patterns);
-  const sampleRate = options?.sampleRate ?? resolveSongSampleRate(project, beatsPerMeasure, bpm);
-  const leadInMeasures = computeSlot0LeadInMeasures(project, layouts, bpm, beatsPerMeasure, measureDurationSec);
+  const sampleRate = options?.sampleRate ?? resolveSongSampleRate(project, beatsPerMeasure, projectBpm);
+  const slot0 = layouts[0] ? project.slots[layouts[0].slotIndex] : undefined;
+  const slot0Bpm = resolveConductorSlotTargetBpm(slot0, project.patterns, projectBpm, projectBpm);
+  const slot0MeasureDur = beatsPerMeasure * (60 / slot0Bpm);
+  const leadInMeasures = computeSlot0LeadInMeasures(project, layouts, slot0Bpm, beatsPerMeasure, slot0MeasureDur);
 
   const placements: PreparedVoicePlacement[] = [];
   let hasSynthOnlyPatterns = false;
+  let cursorSec = leadInMeasures * slot0MeasureDur;
 
   for (const layout of layouts) {
     const slot = project.slots[layout.slotIndex];
     const puxPat = project.patterns.find((p) => p.id === slot.puxadorPatternId);
     const coroPat = project.patterns.find((p) => p.id === slot.coroPatternId);
-    const slotT1Sec = (leadInMeasures + (layout.startMeasure - 1)) * measureDurationSec;
+    const slotBpm = resolveConductorSlotTargetBpm(slot, project.patterns, projectBpm, projectBpm);
+    const slotMeasureDur = beatsPerMeasure * (60 / slotBpm);
+    const slotT1Sec = cursorSec;
 
     for (const pat of [puxPat, coroPat]) {
       if (!pat) continue;
@@ -197,7 +206,7 @@ export function renderFullSongPcm(
         pat,
         layout.slotIndex,
         slotT1Sec,
-        bpm,
+        slotBpm,
         beatsPerMeasure,
         sampleRate
       );
@@ -207,14 +216,13 @@ export function renderFullSongPcm(
         hasSynthOnlyPatterns = true;
       }
     }
+    cursorSec += layout.advanceMeasures * slotMeasureDur;
   }
 
-  const lastLayout = layouts[layouts.length - 1];
-  const gridMeasures = lastLayout
-    ? leadInMeasures + (lastLayout.startMeasure - 1) + lastLayout.advanceMeasures
-    : 2;
+  const gridEndSec = layouts.length > 0 ? cursorSec : 2 * measureDurationSec;
   const maxAudioEndSec = placements.reduce((acc, p) => Math.max(acc, p.audioEndSec), 0);
-  const totalDurationSec = Math.max(gridMeasures * measureDurationSec + 0.5, maxAudioEndSec + 0.25);
+  const totalDurationSec = Math.max(gridEndSec + 0.5, maxAudioEndSec + 0.25);
+  const bpm = projectBpm;
   const mixBuffer = new Float32Array(Math.max(1, Math.ceil(totalDurationSec * sampleRate)));
 
   for (const p of placements) {

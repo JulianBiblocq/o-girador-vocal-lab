@@ -14,6 +14,7 @@ export const exportCleanupTranslationsFr: ExportCleanupTranslations = {
   exportCreateNewBtn: 'Créer un nouveau morceau ({repLabel})',
   exportNewSongTitleLabel: 'Titre du morceau :',
   exportLinkedToadaBadge: 'Toada associée',
+  exportEmptyShellBadge: 'Morceau vierge',
   exportIntegrateConfirmBtn: 'Intégrer dans ce morceau',
   exportStayInCantadorBtn: 'Rester dans Cantador',
   exportOpenInSequenciadorBtn: 'Voir le morceau dans Sequenciador',

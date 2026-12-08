@@ -53,7 +53,12 @@ export const RepertoireTargetSongPicker: React.FC<Props> = ({
           ) : filtered.map((m) => (
             <button key={m.id} type="button" onClick={() => onSelectId(m.id)} className={`w-full text-left p-2 rounded border flex items-center justify-between gap-2 cursor-pointer transition-colors ${m.id === selectedId ? 'bg-amber-500/15 border-amber-500 font-bold' : 'bg-[var(--cordel-subcard-bg)] border-[var(--cordel-border-sub)] hover:border-amber-500/50'}`}>
               <div className="flex flex-col gap-0.5 min-w-0">
-                <div className="flex items-center gap-1.5 truncate"><Drum className="w-3.5 h-3.5 text-theme-accent shrink-0" /><span className="truncate">{m.name}</span>{m.hasVocalToada && <span className="px-1.5 py-0.2 rounded bg-emerald-600/20 text-emerald-800 dark:text-emerald-300 text-[10px]">{t('exportLinkedToadaBadge')}</span>}</div>
+                <div className="flex items-center gap-1.5 truncate">
+                  <Drum className="w-3.5 h-3.5 text-theme-accent shrink-0" />
+                  <span className="truncate">{m.name}</span>
+                  {m.hasVocalToada && <span className="px-1.5 py-0.2 rounded bg-emerald-600/20 text-emerald-800 dark:text-emerald-300 text-[10px]">{t('exportLinkedToadaBadge')}</span>}
+                  {m.isEmptyShell && <span className="px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-900 dark:text-amber-200 text-[10px]">{t('exportEmptyShellBadge')}</span>}
+                </div>
                 <span className="text-[10.5px] opacity-75">{m.ritmo || 'Baque Virado'}{m.nacao ? ` • ${m.nacao}` : ''}</span>
               </div>
               <span className="px-2 py-0.5 rounded bg-theme-wood text-[#f4ecd8] font-bold shrink-0">{m.bpm} BPM</span>

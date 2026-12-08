@@ -30,8 +30,8 @@ export const BpmStampPopover: React.FC = () => {
   const globalBpm = project.bpm ?? DEFAULT_TOADA_BPM;
   const isSeqDriven = isProjectDrivenBySequenciador(project);
   const seqPresetId = getSequenciadorMasterPresetId(project);
-  const bpm = isSeqDriven ? globalBpm : (activePattern.bpm ?? activePattern.baseBpm ?? globalBpm);
-  const hasBlockBpm = !isSeqDriven && typeof activePattern.bpm === 'number' && Math.round(activePattern.bpm) !== Math.round(globalBpm);
+  const bpm = activePattern.bpm ?? activePattern.baseBpm ?? globalBpm;
+  const hasBlockBpm = typeof activePattern.bpm === 'number' && Math.round(activePattern.bpm) !== Math.round(globalBpm);
   const stampTitle = hasBlockBpm
     ? (isBr
       ? `Andamento próprio deste bloco (${bpm} BPM) — Andamento global da toada : ${globalBpm} BPM`
@@ -63,9 +63,10 @@ export const BpmStampPopover: React.FC = () => {
     setTapCount(next.length);
     if (next.length >= 3) {
       const intervals = next.slice(1).map((x, i) => x - next[i]).sort((a, b) => a - b);
-      updateScopedBpm(Math.max(35, Math.min(220, Math.round(60000 / Math.max(200, intervals[Math.floor(intervals.length / 2)])))));
+      const tapped = Math.max(35, Math.min(220, Math.round(60000 / Math.max(200, intervals[Math.floor(intervals.length / 2)]))));
+      updateScopedBpm(tapped, isSeqDriven ? 'active' : undefined);
     }
-  }, [updateScopedBpm]);
+  }, [updateScopedBpm, isSeqDriven]);
 
   const handleImportWav = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -104,6 +105,19 @@ export const BpmStampPopover: React.FC = () => {
                 <span className="font-black text-[#9a3412] dark:text-amber-300">{globalBpm} BPM</span>
               </div>
               <SequenciadorMasterLockNotice presetId={seqPresetId} message={t('sequenciadorMasterBpmHint')} />
+              <div className="flex flex-col gap-1.5 pt-1 border-t border-[var(--cordel-border-sub)]">
+                <span className="text-[11px] font-bold opacity-80">{t('bpmPopoverBlockSectionLabel')}</span>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="inline-flex items-center cordel-card-sm rounded overflow-hidden">
+                    <button type="button" onClick={() => updateScopedBpm(Math.max(30, bpm - 1), 'active')} className="px-2 py-1 hover:bg-amber-500/20 font-bold cursor-pointer"><Minus className="w-3 h-3" /></button>
+                    <NumericDraftInput min={30} max={240} value={bpm} onChange={(val) => updateScopedBpm(val, 'active')} className="w-12 bg-transparent text-center font-mono font-bold text-xs py-0.5 text-[#9a3412] dark:text-amber-300" />
+                    <button type="button" onClick={() => updateScopedBpm(Math.min(240, bpm + 1), 'active')} className="px-2 py-1 hover:bg-amber-500/20 font-bold cursor-pointer"><Plus className="w-3 h-3" /></button>
+                  </div>
+                  <button type="button" onClick={handleTapTempo} className="px-2.5 py-1 cordel-btn font-bold flex items-center gap-1 rounded cursor-pointer">
+                    <Hand className="w-3.5 h-3.5 text-theme-accent" /><span>Tap {tapCount >= 2 ? `(${tapCount})` : ''}</span>
+                  </button>
+                </div>
+              </div>
             </>
           ) : (
             <>
