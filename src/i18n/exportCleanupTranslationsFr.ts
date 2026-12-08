@@ -31,4 +31,11 @@ export const exportCleanupTranslationsFr: ExportCleanupTranslations = {
   exportPreviewBestTakeTitle: 'Écouter la meilleure prise sélectionnée',
   exportPurgeLocalUnusedLabel: 'Purger aussi les patterns inutilisés en local ({count} • {mb} Mo)',
   exportCloudAutoCleanHint: 'Ménage Cloud automatique : seuls les créneaux actifs sont envoyés et les anciens .wav de cette Toada sont purgés.',
+  exportPlacementSectionLabel: 'Placement du chant dans Sequenciador :',
+  exportPlacementDefaultBadge: 'Défaut',
+  exportPlacementBankOnly: 'Ranger dans la banque Toada (choisir la mesure dans Sequenciador)',
+  exportPlacementDeployM1: 'Déployer dès la Mesure 1',
+  exportPlacementPreserveExisting: "Mettre à jour l'audio et les notes (garder le placement actuel)",
+  exportPlacementResetBankOnly: 'Réinitialiser en banque Toada (sans placement)',
+  exportPlacementM1TempoWarn: 'Attention : écart de tempo de {pct} % en M1 ({recBpm} BPM chant vs {m1Bpm} BPM en M1, > 30 %).',
 };

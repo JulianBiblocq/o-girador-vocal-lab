@@ -31,4 +31,11 @@ export const exportCleanupTranslationsBr: ExportCleanupTranslations = {
   exportPreviewBestTakeTitle: 'Ouvir a melhor tomada selecionada',
   exportPurgeLocalUnusedLabel: 'Limpar também os padrões não utilizados localmente ({count} • {mb} Mo)',
   exportCloudAutoCleanHint: 'Limpeza Cloud automática : apenas os blocos ativos são enviados e os .wav antigos desta Toada são removidos.',
+  exportPlacementSectionLabel: 'Posicionamento do canto no Sequenciador :',
+  exportPlacementDefaultBadge: 'Padrão',
+  exportPlacementBankOnly: 'Guardar no banco Toada (escolher o compasso no Sequenciador)',
+  exportPlacementDeployM1: 'Posicionar a partir do Compasso 1',
+  exportPlacementPreserveExisting: 'Atualizar áudio e notas (manter o posicionamento atual)',
+  exportPlacementResetBankOnly: 'Reiniciar no banco Toada (sem posicionamento)',
+  exportPlacementM1TempoWarn: 'Atenção: diferença de andamento de {pct} % em M1 ({recBpm} BPM canto vs {m1Bpm} BPM em M1, > 30 %).',
 };

@@ -29,4 +29,11 @@ export interface ExportCleanupTranslations {
   exportPreviewBestTakeTitle: string;
   exportPurgeLocalUnusedLabel: string;
   exportCloudAutoCleanHint: string;
+  exportPlacementSectionLabel: string;
+  exportPlacementDefaultBadge: string;
+  exportPlacementBankOnly: string;
+  exportPlacementDeployM1: string;
+  exportPlacementPreserveExisting: string;
+  exportPlacementResetBankOnly: string;
+  exportPlacementM1TempoWarn: string;
 }

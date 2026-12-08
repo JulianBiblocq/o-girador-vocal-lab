@@ -149,7 +149,7 @@ test('Test 2 — Conducteur, Livret 4 & Livret 5 : 58 BPM sur Opanijé vs WSOLA 
   assert.equal(resetRes.pack?.metadata.bpm, 58);
 });
 
-test('Test 3 — Protection du placement vocal Sequenciador (> 30 % incompatible, personnalisé, compatible)', () => {
+test('Test 3 — Politique placement vocal Sequenciador (Scénario B bank_only, C personnalisé, M1 explicite)', () => {
   const toadaPack58 = buildOpanije58Pack();
   const arranged110 = {
     bpm: 110,
@@ -158,29 +158,24 @@ test('Test 3 — Protection du placement vocal Sequenciador (> 30 % incompatible
     tracks: [{ instrumentIdx: 0, patterns: [{ activeSteps: ['x', 0], measureAssignments: Array(8).fill(true) }] }],
   };
 
-  const injectedNoMatch = injectToadaPackIntoSequenciadorPreset(arranged110, toadaPack58, 110, 'preset-110');
-  const puxNoMatch = injectedNoMatch.tracks.find((t: any) => t.instrumentIdx === 10);
-  const coroNoMatch = injectedNoMatch.tracks.find((t: any) => t.instrumentIdx === 11);
-  assert.equal(puxNoMatch.patterns[0].measureAssignments.some(Boolean), false);
-  assert.equal(coroNoMatch.patterns[0].measureAssignments.some(Boolean), false);
-  assert.equal(injectedNoMatch.toadaConductorSlots.length, 2);
+  const injectedBankOnly = injectToadaPackIntoSequenciadorPreset(arranged110, toadaPack58, 110, 'preset-110');
+  const puxBankOnly = injectedBankOnly.tracks.find((t: any) => t.instrumentIdx === 10);
+  const coroBankOnly = injectedBankOnly.tracks.find((t: any) => t.instrumentIdx === 11);
+  assert.equal(puxBankOnly.patterns[0].measureAssignments.some(Boolean), false);
+  assert.equal(coroBankOnly.patterns[0].measureAssignments.some(Boolean), false);
+  assert.equal(injectedBankOnly.toadaConductorSlots.length, 2);
 
-  const mixed110And58 = {
-    ...arranged110,
-    measureBpms: [110, 110, 110, 110, 58, 58, 58, 58],
-  };
+  const mixed110And58 = { ...arranged110, measureBpms: [110, 110, 110, 110, 58, 58, 58, 58] };
   const injectedMixed = injectToadaPackIntoSequenciadorPreset(mixed110And58, toadaPack58, 110, 'preset-mix');
   const puxMixed = injectedMixed.tracks.find((t: any) => t.instrumentIdx === 10).patterns[0].measureAssignments;
-  const coroMixed = injectedMixed.tracks.find((t: any) => t.instrumentIdx === 11).patterns[0].measureAssignments;
-  assert.deepEqual(puxMixed, [false, false, false, false, true, true, false, false]);
-  assert.deepEqual(coroMixed, [false, false, false, false, false, false, true, true]);
+  assert.equal(puxMixed.some(Boolean), false);
 
   const customPlaced = {
     ...arranged110,
     tracks: [
       ...arranged110.tracks,
-      { instrumentIdx: 10, patterns: [{ cantadorPatternId: 'p1', name: 'Appel 58', measureAssignments: [false, false, false, false, false, false, true, true] }] },
-      { instrumentIdx: 11, patterns: [{ cantadorPatternId: 'c1', name: 'Coro 58', measureAssignments: [false, false, false, false, true, true, false, false] }] },
+      { instrumentIdx: 10, patterns: [{ id: 701, cantadorPatternId: 'p1', name: 'Appel 58', measureAssignments: [false, false, false, false, false, false, true, true] }] },
+      { instrumentIdx: 11, patterns: [{ id: 702, cantadorPatternId: 'c1', name: 'Coro 58', measureAssignments: [false, false, false, false, true, true, false, false] }] },
     ],
   };
   const injectedCustom = injectToadaPackIntoSequenciadorPreset(customPlaced, toadaPack58, 110, 'preset-custom');
@@ -194,7 +189,9 @@ test('Test 3 — Protection du placement vocal Sequenciador (> 30 % incompatible
     patterns: toadaPack58.patterns.map((p) => ({ ...p, recordedBpm: 88, baseBpm: 88, bpm: 88 })),
   };
   const arranged92 = { ...arranged110, bpm: 92, measureBpms: Array(8).fill(92) };
-  const injected92 = injectToadaPackIntoSequenciadorPreset(arranged92, deNortePack, 92, 'preset-92');
+  const injected92 = injectToadaPackIntoSequenciadorPreset(arranged92, deNortePack, 92, 'preset-92', {
+    placementMode: 'deploy_m1',
+  });
   assert.deepEqual(
     injected92.tracks.find((t: any) => t.instrumentIdx === 10).patterns[0].measureAssignments.slice(0, 4),
     [true, true, false, false]

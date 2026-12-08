@@ -13,6 +13,7 @@ import {
   type SamambaiaMorceauSummary, normalizeMorceauTitle,
   injectToadaPackIntoSequenciadorPreset, applySequenciadorBpmBackToProject,
 } from '../utils/sequenciadorPresetBuilder';
+import type { VocalPlacementMode } from '../utils/sequenciadorVocalPlacementHelper';
 import { getEcosystemAppUrl } from '../utils/ecosystemUrls';
 import { resolveActiveTenantContext, buildGroupCandidates } from './activeTenantResolver';
 import { isLegacyDefaultToadaId, resolveCanonicalToadaPackId } from '../utils/toadaPackIdResolver';
@@ -70,6 +71,7 @@ export async function fetchSamambaiaSavedMorceaux(explicitGroupId?: string | nul
 export interface IntegrateMorceauOptions {
   targetMorceau?: SamambaiaMorceauSummary | null;
   createNewMorceau?: { name: string; bpm: number; ritmo?: string };
+  placementMode?: VocalPlacementMode;
 }
 
 export interface IntegrateMorceauResult {
@@ -102,7 +104,7 @@ export async function integrateToadaIntoSamambaiaMorceau(
 
   onProgress?.(`Intégration dans le morceau "${morceauName}" (${sequenciadorBpm} BPM)...`);
   const basePreset = target?.parsedPreset || {
-    bpm: sequenciadorBpm, timeSig: project.timeSignature || '4/4', totalMeasures: 8, tracks: [],
+    version: 3, bpm: sequenciadorBpm, timeSig: project.timeSignature || '4/4', totalMeasures: 8, tracks: [],
     metadata: { toada: morceauName, nacao: project.toadaMeta?.nacao || 'Nagô', ritmo: options.createNewMorceau?.ritmo || 'Baque Virado' },
   };
   const tenant = await resolveActiveTenantContext(project.toadaMeta?.groupId);
@@ -111,21 +113,26 @@ export async function integrateToadaIntoSamambaiaMorceau(
   const resolvedGroupId = String(target?.rawDoc?.groupId || project.toadaMeta?.groupId || tenant.groupId || '').trim().toLowerCase();
   if (!resolvedGroupId) throw new Error('Aucun groupe actif identifié pour ce morceau.');
   let finalPresetId = target?.id || '';
+  const docId = project.toadaMeta?.id;
+  const resolvedToadaDocId = docId && !isLegacyDefaultToadaId(docId) ? docId : undefined;
   const mergedPreset = injectToadaPackIntoSequenciadorPreset(
     basePreset,
     pubRes.publishedPack,
     sequenciadorBpm,
     finalPresetId || undefined,
-    { isEmptyShell: targetIsEmptyShell || !target }
+    {
+      isEmptyShell: targetIsEmptyShell || !target,
+      placementMode: options.placementMode,
+      toadaDocId: resolvedToadaDocId,
+    }
   );
-  const docId = project.toadaMeta?.id;
   const presetPayload: Record<string, any> = {
     name: morceauName,
     data: encodeSequenciadorPresetData(mergedPreset),
     bpm: sequenciadorBpm,
     officialBpm: sequenciadorBpm,
     toadaPackId: pubRes.toadaId,
-    ...(docId && !isLegacyDefaultToadaId(docId) ? { toadaDocId: docId } : {}),
+    ...(resolvedToadaDocId ? { toadaDocId: resolvedToadaDocId } : {}),
     sungKey: pubRes.publishedPack.sungKey,
     troupeKey: pubRes.publishedPack.troupeKey,
     transpositionSemitones: pubRes.publishedPack.transpositionSemitones ?? 0,

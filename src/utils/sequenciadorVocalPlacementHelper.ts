@@ -1,14 +1,24 @@
 /**
  * sequenciadorVocalPlacementHelper.ts
- * Protection du placement vocal lors de l'injection d'un pack Cantador dans Sequenciador :
- * préserve les placements vocaux déjà personnalisés et interdit le placage automatique sur `M1`
- * lorsque le tempo des mesures diverge de `> 30 %` du tempo physique du chant (< 95 lignes utiles).
+ * Appariement stable des motifs vocaux (`Pattern.id`, `nudgeMs`), génération synchronisée de
+ * `toadaConductorSlots` et résolution de la politique de placement A/B/C dans Sequenciador.
  */
 
-/** Écart relatif maximal (`30 %`) toléré pour un placage automatique du chant sur les mesures Sequenciador. */
+/** Écart relatif maximal (`30 %`) toléré avant avertissement de placage sur `M1`. */
 export const MAX_SEQUENCIADOR_TEMPO_INCOMPATIBILITY_RATIO = 0.30;
 
-function normalizeTitleKey(title?: string | null): string {
+export type VocalPlacementMode = 'auto' | 'bank_only' | 'deploy_m1' | 'preserve_existing';
+
+export interface MatchedVocalPatternMeta {
+  numId: number;
+  existingPattern: Record<string, any> | null;
+  nudgeMs: number;
+}
+
+/**
+ * Normalise un titre de motif vocal pour le rapprochement sans accent ni ponctuation.
+ */
+export function normalizeTitleKey(title?: string | null): string {
   return (title || '')
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
@@ -33,10 +43,133 @@ export function isMeasureTempoCompatibleWithVocal(measureBpm: number, recordedBp
 export function hasExistingCustomVocalPlacement(baseTracks: any[]): boolean {
   return baseTracks.some(
     (t: any) =>
+      !t?.isBusFolder &&
+      !t?.isLinkFolder &&
       (t?.instrumentIdx === 10 || t?.instrumentIdx === 11) &&
       Array.isArray(t.patterns) &&
       t.patterns.some((p: any) => Array.isArray(p?.measureAssignments) && p.measureAssignments.some(Boolean))
   );
+}
+
+/**
+ * Apparie les motifs Cantador entrants avec les patterns existants (1: `cantadorPatternId`,
+ * 2: titre normalisé, 3: même index si cardinalités égales) pour préserver `Pattern.id` et `nudgeMs`.
+ */
+export function matchExistingVocalPatterns(
+  baseTracks: any[],
+  rawPatterns: any[]
+): { patIdMap: Map<string, number>; matchedByCantadorId: Map<string, MatchedVocalPatternMeta> } {
+  const usedPatternIds = new Set<number>();
+  for (const t of baseTracks) {
+    for (const ep of t?.patterns || []) {
+      if (typeof ep?.id === 'number' && Number.isFinite(ep.id)) {
+        usedPatternIds.add(ep.id);
+      }
+    }
+  }
+  const assignedIds = new Set<number>();
+  let nextAlloc = Date.now() + 10000;
+  const allocNewPatternId = (): number => {
+    while (usedPatternIds.has(nextAlloc) || assignedIds.has(nextAlloc)) {
+      nextAlloc += 1;
+    }
+    assignedIds.add(nextAlloc);
+    return nextAlloc;
+  };
+
+  const patIdMap = new Map<string, number>();
+  const matchedByCantadorId = new Map<string, MatchedVocalPatternMeta>();
+
+  for (const role of ['puxador', 'coro'] as const) {
+    const instIdx = role === 'coro' ? 11 : 10;
+    const existingPats: any[] = [];
+    for (const t of baseTracks) {
+      if (!t?.isBusFolder && !t?.isLinkFolder && t?.instrumentIdx === instIdx) {
+        existingPats.push(...(t.patterns || []));
+      }
+    }
+    const rolePats = rawPatterns.filter((p) => (p.role === 'coro' ? 'coro' : 'puxador') === role);
+    const matchedIdx = new Array<number>(rolePats.length).fill(-1);
+    const usedExisting = new Set<number>();
+
+    rolePats.forEach((p, idx) => {
+      const ei = existingPats.findIndex(
+        (ep, k) => !usedExisting.has(k) && ep?.cantadorPatternId && ep.cantadorPatternId === p.id
+      );
+      if (ei >= 0) {
+        matchedIdx[idx] = ei;
+        usedExisting.add(ei);
+      }
+    });
+    rolePats.forEach((p, idx) => {
+      if (matchedIdx[idx] >= 0) return;
+      const targetNorm = normalizeTitleKey(p.name);
+      if (!targetNorm) return;
+      const ei = existingPats.findIndex(
+        (ep, k) => !usedExisting.has(k) && normalizeTitleKey(ep?.name) === targetNorm
+      );
+      if (ei >= 0) {
+        matchedIdx[idx] = ei;
+        usedExisting.add(ei);
+      }
+    });
+    if (rolePats.length === existingPats.length) {
+      rolePats.forEach((_, idx) => {
+        if (matchedIdx[idx] < 0 && !usedExisting.has(idx)) {
+          matchedIdx[idx] = idx;
+          usedExisting.add(idx);
+        }
+      });
+    }
+
+    rolePats.forEach((p, idx) => {
+      const ep = matchedIdx[idx] >= 0 ? existingPats[matchedIdx[idx]] : null;
+      const canReuseId =
+        ep && typeof ep.id === 'number' && Number.isFinite(ep.id) && ep.id > 0 && !assignedIds.has(ep.id);
+      const numId = canReuseId ? Number(ep.id) : allocNewPatternId();
+      assignedIds.add(numId);
+      const nudgeMs = typeof ep?.vocalClip?.nudgeMs === 'number' && Number.isFinite(ep.vocalClip.nudgeMs)
+        ? Number(ep.vocalClip.nudgeMs)
+        : 0;
+      patIdMap.set(p.id, numId);
+      matchedByCantadorId.set(p.id, { numId, existingPattern: ep, nudgeMs });
+    });
+  }
+
+  return { patIdMap, matchedByCantadorId };
+}
+
+/**
+ * Construit `toadaConductorSlots` en parité exacte avec `buildToadaConductorSlots` de Sequenciador.
+ */
+export function buildToadaConductorSlotsForPreset(
+  rawSlots: any[] = [],
+  rawPatterns: any[] = [],
+  patIdMap: Map<string, number>
+): Array<{
+  puxadorPatternId?: number;
+  coroPatternId?: number;
+  measuresCount: number;
+  advanceMeasures: number;
+  isSilenceSlot: boolean;
+}> {
+  return rawSlots.map((s) => {
+    const pPat = rawPatterns.find((x) => x.id === s.puxadorPatternId);
+    const cPat = rawPatterns.find((x) => x.id === s.coroPatternId);
+    const puxadorPatternId = s.puxadorPatternId ? patIdMap.get(s.puxadorPatternId) : undefined;
+    const coroPatternId = s.coroPatternId ? patIdMap.get(s.coroPatternId) : undefined;
+    const patMeasures = Math.max(Number(pPat?.measuresCount) || 0, Number(cPat?.measuresCount) || 0);
+    const baseMeasures = Math.min(8, Math.max(Number(s.measuresCount) || 0, patMeasures, 1));
+    const explicitAdv = Number(s.advanceMeasures || 0);
+    const measuresCount = explicitAdv > 0 ? Math.max(1, Math.min(8, explicitAdv)) : baseMeasures;
+    return {
+      puxadorPatternId,
+      coroPatternId,
+      measuresCount,
+      advanceMeasures: measuresCount,
+      isSilenceSlot: Boolean(s.isSilenceSlot) || (!puxadorPatternId && !coroPatternId),
+    };
+  });
 }
 
 function buildAssignmentsAtOffset(
@@ -70,121 +203,51 @@ function buildAssignmentsAtOffset(
   return result;
 }
 
-function preserveExistingVocalPlacements(
-  baseTracks: any[],
-  rawPatterns: any[],
-  nextTotal: number
-): Map<string, boolean[]> {
-  const result = new Map<string, boolean[]>();
-  const existingByRole = new Map<'puxador' | 'coro', any[]>();
-  existingByRole.set('puxador', []);
-  existingByRole.set('coro', []);
-  for (const t of baseTracks) {
-    if (t?.instrumentIdx === 10) existingByRole.get('puxador')!.push(...(t.patterns || []));
-    if (t?.instrumentIdx === 11) existingByRole.get('coro')!.push(...(t.patterns || []));
+function buildEmptyAssignments(rawPatterns: any[], nextTotal: number): Map<string, boolean[]> {
+  const emptyMap = new Map<string, boolean[]>();
+  for (const p of rawPatterns) {
+    emptyMap.set(p.id, Array(nextTotal).fill(false));
   }
-
-  for (const role of ['puxador', 'coro'] as const) {
-    const rolePats = rawPatterns.filter((p) => (p.role === 'coro' ? 'coro' : 'puxador') === role);
-    const existingPats = existingByRole.get(role) || [];
-    const usedExisting = new Set<number>();
-
-    rolePats.forEach((p, idx) => {
-      let matchIdx = existingPats.findIndex(
-        (ep, ei) => !usedExisting.has(ei) && ep?.cantadorPatternId && ep.cantadorPatternId === p.id
-      );
-      if (matchIdx < 0) {
-        const targetNorm = normalizeTitleKey(p.name);
-        matchIdx = existingPats.findIndex(
-          (ep, ei) => !usedExisting.has(ei) && targetNorm && normalizeTitleKey(ep?.name) === targetNorm
-        );
-      }
-      if (matchIdx < 0 && rolePats.length === existingPats.length && !usedExisting.has(idx)) {
-        matchIdx = idx;
-      }
-      const assign = Array(nextTotal).fill(false);
-      if (matchIdx >= 0) {
-        usedExisting.add(matchIdx);
-        const prev = existingPats[matchIdx]?.measureAssignments;
-        if (Array.isArray(prev)) {
-          for (let m = 0; m < Math.min(nextTotal, prev.length); m++) {
-            assign[m] = Boolean(prev[m]);
-          }
-        }
-      }
-      result.set(p.id, assign);
-    });
-  }
-  return result;
+  return emptyMap;
 }
 
 /**
- * Calcule la table `measureAssignments` (par ID de pattern Cantador) en protégeant
- * les placements vocaux déjà personnalisés et les mesures de tempo incompatible (`> 30 %`).
+ * Calcule la table `measureAssignments` selon la politique explicite ou automatique A / B / C.
  */
 export function resolveVocalTrackAssignments(params: {
   baseTracks: any[];
   conductorSlots: any[];
   rawPatterns: any[];
   patIdMap: Map<string, number>;
-  resolvedMeasureBpms: number[];
-  existingMeasureBpmsCount: number;
   nextTotal: number;
-  masterBpm: number;
   isEmptyTarget: boolean;
+  placementMode?: VocalPlacementMode;
+  matchedByCantadorId?: Map<string, MatchedVocalPatternMeta>;
 }): Map<string, boolean[]> {
   const {
-    baseTracks, conductorSlots, rawPatterns, patIdMap,
-    resolvedMeasureBpms, existingMeasureBpmsCount, nextTotal, masterBpm, isEmptyTarget,
+    baseTracks, conductorSlots, rawPatterns, patIdMap, nextTotal, isEmptyTarget,
+    placementMode = 'auto', matchedByCantadorId,
   } = params;
 
-  if (isEmptyTarget) {
+  const effectiveMode: Exclude<VocalPlacementMode, 'auto'> =
+    placementMode === 'auto'
+      ? (isEmptyTarget ? 'deploy_m1' : (hasExistingCustomVocalPlacement(baseTracks) ? 'preserve_existing' : 'bank_only'))
+      : placementMode;
+
+  if (effectiveMode === 'bank_only') {
+    return buildEmptyAssignments(rawPatterns, nextTotal);
+  }
+  if (effectiveMode === 'deploy_m1') {
     return buildAssignmentsAtOffset(conductorSlots, rawPatterns, patIdMap, nextTotal, 0);
   }
-  if (hasExistingCustomVocalPlacement(baseTracks)) {
-    return preserveExistingVocalPlacements(baseTracks, rawPatterns, nextTotal);
-  }
-
-  const cycleMeasures = conductorSlots.reduce((acc, s) => acc + s.advanceMeasures, 0);
-  const patByNumId = new Map<number, any>();
+  const matched = matchedByCantadorId ?? matchExistingVocalPatterns(baseTracks, rawPatterns).matchedByCantadorId;
+  const result = new Map<string, boolean[]>();
   for (const p of rawPatterns) {
-    const numId = patIdMap.get(p.id);
-    if (numId !== undefined) patByNumId.set(numId, p);
+    const prev = matched.get(p.id)?.existingPattern?.measureAssignments;
+    result.set(
+      p.id,
+      Array.from({ length: nextTotal }, (_, m) => (Array.isArray(prev) && m < prev.length ? Boolean(prev[m]) : false))
+    );
   }
-
-  const isOffsetCompatible = (offset: number): boolean => {
-    let curM = offset;
-    for (const slot of conductorSlots) {
-      if (!slot.isSilenceSlot) {
-        const slotPats = [
-          slot.puxadorPatternId ? patByNumId.get(slot.puxadorPatternId) : undefined,
-          slot.coroPatternId ? patByNumId.get(slot.coroPatternId) : undefined,
-        ].filter(Boolean);
-        for (const p of slotPats) {
-          const recBpm = Number(p.recordedBpm || p.baseBpm || p.bpm || masterBpm);
-          for (let m = curM; m < curM + slot.advanceMeasures; m++) {
-            if (m >= resolvedMeasureBpms.length) return false;
-            if (!isMeasureTempoCompatibleWithVocal(resolvedMeasureBpms[m], recBpm)) return false;
-          }
-        }
-      }
-      curM += slot.advanceMeasures;
-    }
-    return true;
-  };
-
-  if (isOffsetCompatible(0)) {
-    return buildAssignmentsAtOffset(conductorSlots, rawPatterns, patIdMap, nextTotal, 0);
-  }
-  const maxExistingStart = Math.max(0, existingMeasureBpmsCount - Math.max(1, cycleMeasures));
-  for (let offset = 1; offset <= maxExistingStart; offset++) {
-    if (isOffsetCompatible(offset)) {
-      return buildAssignmentsAtOffset(conductorSlots, rawPatterns, patIdMap, nextTotal, offset);
-    }
-  }
-  const emptyMap = new Map<string, boolean[]>();
-  for (const p of rawPatterns) {
-    emptyMap.set(p.id, Array(nextTotal).fill(false));
-  }
-  return emptyMap;
+  return result;
 }

@@ -18,6 +18,8 @@ import { saveToadaToLibrary } from '../../utils/toadaLibraryStorage';
 import { ExportTwinMutualizerSection } from './ExportTwinMutualizerSection';
 import { RepertoireTargetSongPicker } from './RepertoireTargetSongPicker';
 import { RepertoireTargetSuccessPanel } from './RepertoireTargetSuccessPanel';
+import { RepertoireTargetPlacementPicker, type SelectablePlacementMode } from './RepertoireTargetPlacementPicker';
+import { hasExistingCustomVocalPlacement } from '../../utils/sequenciadorVocalPlacementHelper';
 import { CheckMarkIcon } from '../icons/CordelActionIcons';
 
 export interface SamambaiaRepertoireTargetModalProps {
@@ -34,6 +36,7 @@ export const SamambaiaRepertoireTargetModal: React.FC<SamambaiaRepertoireTargetM
   const [newTitle, setNewTitle] = useState(project.title || ''), [newBpm, setNewBpm] = useState<number>(project.bpm || 96);
   const [twinChoices, setTwinChoices] = useState<Record<string, ExportTwinChoice>>({});
   const [purgeLocalUnused, setPurgeLocalUnused] = useState(false);
+  const [placementMode, setPlacementMode] = useState<SelectablePlacementMode>('bank_only');
   const [isSubmitting, setIsSubmitting] = useState(false), [progressMsg, setProgressMsg] = useState(''), [doneResult, setDoneResult] = useState<IntegrateMorceauResult | null>(null);
   const repLabel = formatRepertoireLabel(groupName, isBr);
 
@@ -62,15 +65,24 @@ export const SamambaiaRepertoireTargetModal: React.FC<SamambaiaRepertoireTargetM
     return q ? morceaux.filter((m) => m.name.toLowerCase().includes(q) || (m.ritmo || '').toLowerCase().includes(q) || (m.nacao || '').toLowerCase().includes(q)) : morceaux;
   }, [morceaux, search]);
 
+  const selectedMorceau = morceaux.find((m) => m.id === selectedId) || null, firstPat = project.patterns[0];
+  const hasPlacedVocal = Boolean(selectedMorceau && hasExistingCustomVocalPlacement(selectedMorceau.parsedPreset?.tracks || []));
+  const showPlacementPicker = Boolean(!isCreatingNew && selectedMorceau && !selectedMorceau.isEmptyShell);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setPlacementMode(hasPlacedVocal ? 'preserve_existing' : 'bank_only');
+  }, [isOpen, selectedId, isCreatingNew, hasPlacedVocal]);
+
   if (!isOpen) return null;
 
-  const selectedMorceau = morceaux.find((m) => m.id === selectedId) || null, firstPat = project.patterns[0];
   const recordedBpm = Math.round(Number((firstPat as any)?.recordedBpm || firstPat?.recordingResult?.recordedBpm || firstPat?.baseBpm || project.bpm || 88));
   const sequenciadorBpm = isCreatingNew
     ? Math.max(30, Math.round(newBpm || 96))
     : (selectedMorceau?.isEmptyShell
       ? Math.max(30, Math.round(project.bpm || recordedBpm || 96))
       : (selectedMorceau?.bpm || project.bpm || 96));
+  const m1Bpm = Number(selectedMorceau?.parsedPreset?.measureBpms?.[0] || selectedMorceau?.bpm || sequenciadorBpm);
   const dualScale = resolveProjectDualScale(project, language), exportMode = project.sequenciadorExportMode ?? 'rhythm_only';
 
   const handleIntegrate = async () => {
@@ -80,7 +92,9 @@ export const SamambaiaRepertoireTargetModal: React.FC<SamambaiaRepertoireTargetM
       const preparedProject = applyExportTwinMutualization(project, twinChoices, { purgeLocalUnused });
       const res = await integrateToadaIntoSamambaiaMorceau(
         preparedProject,
-        isCreatingNew ? { createNewMorceau: { name: newTitle, bpm: sequenciadorBpm } } : { targetMorceau: selectedMorceau },
+        isCreatingNew
+          ? { createNewMorceau: { name: newTitle, bpm: sequenciadorBpm } }
+          : { targetMorceau: selectedMorceau, ...(showPlacementPicker ? { placementMode } : {}) },
         (msg) => setProgressMsg(msg)
       );
       loadProject(res.updatedProject);
@@ -126,6 +140,16 @@ export const SamambaiaRepertoireTargetModal: React.FC<SamambaiaRepertoireTargetM
               search={search} onSearchChange={setSearch} isCreatingNew={isCreatingNew} onToggleCreatingNew={() => setIsCreatingNew((v) => !v)}
               newTitle={newTitle} onNewTitleChange={setNewTitle} newBpm={newBpm} onNewBpmChange={setNewBpm}
             />
+
+            {showPlacementPicker && (
+              <RepertoireTargetPlacementPicker
+                hasPlacedVocal={hasPlacedVocal}
+                placementMode={placementMode}
+                onChangeMode={setPlacementMode}
+                m1Bpm={m1Bpm}
+                recordedBpm={recordedBpm}
+              />
+            )}
 
             <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--cordel-border-sub)]">
               <span className="text-[11px] opacity-80 truncate">{progressMsg}</span>
