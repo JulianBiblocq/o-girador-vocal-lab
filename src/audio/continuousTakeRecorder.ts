@@ -1,7 +1,7 @@
 /**
  * continuousTakeRecorder.ts
  * Enregistrement continu d'un rôle vocal entier sur la Frise Conducteur avec Voix Témoin auto,
- * double clic clave 1400 Hz sur les 2 temps avant chaque entrée et statut 60 FPS (< 130 lignes).
+ * clic boisé régulier sur chaque temps et statut 60 FPS (< 130 lignes).
  */
 import type { ToadaProject, VocalRole } from '../types/toadaProject.types';
 import type { MetronomeEngine, ListeningMode } from './MetronomeEngine';
@@ -10,7 +10,7 @@ import { scheduleContinuousCounterRole, CONTINUOUS_LEAD_IN_MEASURES, type Contin
 import { getBeatsPerMeasure } from '../utils/musicalMath';
 import { buildDeviceSignature } from '../utils/deviceSignature';
 import { getSavedLatencyOffsetMs } from '../utils/latencyStorage';
-import { scheduleWoodClick, scheduleCallDoubleClick } from './metronomeAudioNodes';
+import { scheduleWoodClick } from './metronomeAudioNodes';
 import { buildConductorRoleTimeline, type RoleTimelineItem } from '../utils/conductorRoleTimelineBuilder';
 
 export interface ContinuousPrompterSlotInfo {
@@ -97,23 +97,18 @@ export class ContinuousTakeSession {
       );
     }
 
-    const callInBeats = new Set<number>(), sungBeats = new Set<number>();
-    timeline.forEach((item, idx) => {
+    const sungBeats = new Set<number>();
+    timeline.forEach((item) => {
       if (item.isRoleGap) return;
       const t1Beat = ((CONTINUOUS_LEAD_IN_MEASURES - 1) + item.startMeasure) * beatsPerMeasure;
       const anacB = item.hasAnacrusis ? Math.max(1, Math.min(beatsPerMeasure, item.anacrusisBeats || 2)) : 0;
       const entryBeat = Math.max(0, t1Beat - anacB);
-      if (idx === 0 || timeline[idx - 1].isRoleGap) {
-        if (entryBeat - 2 >= 0) callInBeats.add(entryBeat - 2);
-        if (entryBeat - 1 >= 0) callInBeats.add(entryBeat - 1);
-      }
       for (let b = entryBeat; b <= t1Beat + item.measuresCount * beatsPerMeasure; b++) sungBeats.add(b);
     });
 
     for (let b = 0; b < totalBeats; b++) {
       const clickTime = this.m0StartTime + b * beatDuration;
-      if (callInBeats.has(b)) scheduleCallDoubleClick(ctx, clickTime, beatDuration, this.activeNodes);
-      else scheduleWoodClick(ctx, clickTime, b % beatsPerMeasure === 0, this.activeNodes, undefined, !sungBeats.has(b));
+      scheduleWoodClick(ctx, clickTime, b % beatsPerMeasure === 0, this.activeNodes, undefined, !sungBeats.has(b));
     }
 
     const toPrompterInfo = (item: RoleTimelineItem, remBeats?: number): ContinuousPrompterSlotInfo => ({

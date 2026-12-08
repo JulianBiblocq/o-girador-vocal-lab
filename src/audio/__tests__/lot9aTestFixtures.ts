@@ -3,7 +3,117 @@
  * Gabarits et données synthétiques pour la suite de tests Lot 9a (< 110 L utiles).
  */
 import { createDefaultToadaProject, createDefaultVocalPattern } from '../../types/toadaProject.types';
+import { closeSharedAudioContext } from '../sharedAudioContext';
 import { buildRecordedPattern } from './lot8eTestFixtures';
+
+export interface RecordedClickOscillator {
+  startTime: number;
+  durationSec: number;
+  startFreqHz: number;
+  peakGain: number;
+}
+
+export function createMetronomeClickHarness() {
+  const allOscs: Array<{
+    startTime: number;
+    stopTime: number;
+    startFreqHz: number;
+    connectedGain: { peakGain: number } | null;
+  }> = [];
+
+  class MockAudioContext {
+    public state = 'running';
+    public currentTime = 0;
+    public sampleRate = 48000;
+    public destination = {};
+    public async resume() {}
+    public async close() { this.state = 'closed'; }
+    public createGain() {
+      const node = {
+        peakGain: 0,
+        gain: {
+          setValueAtTime: () => {},
+          linearRampToValueAtTime: (val: number) => {
+            if (val > node.peakGain) node.peakGain = val;
+          },
+          exponentialRampToValueAtTime: () => {},
+        },
+        connect: () => {},
+        disconnect: () => {},
+      };
+      return node;
+    }
+    public createBiquadFilter() {
+      return {
+        type: 'lowpass',
+        frequency: { setValueAtTime: () => {} },
+        connect: () => {},
+        disconnect: () => {},
+      };
+    }
+    public createOscillator() {
+      const rec = {
+        startTime: 0,
+        stopTime: 0,
+        startFreqHz: 0,
+        connectedGain: null as { peakGain: number } | null,
+      };
+      allOscs.push(rec);
+      return {
+        type: 'triangle',
+        frequency: {
+          setValueAtTime: (v: number) => { if (rec.startFreqHz === 0) rec.startFreqHz = v; },
+          exponentialRampToValueAtTime: () => {},
+        },
+        connect: (dest: unknown) => {
+          if (dest && typeof dest === 'object' && 'peakGain' in dest) {
+            rec.connectedGain = dest as { peakGain: number };
+          }
+        },
+        disconnect: () => {},
+        start: (t = 0) => { rec.startTime = t; },
+        stop: (t?: number) => { if (typeof t === 'number') rec.stopTime = t; },
+        onended: null as (() => void) | null,
+      };
+    }
+  }
+
+  return {
+    AudioContextClass: MockAudioContext,
+    getClickOscillators: (): RecordedClickOscillator[] =>
+      allOscs
+        .filter((o) => o.stopTime - o.startTime > 0 && o.stopTime - o.startTime < 0.05)
+        .map((o) => ({
+          startTime: o.startTime,
+          durationSec: o.stopTime - o.startTime,
+          startFreqHz: o.startFreqHz,
+          peakGain: o.connectedGain?.peakGain ?? 0,
+        })),
+  };
+}
+
+export async function withMockBrowserAudioWindow(
+  AudioContextClass: unknown,
+  fn: () => Promise<void>
+): Promise<void> {
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  (globalThis as { window: unknown }).window = {
+    AudioContext: AudioContextClass,
+    setTimeout: globalThis.setTimeout.bind(globalThis),
+    clearTimeout: globalThis.clearTimeout.bind(globalThis),
+  };
+  await closeSharedAudioContext();
+  try {
+    await fn();
+  } finally {
+    await closeSharedAudioContext();
+    if (prevWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window: unknown }).window = prevWindow;
+    }
+  }
+}
 
 export function buildOpanije58In110Project() {
   const proj = createDefaultToadaProject();

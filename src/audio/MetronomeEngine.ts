@@ -1,13 +1,13 @@
 /**
  * MetronomeEngine.ts
  * Moteur d'horloge Web Audio temps réel haute précision (60 FPS sync) :
- * Clic doux d'attente, double clic clave d'appel à 1400 Hz sur les 2 temps avant l'entrée, et clic chant (< 138 lignes).
+ * Clic boisé doux d'attente et clic régulier de chant (< 130 lignes).
  */
 import type { TimeSignatureString } from '../types/vocalPack.types';
 import type { PatternHarmonyGrid, HarmonyConfig } from '../types/harmony.types';
 import { getSharedAudioContext, setSharedSinkId } from './sharedAudioContext';
 import { getBeatsPerMeasure } from '../utils/musicalMath';
-import { scheduleWoodClick, scheduleCallDoubleClick, scheduleReferencePitch } from './metronomeAudioNodes';
+import { scheduleWoodClick, scheduleReferencePitch } from './metronomeAudioNodes';
 import { computeCycleStatus, type CycleStatus } from './cycleStatusHelper';
 import { HarmonyPlayerEngine } from './harmony/HarmonyPlayerEngine';
 
@@ -101,11 +101,7 @@ export class MetronomeEngine {
     for (let b = 0; b < this.totalBeats; b++) {
       const beatTime = start + b * this.beatDurationSec;
       const isMajorBeat = b % this.beatsPerMeasure === 0;
-      if (b === entryBeatIdx - 2 || b === entryBeatIdx - 1) {
-        scheduleCallDoubleClick(ctx, beatTime, this.beatDurationSec, this.activeNodes);
-      } else {
-        scheduleWoodClick(ctx, beatTime, isMajorBeat, this.activeNodes, undefined, b < entryBeatIdx - 2);
-      }
+      scheduleWoodClick(ctx, beatTime, isMajorBeat, this.activeNodes, undefined, b < entryBeatIdx);
     }
 
     scheduleReferencePitch(ctx, start, config.referencePitch, this.beatsPerMeasure * this.beatDurationSec, this.activeNodes, config.referencePitchHz);

@@ -35,12 +35,18 @@ import {
 import { renderFullSongPcm } from '../fullSongPcmRenderer';
 import { computeStudentWsolaRatios } from '../wsolaTimeStretcher';
 import { resetLivret1MelodicData } from '../livretResetHelper';
+import { MetronomeEngine } from '../MetronomeEngine';
+import { ContinuousTakeSession } from '../continuousTakeRecorder';
+import type { VocalRecorderEngine } from '../VocalRecorderEngine';
+import { buildCabineTimelineMeasures } from '../../components/livret-prise/cabineTimelineDrawer';
 import { encodeSequenciadorPresetData } from '../../utils/lzStringCodec';
 import { LOT8E_TEST_SR, buildRecordedPattern, makeHarmonicVoice } from './lot8eTestFixtures';
 import {
   buildEmptySequenciadorFixtures,
   buildOpanije58In110Project,
   buildOpanije58Pack,
+  createMetronomeClickHarness,
+  withMockBrowserAudioWindow,
 } from './lot9aTestFixtures';
 
 test('Test 1 — Cabine 58 BPM dans projet 110 BPM, garde-fou Baque > 30 % & Prise continue', () => {
@@ -248,4 +254,61 @@ test('Test 4 — Détection coquilles vides Sequenciador (83 BPM) vs Vou pra Bah
   assert.equal(injectedBahia.bpm, 100);
   assert.equal(injectedBahia.metadata.officialBpm, 100);
   assert.deepEqual(injectedBahia.measureBpms, Array(8).fill(100));
+});
+
+test('Test 5 — Lot 9a-bis : Métronome Cabine 100 % régulier (1 seul clic sur •3 et •4, zéro double-clic)', async () => {
+  const harness = createMetronomeClickHarness();
+  await withMockBrowserAudioWindow(harness.AudioContextClass, async () => {
+    const engine = new MetronomeEngine();
+    await engine.startCycle(
+      {
+        bpm: 60, timeSignature: '4/4', measuresCount: 1, referencePitch: 'C4',
+        listeningMode: 'headphones', preRollMeasures: 1, hasAnacrusis: false,
+      },
+      undefined,
+      1.0
+    );
+    engine.stop();
+
+    const blockClicks = harness.getClickOscillators();
+    assert.equal(blockClicks.length, 9);
+    for (let b = 0; b < 9; b++) {
+      assert.ok(Math.abs(blockClicks[b].startTime - (1.0 + b)) < 1e-6);
+      assert.equal(blockClicks[b].startFreqHz, b % 4 === 0 ? 1000 : 700);
+    }
+    assert.ok(Math.abs(blockClicks[2].peakGain - blockClicks[1].peakGain) < 1e-6);
+    assert.ok(Math.abs(blockClicks[3].peakGain - blockClicks[1].peakGain) < 1e-6);
+
+    const { proj, pat58 } = buildOpanije58In110Project();
+    const mockRecorder = {
+      prepare: async () => 48000,
+      start: () => {},
+      stop: () => new Float32Array(0),
+    } as unknown as VocalRecorderEngine;
+    const session = new ContinuousTakeSession();
+    await session.start({
+      project: proj, targetRole: 'puxador', engine, recorder: mockRecorder,
+      listeningMode: 'headphones', selectedDeviceId: 'default', selectedOutputDeviceId: 'default',
+      takeBpm: 60, counterRoleCueEnabled: false, onPrompterUpdate: () => {}, onComplete: () => {},
+    });
+    session.stop(undefined, engine);
+
+    const contClicks = harness.getClickOscillators().slice(9);
+    assert.equal(contClicks.length, 13);
+    for (let b = 0; b < 13; b++) {
+      assert.ok(Math.abs(contClicks[b].startTime - (0.7 + b)) < 1e-6);
+      assert.equal(contClicks[b].startFreqHz, b % 4 === 0 ? 1000 : 700);
+    }
+    assert.ok(Math.abs(contClicks[6].peakGain - contClicks[5].peakGain) < 1e-6);
+    assert.ok(Math.abs(contClicks[7].peakGain - contClicks[5].peakGain) < 1e-6);
+
+    const ribbonBlock = buildCabineTimelineMeasures({
+      takeMode: 'pattern', project: proj, activePattern: pat58, cuePattern: null, beatsPerMeasure: 4,
+    });
+    assert.deepEqual(ribbonBlock.measures[0].callInBeatsInMeasure, [3, 4]);
+    const ribbonCont = buildCabineTimelineMeasures({
+      takeMode: 'puxador', project: proj, activePattern: pat58, cuePattern: null, beatsPerMeasure: 4,
+    });
+    assert.deepEqual(ribbonCont.measures[1].callInBeatsInMeasure, [3, 4]);
+  });
 });

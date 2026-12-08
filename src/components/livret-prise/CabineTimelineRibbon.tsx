@@ -108,7 +108,7 @@ export const CabineTimelineRibbon: React.FC<CabineTimelineRibbonProps> = ({
             </span>
           ) : livePhase === 'call' ? (
             <span className="px-2.5 py-0.5 rounded text-xs font-mono font-bold bg-amber-400 text-stone-950 flex items-center gap-1.5">
-              <span>{isBr ? 'CHAMADA CLAVE (2 TEMPOS ANTES)' : 'APPEL CLAVE (2 TEMPS AVANT)'}</span>
+              <span>{isBr ? 'ENTRADA EM 2 TEMPOS' : 'ENTRÉE DANS 2 TEMPS'}</span>
             </span>
           ) : livePhase === 'preroll' ? (
             <span className="px-2.5 py-0.5 rounded text-xs font-mono font-bold bg-stone-800 text-[#f4ecd8]">
