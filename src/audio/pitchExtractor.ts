@@ -50,6 +50,39 @@ export interface PitchExtractorOptions {
 }
 
 /**
+ * Calibre la confiance bi-domaine SWIPE' x pYIN sans écraser les voyelles brèves entre occlusives :
+ * conserve le veto spectral SWIPE' contre les erreurs d'octave (ex. H1 absente sur « ão »)
+ * tout en évitant la double pénalisation `sSwipe^1.65` sur les voyelles franches (`ap < 0.28`).
+ */
+function computeBiDomainJointConfidence(
+  sSwipe: number,
+  cPyin: number,
+  aperiodicity: number,
+  maxSwipePeak: number,
+  prior: number,
+  allowPureSwipeFloor = false
+): number {
+  if (sSwipe < 0.12) {
+    return Math.max(0.01, Math.min(0.99, sSwipe * 1.35 * cPyin * prior));
+  }
+  const relSwipe = maxSwipePeak > 0.16 ? Math.min(1, sSwipe / maxSwipePeak) : Math.min(1, sSwipe / 0.24);
+  const octaveGate = relSwipe >= 0.78
+    ? 0.78 + 0.22 * ((relSwipe - 0.78) / 0.22)
+    : Math.max(0.14, Math.pow(relSwipe, 1.75));
+  const swipeSupport = Math.min(1, Math.max(0.20, (sSwipe - 0.10) / 0.12));
+  const swipeNorm = sSwipe / (sSwipe + 0.16);
+  const periodicity = Math.max(0, 1 - Math.min(1, aperiodicity));
+  const periodicGate = aperiodicity < 0.28
+    ? 1.0
+    : Math.max(0.30, 1.0 - (aperiodicity - 0.28) * 1.20);
+
+  const blended = (0.32 * swipeNorm + 0.42 * cPyin + 0.26 * periodicity) * swipeSupport * periodicGate;
+  const pureSwipeFloor = allowPureSwipeFloor ? 0.85 * swipeNorm * swipeSupport : 0;
+  const score = Math.max(pureSwipeFloor, blended);
+  return Math.max(0.01, Math.min(0.96, score * octaveGate * prior));
+}
+
+/**
  * Extrait la courbe analytique pure F0 (hop = 5 ms, zéro biais temporel, isBridge: false partout).
  */
 export function extractContinuousPitchCurve(pcm: Float32Array, options: PitchExtractorOptions): PitchCurvePoint[] {
@@ -134,6 +167,7 @@ export function extractContinuousPitchCurve(pcm: Float32Array, options: PitchExt
     const cmndf = computeZeroPhaseCmndfFft(decimPcm, decimCenter, pyinWinSize, maxPeriod, pyinBufs);
     const { troughs } = extractPyinPeriodCandidates(cmndf, minPeriod, maxPeriod, yinThreshold);
     const swipePeaks = swipeScorer.analyzeFrame(decimPcm, decimCenter, 4);
+    const maxSwipePeak = swipePeaks.length > 0 ? swipePeaks[0].score : 0;
 
     const merged: BiDomainPitchCandidate[] = [];
 
@@ -150,11 +184,11 @@ export function extractContinuousPitchCurve(pcm: Float32Array, options: PitchExt
       const sSwipe = swipeScorer.scoreAtMidi(Math.max(SWIPE_MIN_MIDI, Math.min(SWIPE_MAX_MIDI, midi)));
       const cPyin = Math.max(0.02, 0.55 * (1 - tr.cmndfVal) + 0.45 * Math.min(1, tr.pyinProb * 1.6));
       const prior = computeSoftTessituraPrior(midi);
-      const joint = Math.pow(Math.max(0.01, sSwipe), 0.65) * (0.38 * sSwipe + 0.62 * cPyin) * prior;
+      const joint = computeBiDomainJointConfidence(sSwipe, cPyin, tr.cmndfVal, maxSwipePeak, prior, false);
 
       merged.push({
         midiFloat: midi,
-        confidence: Math.max(0.01, Math.min(0.99, joint)),
+        confidence: joint,
         swipeScore: sSwipe,
         aperiodicity: tr.cmndfVal,
       });
@@ -168,16 +202,14 @@ export function extractContinuousPitchCurve(pcm: Float32Array, options: PitchExt
       const cmVal = evaluateCmndfAtPeriod(cmndf, period, maxPeriod);
       const cPyinAtPeak = Math.max(0.05, 1 - Math.min(1, cmVal));
       const prior = computeSoftTessituraPrior(pk.midiFloat);
-      const joint =
-        Math.pow(pk.score, 0.65) *
-        Math.max(0.78 * pk.score, 0.42 * pk.score + 0.58 * cPyinAtPeak) *
-        prior;
+      const apPeak = Math.min(0.95, cmVal);
+      const joint = computeBiDomainJointConfidence(pk.score, cPyinAtPeak, apPeak, maxSwipePeak, prior, true);
 
       merged.push({
         midiFloat: pk.midiFloat,
-        confidence: Math.max(0.01, Math.min(0.99, joint)),
+        confidence: joint,
         swipeScore: pk.score,
-        aperiodicity: Math.min(0.95, cmVal),
+        aperiodicity: apPeak,
       });
     }
 

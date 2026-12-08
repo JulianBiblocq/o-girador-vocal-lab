@@ -2,37 +2,21 @@
  * globalViterbiF0Tracker.ts
  * Décodeur de Viterbi continu global sur toute la phrase [0 .. T-1] (pas 5 ms) :
  * - Treillis unifié combinant les K meilleurs candidats voisés et un état explicite Non-Voisé (U)
- * - Mémoire de registre inter-îlots décroissante exp(-dt / 0.45) à travers les consonnes sourdes (t, k, p, s, ch)
- * - Hystérésis symétrique Voisé <-> U supprimant les micro-trous de 5-10 ms sans déborder sur les consonnes.
+ * - Mémoire de registre inter-îlots décroissante exp(-dt / 0.45) pondérée anti-queue glottique
+ * - Hystérésis symétrique Voisé <-> U préservant les voyelles brèves entre occlusives (`/bak/`).
  */
-import type { PitchCurvePoint, FrameVocalState } from '../types/vocalPack.types';
+import type { PitchCurvePoint } from '../types/vocalPack.types';
+import {
+  computeReentryFromUnvoicedCost,
+  computeUnvoicedEmissionCost,
+  computeVoicedEmissionCost,
+  computeVoicedToVoicedCost,
+  type BiDomainPitchCandidate,
+  type GlobalF0Frame,
+  type GlobalViterbiOptions,
+} from './globalViterbiF0Costs';
 
-export interface BiDomainPitchCandidate {
-  midiFloat: number;
-  confidence: number;
-  swipeScore: number;
-  aperiodicity: number;
-}
-
-export interface GlobalF0Frame {
-  timeSec: number;
-  rms: number;
-  zcr: number;
-  hfDominant: boolean;
-  isSibilantOrBreath: boolean;
-  vocalState: FrameVocalState;
-  spectralFlux?: number;
-  candidates: BiDomainPitchCandidate[];
-}
-
-export interface GlobalViterbiOptions {
-  noiseFloor: number;
-  octaveJumpPenalty?: number;
-  fifthJumpPenalty?: number;
-  switchToUnvoicedCost?: number;
-  switchToVoicedCost?: number;
-  memoryTauSec?: number;
-}
+export type { BiDomainPitchCandidate, GlobalF0Frame, GlobalViterbiOptions };
 
 /**
  * Estime le centre modal analytique d'une courbe F0 pondéré par rms * confidence^2
@@ -66,62 +50,6 @@ export function computeAnalyticalPhraseModalMidi(curve: PitchCurvePoint[]): numb
   return bestMidi;
 }
 
-function computeVoicedEmissionCost(cand: BiDomainPitchCandidate, frame: GlobalF0Frame, noiseFloor: number): number {
-  const conf = Math.max(0.01, Math.min(0.99, cand.confidence));
-  let cost = -Math.log(conf);
-  if (cand.swipeScore < 0.14) cost += 1.35;
-  if (frame.isSibilantOrBreath) cost += 4.2;
-  if (frame.rms < noiseFloor) cost += 4.5;
-  return cost;
-}
-
-function computeUnvoicedEmissionCost(frame: GlobalF0Frame, noiseFloor: number): number {
-  if (frame.vocalState === 'silence' || frame.rms < noiseFloor || frame.candidates.length === 0) return 0.03;
-  if (frame.isSibilantOrBreath) return 0.08;
-
-  let maxConf = 0;
-  let maxSwipe = 0;
-  for (const c of frame.candidates) {
-    if (c.confidence > maxConf) maxConf = c.confidence;
-    if (c.swipeScore > maxSwipe) maxSwipe = c.swipeScore;
-  }
-  const snrBoost = Math.min(1.0, Math.max(0, (frame.rms / Math.max(1e-6, noiseFloor) - 1.0) / 4.0));
-  return 0.45 + 2.35 * maxConf + 0.65 * maxSwipe + 0.35 * snrBoost;
-}
-
-function computeVoicedToVoicedCost(prevMidi: number, currMidi: number, opts: GlobalViterbiOptions): number {
-  const diff = Math.abs(currMidi - prevMidi);
-  if (diff <= 0.75) return 0.18 * diff * diff;
-  if (diff <= 3.5) return 0.10 + 0.45 * (diff - 0.75);
-  if (diff >= 10.5 && diff <= 13.5) return (opts.octaveJumpPenalty ?? 7.6) + 0.35 * Math.abs(diff - 12);
-  if (diff >= 6.3 && diff <= 7.7) return (opts.fifthJumpPenalty ?? 3.4) + 0.30 * Math.abs(diff - 7);
-  return Math.min(9.5, 1.15 * diff);
-}
-
-function computeReentryFromUnvoicedCost(
-  currMidi: number,
-  currTimeSec: number,
-  lastVoicedMidi: number,
-  lastVoicedTimeSec: number,
-  switchBase: number,
-  memoryTauSec: number
-): number {
-  if (!Number.isFinite(lastVoicedMidi)) return switchBase;
-  const dt = Math.max(0.005, currTimeSec - lastVoicedTimeSec);
-  const decay = Math.exp(-dt / memoryTauSec);
-  const diff = Math.abs(currMidi - lastVoicedMidi);
-
-  let regCost: number;
-  if (diff <= 4.5) {
-    regCost = 0.12 * diff;
-  } else if (diff >= 10.5 && diff <= 13.5) {
-    regCost = 4.4 + 0.25 * Math.abs(diff - 12);
-  } else {
-    regCost = Math.min(3.6, 0.28 * diff);
-  }
-  return switchBase + decay * regCost;
-}
-
 /**
  * Décode la trajectoire optimale F0 sur l'ensemble des trames [0 .. T-1] sans rupture de mémoire aux consonnes.
  */
@@ -139,17 +67,26 @@ export function trackGlobalViterbiF0(frames: GlobalF0Frame[], options: GlobalVit
   const back = new Int32Array(T * STRIDE);
   const uMemMidi = new Float64Array(T);
   const uMemTime = new Float64Array(T);
+  const uMemWeight = new Float64Array(T);
+
+  let phrasePeakRms = 0;
+  for (let t = 0; t < T; t++) {
+    if (frames[t].rms > phrasePeakRms) phrasePeakRms = frames[t].rms;
+  }
+  const weakExitRmsFloor = Math.max(noiseFloor * 3.8, phrasePeakRms * 0.14);
+  const reverbRmsFloor = phrasePeakRms > 0 ? Math.max(noiseFloor * 2.2, phrasePeakRms * 0.03) : 0;
 
   // Initialisation t = 0 : états 0..K0-1 (voisés, max 5) et état K0 (non-voisé U)
   const k0 = Math.min(STRIDE - 1, frames[0].candidates.length);
   for (let k = 0; k < k0; k++) {
-    dp[k] = computeVoicedEmissionCost(frames[0].candidates[k], frames[0], noiseFloor) + 0.25;
+    dp[k] = computeVoicedEmissionCost(frames[0].candidates[k], frames[0], noiseFloor, reverbRmsFloor) + 0.25;
     back[k] = 0;
   }
   dp[k0] = computeUnvoicedEmissionCost(frames[0], noiseFloor);
   back[k0] = 0;
   uMemMidi[0] = NaN;
   uMemTime[0] = frames[0].timeSec;
+  uMemWeight[0] = 1.0;
 
   for (let t = 1; t < T; t++) {
     const fCurr = frames[t];
@@ -163,16 +100,18 @@ export function trackGlobalViterbiF0(frames: GlobalF0Frame[], options: GlobalVit
 
     // 1. Transitions vers chaque candidat voisé k de la trame t
     for (let k = 0; k < kt; k++) {
-      const emitV = computeVoicedEmissionCost(currCands[k], fCurr, noiseFloor);
+      const emitV = computeVoicedEmissionCost(currCands[k], fCurr, noiseFloor, reverbRmsFloor);
       let bestCost =
         dp[prevOff + kp] +
         computeReentryFromUnvoicedCost(
-          currCands[k].midiFloat,
-          fCurr.timeSec,
+          currCands[k],
+          fCurr,
           uMemMidi[t - 1],
           uMemTime[t - 1],
+          uMemWeight[t - 1],
           costUtoV,
-          memoryTau
+          memoryTau,
+          noiseFloor
         ) +
         emitV;
       let bestPrev = kp;
@@ -194,20 +133,24 @@ export function trackGlobalViterbiF0(frames: GlobalF0Frame[], options: GlobalVit
     let bestUPrev = kp;
     let nextMemMidi = uMemMidi[t - 1];
     let nextMemTime = uMemTime[t - 1];
+    let nextMemWeight = uMemWeight[t - 1];
 
     for (let j = 0; j < kp; j++) {
       const score = dp[prevOff + j] + costVtoU + emitU;
       if (score < bestUCost) {
         bestUCost = score;
         bestUPrev = j;
+        const isDyingTail = fPrev.rms < weakExitRmsFloor || prevCands[j].confidence < 0.45;
         nextMemMidi = prevCands[j].midiFloat;
         nextMemTime = fPrev.timeSec;
+        nextMemWeight = isDyingTail ? 0.15 : 1.0;
       }
     }
     dp[currOff + kt] = bestUCost;
     back[currOff + kt] = bestUPrev;
     uMemMidi[t] = nextMemMidi;
     uMemTime[t] = nextMemTime;
+    uMemWeight[t] = nextMemWeight;
   }
 
   // Rétro-traçage optimal global de T-1 à 0

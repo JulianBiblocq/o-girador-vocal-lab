@@ -2,8 +2,8 @@
  * pitchCurveCleaner.ts
  * Nettoyage analytique sans rustine de la courbe F0 monophonique (Lot 1 — Démontage R5) :
  * - Conservation intégrale des îlots périodiques courts >= 20 ms (finales atones portugaises : -do, -de, -o, -as).
- * - Suppression du rognage aveugle de 20 ms aux bords : seules 1 à 2 trames extrêmes d'extinction glottique
- *   (plongeon > 4 ST en <= 10 ms couplé à un effondrement RMS brutal) sont écartées.
+ * - Ébarbage symétrique des queues d'extinction glottique (-) et de relâchement nasal (+) jusqu'à 110 ms
+ *   (<= 35 % de l'îlot, >= 35 ms de cœur conservé) couplé à une chute d'énergie ou de confiance.
  * - Coupure des plongeons consonantiques bilatéraux en V (occlusives voisées) et médiane stricte 3 points (15 ms).
  * - Zéro `isBridge`, zéro flou inter-îlots.
  */
@@ -13,6 +13,7 @@ import {
   collectSideNeighborhoodStats,
   medianOfNumbers,
 } from './pitchCurvePlateauSmoother';
+import { trimSymmetricExtinctionEdges } from './pitchCurveEdgeTrimmer';
 
 export const MIN_VOICED_ISLAND_SEC = 0.020;
 export const MAX_CURVE_DRAW_JUMP_ST = 3.5;
@@ -160,25 +161,6 @@ function cutBilateralConsonantPlunges(
   }
 }
 
-function isGlottalExtinctionEdge(
-  pt: PitchCurvePoint,
-  adjPt: PitchCurvePoint,
-  coreMed: number,
-  segPeakRms: number
-): boolean {
-  const dt = Math.abs(adjPt.timeSec - pt.timeSec);
-  const jumpAdj = Math.abs(adjPt.midiFloat - pt.midiFloat);
-  const jumpCore = Math.abs(coreMed - pt.midiFloat);
-  const extremeJump = (dt <= 0.012 && jumpAdj > 4.0) || jumpCore > 5.0;
-  if (!extremeJump) {
-    return false;
-  }
-  if (segPeakRms > 0 && pt.rms !== undefined) {
-    return pt.rms < segPeakRms * 0.22;
-  }
-  return jumpAdj > 4.0 || jumpCore > 5.5;
-}
-
 export function cleanPitchCurve(
   rawCurve: PitchCurvePoint[],
   options: CleanPitchCurveOptions = {}
@@ -217,38 +199,7 @@ export function cleanPitchCurve(
       end++;
     }
 
-    let segPeak = 0;
-    const coreSamples: number[] = [];
-    const margin = end - idx >= 4 ? 1 : 0;
-    for (let k = idx; k <= end; k++) {
-      if ((rawCurve[k].rms ?? 0) > segPeak) {
-        segPeak = rawCurve[k].rms ?? 0;
-      }
-      if (k >= idx + margin && k <= end - margin) {
-        coreSamples.push(rawCurve[k].midiFloat);
-      }
-    }
-    const coreMed = coreSamples.length ? medianOfNumbers(coreSamples) : rawCurve[idx].midiFloat;
-
-    // Ébarbage chirurgical limité à 1-2 trames extrêmes d'extinction glottique (> 4 ST / 10 ms + chute RMS)
-    let s = idx;
-    let e = end;
-    for (let h = 0; h < 2 && s < e; h++) {
-      if (isGlottalExtinctionEdge(rawCurve[s], rawCurve[s + 1], coreMed, segPeak)) {
-        voiced[s] = 0;
-        s++;
-      } else {
-        break;
-      }
-    }
-    for (let t = 0; t < 2 && e > s; t++) {
-      if (isGlottalExtinctionEdge(rawCurve[e], rawCurve[e - 1], coreMed, segPeak)) {
-        voiced[e] = 0;
-        e--;
-      } else {
-        break;
-      }
-    }
+    const { start: s, end: e } = trimSymmetricExtinctionEdges(rawCurve, voiced, idx, end, hopSec);
 
     const frameCount = e - s + 1;
     const durationSec = e >= s ? (rawCurve[e].timeSec - rawCurve[s].timeSec) + hopSec : 0;

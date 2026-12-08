@@ -136,8 +136,8 @@ export function segmentVocalAcousticEvents(
 
   const minNucleusGapSec = options.minNucleusGapSec ?? 0.055;
   const minFinalAtoneSec = options.minFinalAtoneSec ?? 0.025;
-  const minMelismaPlateauSec = options.minMelismaPlateauSec ?? 0.065;
-  const melismaStepThresholdSt = options.melismaStepThresholdSt ?? 0.85;
+  const minMelismaPlateauSec = options.minMelismaPlateauSec ?? 0.075;
+  const melismaStepThresholdSt = options.melismaStepThresholdSt ?? 0.95;
 
   const profile =
     options.pCenterProfile ??

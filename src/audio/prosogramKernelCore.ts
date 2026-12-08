@@ -1,7 +1,7 @@
 /**
  * prosogramKernelCore.ts
  * Noyau mathématique psychoacoustique Prosogram (Rossi / Mertens) :
- * - Protection fin de souffle (> 75 % durée si énergie < 25 % pic et dérive descendante)
+ * - Protection fin de souffle symétrique (> 75 % durée si énergie < 25 % pic et |dérive| > 0.25 ST)
  * - Seuil perceptif de glissando G_seuil(T) = clamp(0.16 / T^2, 1.6, 24.0) ST/s
  * - Loi des 2/3 de Rossi centrée sur J_0 = 0.67 en glissando / scoop
  * - Distribution KDE unimodale (sigma = 0.18 ST) avec raffinement parabolique.
@@ -76,7 +76,7 @@ function attenuateCollapsedBreathTail(
   const bodyRef = bodyVals.length > 0 ? weightedMean(bodyVals, bodyW) : demodMidis[Math.floor(count / 2)];
   const lowThresh = 0.25 * peakE;
   for (let i = 0; i < count; i++) {
-    if (times[i] > cutoffSec && rawEnergies[i] < lowThresh && demodMidis[i] < bodyRef - 0.08) {
+    if (times[i] > cutoffSec && rawEnergies[i] < lowThresh && Math.abs(demodMidis[i] - bodyRef) > 0.25) {
       const ratio = clampProsogramValue(rawEnergies[i] / lowThresh, 0.02, 1);
       saliences[i] *= ratio * ratio * 0.12;
     }

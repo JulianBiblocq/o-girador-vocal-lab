@@ -1,100 +1,24 @@
 /**
  * vocalEventMelismaDetector.ts
- * Détection des paliers de mélismes legato (>= 65 ms, >= 0.85 ST) avec immunité totale
- * au vibrato symétrique (4.5–7.5 Hz, ±0.85 ST) et rejet des portamentos / scoops rapides (< 55 ms).
+ * Détection des paliers de mélismes legato (>= 75 ms par plateau, >= 0.95 ST, IQR <= 0.45 ST)
+ * avec immunité totale au vibrato symétrique (4.5–7.5 Hz, ±0.85 ST), rejet des portamentos (< 55 ms)
+ * et rejet des scoops monotones courts (< 215 ms ou rampe continue sans double palier stationnaire).
  */
 import { integrateProsogramGridSegment } from './prosogramPitchIntegrator';
+import {
+  collectVoicedValues,
+  compareStepVsLinearRampRmse,
+  computeLocalSlopeStPerSec,
+  computeVibratoNeutralTrend,
+  quantileRangeStats,
+} from './vocalEventMelismaStats';
 
-function quantileRangeStats(values: number[]): { median: number; halfSpread: number } {
-  if (values.length === 0) {
-    return { median: 0, halfSpread: 0 };
-  }
-  const sorted = [...values].sort((a, b) => a - b);
-  const p10 = sorted[Math.floor(sorted.length * 0.10)];
-  const p50 = sorted[Math.floor(sorted.length * 0.50)];
-  const p90 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.90))];
-  return {
-    median: p50,
-    halfSpread: (p90 - p10) * 0.5,
-  };
-}
+export { computeVibratoNeutralTrend };
 
-function collectVoicedValues(
-  midi: Float32Array,
-  voiced: Uint8Array,
-  f0: number,
-  f1: number
-): number[] {
-  const vals: number[] = [];
-  for (let f = Math.max(0, f0); f <= Math.min(midi.length - 1, f1); f++) {
-    if (voiced[f] && midi[f] > 0) {
-      vals.push(midi[f]);
-    }
-  }
-  return vals;
-}
-
-/**
- * Calcule la tendance mélodique zéro-phase neutralisant le vibrato sur une fenêtre centrée (~165 ms).
- * Aux extrémités d'un segment >= 33 trames, la fenêtre glisse à largeur constante pour couvrir ~1 cycle.
- */
-export function computeVibratoNeutralTrend(
-  midi: Float32Array,
-  voiced: Uint8Array,
-  startF: number,
-  endF: number,
-  hopSec: number
-): Float64Array {
-  const len = Math.max(0, endF - startF + 1);
-  const trend = new Float64Array(len);
-  if (len === 0) {
-    return trend;
-  }
-
-  const winFrames = Math.max(11, Math.round(0.165 / Math.max(0.002, hopSec)));
-  const halfWin = Math.floor(winFrames / 2);
-
-  for (let idx = 0; idx < len; idx++) {
-    const f = startF + idx;
-    let wStart: number;
-    let wEnd: number;
-    if (len >= winFrames) {
-      wStart = Math.max(startF, Math.min(endF - winFrames + 1, f - halfWin));
-      wEnd = wStart + winFrames - 1;
-    } else {
-      wStart = startF;
-      wEnd = endF;
-    }
-
-    let sum = 0;
-    let cnt = 0;
-    for (let k = wStart; k <= wEnd; k++) {
-      if (voiced[k] && midi[k] > 0) {
-        sum += midi[k];
-        cnt++;
-      }
-    }
-    trend[idx] = cnt > 0 ? sum / cnt : midi[f];
-  }
-
-  return trend;
-}
-
-function computeLocalSlopeStPerSec(
-  midi: Float32Array,
-  voiced: Uint8Array,
-  f: number,
-  startF: number,
-  endF: number,
-  hopSec: number
-): number {
-  const fL = Math.max(startF, f - 2);
-  const fR = Math.min(endF, f + 2);
-  if (fR <= fL || !voiced[fL] || !voiced[fR]) {
-    return 0;
-  }
-  return (midi[fR] - midi[fL]) / ((fR - fL) * hopSec);
-}
+const MIN_STANDARD_MELISMA_ISLAND_SEC = 0.215;
+const MAX_PLATEAU_IQR_ST = 0.45;
+const CRISP_SHORT_MELISMA_STEP_ST = 1.80;
+const CRISP_SHORT_MELISMA_IQR_ST = 0.18;
 
 function findBestSplitIndexInRange(params: {
   midi: Float32Array;
@@ -108,10 +32,13 @@ function findBestSplitIndexInRange(params: {
 }): number {
   const { midi, voiced, trend, startF, endF, hopSec, minPlateauSec, stepThresholdSt } = params;
   const totalFrames = endF - startF + 1;
+  const totalSpanSec = totalFrames * hopSec;
   const minPlatF = Math.max(4, Math.ceil(minPlateauSec / hopSec));
-  const minCoreF = Math.max(4, Math.ceil(0.055 / hopSec));
+  const minCoreF = Math.max(4, Math.ceil(Math.max(0.060, minPlateauSec - 0.010) / hopSec));
   const win165F = Math.max(12, Math.round(0.165 / hopSec));
-  const maxRampHalfF = Math.max(3, Math.round(0.030 / hopSec));
+  const halfWin165F = Math.floor(win165F / 2);
+  const maxRampHalfF = Math.max(3, Math.round(0.045 / hopSec));
+  const isShortIsland = totalSpanSec < MIN_STANDARD_MELISMA_ISLAND_SEC;
 
   if (totalFrames < 2 * minPlatF) {
     return -1;
@@ -164,10 +91,43 @@ function findBestSplitIndexInRange(params: {
       continue;
     }
 
-    // Garde anti-vibrato : vérifie le déplacement inter-cycles sur la tendance neutre
-    const leftTrendAnchor = trend[Math.max(0, fRampStart - startF)];
-    const rightTrendAnchor = trend[Math.min(trend.length - 1, fRampEnd - startF)];
-    const trendShift = Math.abs(rightTrendAnchor - leftTrendAnchor);
+    // Stationnarité interne des deux plateaux + rejet des scoops monotones continus
+    const maxAllowedIqr =
+      !isShortIsland && totalSpanSec >= 0.280 && stepSt >= 1.60
+        ? Math.min(0.95, Math.max(MAX_PLATEAU_IQR_ST, 0.40 * stepSt))
+        : MAX_PLATEAU_IQR_ST;
+    if (leftStats.iqr > maxAllowedIqr || rightStats.iqr > maxAllowedIqr) {
+      continue;
+    }
+    const { plateauStepRmse, linearRmse } = compareStepVsLinearRampRmse({
+      midi,
+      voiced,
+      startF: leftWinStart,
+      endF: rightWinEnd,
+      fRampStart,
+      fRampEnd,
+      leftMed: leftStats.median,
+      rightMed: rightStats.median,
+    });
+    if (plateauStepRmse >= 0.65 * Math.max(0.05, linearRmse)) {
+      continue;
+    }
+    if (
+      isShortIsland &&
+      (
+        stepSt < CRISP_SHORT_MELISMA_STEP_ST ||
+        leftStats.iqr > CRISP_SHORT_MELISMA_IQR_ST ||
+        rightStats.iqr > CRISP_SHORT_MELISMA_IQR_ST ||
+        plateauStepRmse >= 0.35 * Math.max(0.05, linearRmse)
+      )
+    ) {
+      continue;
+    }
+
+    // Garde anti-vibrato : compare les centres des deux plateaux sur la tendance neutre
+    const leftTrendIdx = Math.max(0, Math.min(trend.length - 1, fRampStart - startF - halfWin165F));
+    const rightTrendIdx = Math.max(0, Math.min(trend.length - 1, fRampEnd - startF + halfWin165F));
+    const trendShift = Math.abs(trend[rightTrendIdx] - trend[leftTrendIdx]);
     const maxSpread = Math.max(leftStats.halfSpread, rightStats.halfSpread);
 
     if (totalFrames >= Math.round(0.260 / hopSec) && trendShift < 0.50) {
@@ -191,7 +151,7 @@ function findBestSplitIndexInRange(params: {
 }
 
 /**
- * Détecte récursivement les frontières de mélisme legato (>= 65 ms par plateau, >= 0.85 ST)
+ * Détecte récursivement les frontières de mélisme legato (>= 75 ms par plateau, >= 0.95 ST)
  * à l'intérieur d'un îlot vocalique sans rupture consonantique.
  */
 export function detectLegatoMelismaSplits(params: {
@@ -209,8 +169,8 @@ export function detectLegatoMelismaSplits(params: {
     startF,
     endF,
     hopSec,
-    minPlateauSec = 0.065,
-    stepThresholdSt = 0.85,
+    minPlateauSec = 0.075,
+    stepThresholdSt = 0.95,
   } = params;
 
   const trend = computeVibratoNeutralTrend(midi, voiced, startF, endF, hopSec);
