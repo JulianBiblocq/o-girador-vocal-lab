@@ -16,6 +16,7 @@ import { decodeSyllableNotesViterbi } from './syllableNoteViterbiDecoder';
 import { computeAnalyticalPhraseModalMidi } from './globalViterbiF0Tracker';
 import { alignStepsWithReferenceMidiNotes } from './forcedMelodyAligner';
 import { annotateBricksConsonantAndEnvelope } from './sibilantBreathMasker';
+import { foldIsoPitchAutoMelismas } from './vocalHsmmPlateauSplitter';
 
 export interface ReanalyzeSyllablesOptions {
   steps: VocalStepData[];
@@ -176,5 +177,6 @@ export function reanalyzeNotesOnAlignedSyllables(options: ReanalyzeSyllablesOpti
       }
     }
   }
-  return annotateBricksConsonantAndEnvelope(out, pcm, sampleRate, gridStartSec, effBeatDur, cleanCurve);
+  const folded = foldIsoPitchAutoMelismas(out);
+  return annotateBricksConsonantAndEnvelope(folded, pcm, sampleRate, gridStartSec, effBeatDur, cleanCurve);
 }

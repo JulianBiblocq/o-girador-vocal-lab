@@ -1,11 +1,17 @@
 /**
  * maracatuSubBeatAligner.ts
  * Moteur DSP de placement sub-temps Maracatu (s ∈ {0, 1, 2, 3}) piloté par les événements
- * vocaux continus « Event-First » (`VocalAcousticEvent[]`), tolérant le laid-back jusqu'à +65 ms
- * et interdisant la fusion R12 des syllabes répétées iso-hauteur (`Vo-vó`, `vi-ra-do`).
+ * vocaux continus « Event-First » (`VocalAcousticEvent[]`), tolérant les attaques anticipées
+ * jusqu'à `-0.28 * beatDurationSec` en mode autonome et le laid-back jusqu'à `+65 ms`.
  */
 import type { PitchCurvePoint } from '../types/vocalPack.types';
 import type { VocalAcousticEvent } from './vocalEventTypes';
+import {
+  STANDALONE_ANTICIPATION_RATIO,
+  buildBalancedMaracatuBinaryCandidates,
+  collectBeatEventsWithAnticipation,
+  type BinarySubBeatCandidate,
+} from './maracatuSubBeatPriors';
 
 export interface SubBeatOnsetProfile {
   energies: Float32Array;
@@ -22,7 +28,11 @@ export interface SubBeatAlignerOptions {
   audioToGrid?: (audioSec: number) => number;
   hasLeadingRest?: boolean;
   hasNextAnchoredBeat?: boolean;
+  /** Événements déjà consommés par les temps précédents en mode autonome (hors HSMM). */
+  consumedEvents?: ReadonlySet<VocalAcousticEvent>;
 }
+
+const MAX_LOCAL_ANTICIPATION_LAG_RATIO = 0.14;
 
 function getSubBeatMeanMidi(curve: PitchCurvePoint[], startSec: number, endSec: number): number | null {
   if (!curve || curve.length === 0) {
@@ -53,28 +63,35 @@ function profileBeatFromVocalEvents(
   const stepDur = beatDurationSec / Math.max(1, resolution);
   const audioToGrid = options.audioToGrid ?? ((t: number) => t);
 
-  const roughWindowEvents = vocalEvents.filter((ev) => {
-    const gP = audioToGrid(ev.pCenterSec);
-    return gP >= beatStartSec - 0.025 && gP <= beatStartSec + beatDurationSec + 0.065;
+  const roughEvents = collectBeatEventsWithAnticipation({
+    vocalEvents,
+    beatStartSec,
+    beatDurationSec,
+    maxEndSec: beatStartSec + beatDurationSec + 0.065,
+    audioToGrid,
+    hasLeadingRest: options.hasLeadingRest,
+    consumedEvents: options.consumedEvents,
   });
-  const firstDownbeatCand = roughWindowEvents.find((ev) => {
-    if (ev.onsetKind === 'legato_melisma') {
-      return false;
-    }
+  const firstDownbeatCand = roughEvents.find((ev) => {
+    if (ev.onsetKind === 'legato_melisma') return false;
     const gP = audioToGrid(ev.pCenterSec);
-    return gP >= beatStartSec - 0.025 && gP <= beatStartSec + 0.085;
+    return gP >= beatStartSec - STANDALONE_ANTICIPATION_RATIO * beatDurationSec && gP <= beatStartSec + 0.085;
   });
+  const minLag = -MAX_LOCAL_ANTICIPATION_LAG_RATIO * beatDurationSec;
   const beatGrooveLagSec =
     !options.hasLeadingRest && firstDownbeatCand
-      ? Math.max(0, Math.min(0.065, audioToGrid(firstDownbeatCand.pCenterSec) - beatStartSec))
+      ? Math.max(minLag, Math.min(0.065, audioToGrid(firstDownbeatCand.pCenterSec) - beatStartSec))
       : 0;
 
-  const tailTol = options.hasNextAnchoredBeat ? Math.min(0.020, beatGrooveLagSec * 0.4) : 0.065;
-  const maxEndSec = beatStartSec + beatDurationSec + tailTol;
-
-  const eventsInBeat = vocalEvents.filter((ev) => {
-    const gP = audioToGrid(ev.pCenterSec);
-    return gP >= beatStartSec - 0.025 && gP < maxEndSec;
+  const tailTol = options.hasNextAnchoredBeat ? Math.min(0.020, Math.max(0, beatGrooveLagSec) * 0.4) : 0.065;
+  const eventsInBeat = collectBeatEventsWithAnticipation({
+    vocalEvents,
+    beatStartSec,
+    beatDurationSec,
+    maxEndSec: beatStartSec + beatDurationSec + tailTol,
+    audioToGrid,
+    hasLeadingRest: options.hasLeadingRest,
+    consumedEvents: options.consumedEvents,
   });
   const attackEventsInBeat = eventsInBeat.filter((ev) => ev.onsetKind !== 'legato_melisma');
   const melismaEventsInBeat = eventsInBeat.filter((ev) => ev.onsetKind === 'legato_melisma');
@@ -155,13 +172,12 @@ export function computeVowelOnsetStrength(
       prevMidi = curMidi;
     }
   }
-
   return { energies, onsets, hasImpulse, impulseCount };
 }
 
 /**
- * Aligne les syllabes d'un temps sur la figure rythmique Maracatu optimale en interdisant
- * la réduction de `impulseCount` tant que les événements vocaux réels couvrent les syllabes.
+ * Aligne les syllabes d'un temps sur la figure rythmique binaire Maracatu optimale
+ * avec prieurs équilibrés entre 3e et 4e doubles-croches (`1-3` = `1-4`, `1-2-4` = `1-3-4`, `_ 3` = `_ 4`).
  */
 export function scoreMaracatuSubBeatPattern(params: {
   syllableCount: number;
@@ -191,99 +207,49 @@ export function scoreMaracatuSubBeatPattern(params: {
   const maxO = Math.max(1e-6, ...profile.onsets);
   const hasAudio = maxE > 1e-4;
   const realAttackCount = profile.attackEventsInBeat?.length;
-  let effCount: number;
-  if (realAttackCount !== undefined) {
-    effCount = realAttackCount >= syllableCount ? Math.min(4, syllableCount) : Math.max(1, realAttackCount);
-  } else {
-    effCount =
-      hasAudio && profile.impulseCount >= 1 && profile.impulseCount < syllableCount
+  const effCount =
+    realAttackCount !== undefined
+      ? realAttackCount >= syllableCount
+        ? Math.min(4, syllableCount)
+        : Math.max(1, realAttackCount)
+      : hasAudio && profile.impulseCount >= 1 && profile.impulseCount < syllableCount
         ? profile.impulseCount
         : Math.min(4, syllableCount);
+
+  if (effCount === 1 && !hasLeadingRest && (!hasAudio || isDownbeatLocked || profile.energies[0] >= 0.22 * maxE)) {
+    return { subdivs: [0], impulseCount: 1 };
   }
 
   const sScore = (s: number): number =>
     hasAudio ? 0.65 * (profile.onsets[s] / maxO) + 0.35 * (profile.energies[s] / Math.max(1e-6, maxE)) : 0;
-
   const posList = profile.eventSubdivPositions;
-  const pickBest = (cands: Array<{ pat: number[]; bonus: number }>): number[] => {
-    let best = cands[0].pat;
-    let bestVal = -Infinity;
-    for (const c of cands) {
-      let v = c.pat.reduce((acc, idx) => acc + sScore(idx), 0) + c.bonus;
-      if (isDownbeatLocked && c.pat[0] === 0) {
-        v += 0.25;
+  const cands: BinarySubBeatCandidate[] = buildBalancedMaracatuBinaryCandidates({
+    effCount,
+    hasLeadingRest,
+    hasTrailingPickup,
+    hasAudio,
+    tailEnergyWeak: profile.energies[3] < 0.15 * maxE,
+  });
+
+  let best = cands[0].pat;
+  let bestVal = -Infinity;
+  for (const c of cands) {
+    let v = c.pat.reduce((acc, idx) => acc + sScore(idx), 0) + c.bonus;
+    if (isDownbeatLocked && c.pat[0] === 0) {
+      v += 0.25;
+    }
+    if (posList && posList.length >= c.pat.length) {
+      let alignSum = 0;
+      for (let k = 0; k < c.pat.length; k++) {
+        const diff = c.pat[k] - posList[k];
+        alignSum += Math.exp(-(diff * diff) / (2 * 0.55 * 0.55));
       }
-      if (posList && posList.length >= c.pat.length) {
-        let alignSum = 0;
-        for (let k = 0; k < c.pat.length; k++) {
-          const diff = c.pat[k] - posList[k];
-          alignSum += Math.exp(-(diff * diff) / (2 * 0.55 * 0.55));
-        }
-        v += 0.55 * (alignSum / c.pat.length);
-      }
-      if (v > bestVal) {
-        bestVal = v;
-        best = c.pat;
-      }
+      v += 0.55 * (alignSum / c.pat.length);
     }
-    return best;
-  };
-
-  if (effCount === 1) {
-    if (!hasLeadingRest) {
-      const subdivs =
-        !hasAudio || isDownbeatLocked || profile.energies[0] >= 0.22 * maxE
-          ? [0]
-          : pickBest([
-              { pat: [0], bonus: 0.2 },
-              { pat: [1], bonus: 0 },
-              { pat: [2], bonus: 0.05 },
-              { pat: [3], bonus: 0 },
-            ]);
-      return { subdivs, impulseCount: 1 };
+    if (v > bestVal) {
+      bestVal = v;
+      best = c.pat;
     }
-    return {
-      subdivs: pickBest([
-        { pat: [1], bonus: 0.1 },
-        { pat: [2], bonus: hasTrailingPickup ? 0.05 : 0.22 },
-        { pat: [3], bonus: hasTrailingPickup ? 0.28 : 0.05 },
-      ]),
-      impulseCount: 1,
-    };
   }
-
-  if (effCount === 2) {
-    if (!hasLeadingRest) {
-      return {
-        subdivs: pickBest([
-          { pat: [0, 2], bonus: 0.22 },
-          { pat: [0, 3], bonus: 0.16 + (hasTrailingPickup ? 0.20 : 0) },
-          { pat: [0, 1], bonus: 0.08 },
-        ]),
-        impulseCount: 2,
-      };
-    }
-    return {
-      subdivs: pickBest([
-        { pat: [1, 3], bonus: 0.24 + (hasTrailingPickup ? 0.15 : 0) },
-        { pat: [1, 2], bonus: 0.12 },
-        { pat: [2, 3], bonus: 0.10 },
-      ]),
-      impulseCount: 2,
-    };
-  }
-
-  if (effCount === 3) {
-    if (hasLeadingRest) {
-      return { subdivs: [1, 2, 3], impulseCount: 3 };
-    }
-    const cands: Array<{ pat: number[]; bonus: number }> = [
-      { pat: [0, 1, 3], bonus: 0.30 },
-      { pat: [0, 2, 3], bonus: 0.18 },
-      { pat: [0, 1, 2], bonus: hasAudio && profile.energies[3] < 0.15 * maxE ? 0.12 : 0.04 },
-    ];
-    return { subdivs: pickBest(cands), impulseCount: 3 };
-  }
-
-  return { subdivs: [0, 1, 2, 3], impulseCount: 4 };
+  return { subdivs: best, impulseCount: effCount };
 }

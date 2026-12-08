@@ -16,6 +16,7 @@ export interface VocalStepData {
   syllableAttack?: boolean; // Attaque franche ou plosive détectée
   isTie?: boolean; // Note tenue liée au pas précédent (même hauteur)
   isMelisma?: boolean; // Transition de hauteur legato sans ré-attaque syllabique ('_')
+  isAutoMelisma?: boolean; // Mélisme généré automatiquement (repliable si iso-hauteur après Viterbi)
   tripletSlot?: TripletSlot; // 1 | 2 | 3 | 'unused' lorsque le temps est en triolet
   velocity: number; // 0..127 ou 0..1
   decay: number; // Durée relative ou millisecondes

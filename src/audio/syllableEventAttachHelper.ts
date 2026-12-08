@@ -10,6 +10,8 @@ import { classifySyllablePhoneticOnset, type PhoneticPCenterProfile } from './pC
 import { segmentVocalAcousticEvents } from './vocalEventSegmenter';
 import type { VocalAcousticEvent } from './vocalEventTypes';
 import type { AlignedSyllableWindow } from './syllableVocalDtwAligner';
+import { MIN_LEGATO_SPLIT_EVENT_DUR_SEC } from './vocalHsmmCostHelpers';
+import { splitLongLegatoEventIntoTwo } from './vocalHsmmPlateauSplitter';
 
 export interface DtwBrickDescriptor {
   rootIndex: number;
@@ -21,7 +23,7 @@ export interface DtwBrickDescriptor {
   isWeakFinal: boolean;
 }
 
-type AttachAction = '1:1' | '1:0' | '0:1';
+type AttachAction = '1:1' | '2:1_split' | '1:0' | '0:1';
 
 /**
  * Indique si l'attaque syllabique commence par une voyelle, battue `/ɾ/`, liquide ou sonante douce
@@ -140,6 +142,17 @@ export function alignBricksToVocalEventsMonotone(params: {
           dp[i + 1][j + 1] = cur + matchCost;
           act[i + 1][j + 1] = '1:1';
         }
+        if (i + 1 < N && !bricks[i + 1].isWeakFinal && events[j].onsetKind !== 'legato_melisma') {
+          const evDur = events[j].vowelEndSec - events[j].pCenterSec;
+          const coversBoth =
+            evDur >= MIN_LEGATO_SPLIT_EVENT_DUR_SEC &&
+            events[j].pCenterSec <= bricks[i + 1].expStart + 0.035 &&
+            events[j].vowelEndSec >= bricks[i + 1].expStart - 0.055;
+          if (coversBoth && Number.isFinite(matchCost) && cur + matchCost + 1.85 < dp[i + 2][j + 1]) {
+            dp[i + 2][j + 1] = cur + matchCost + 1.85;
+            act[i + 2][j + 1] = '2:1_split';
+          }
+        }
       }
       if (i < N) {
         const dropCost = bricks[i].isWeakFinal ? 2.15 : 4.20;
@@ -159,6 +172,7 @@ export function alignBricksToVocalEventsMonotone(params: {
     }
   }
 
+  const matchedEv = new Array<VocalAcousticEvent | null>(N).fill(null);
   const matchedIdx = new Array<number>(N).fill(-1);
   let ci = N;
   let cj = M;
@@ -166,7 +180,16 @@ export function alignBricksToVocalEventsMonotone(params: {
     const a = act[ci][cj];
     if (a === '1:1') {
       matchedIdx[ci - 1] = cj - 1;
+      matchedEv[ci - 1] = events[cj - 1];
       ci -= 1;
+      cj -= 1;
+    } else if (a === '2:1_split') {
+      const [evA, evB] = splitLongLegatoEventIntoTwo(events[cj - 1], pCenterProfile, pitchCurve);
+      matchedIdx[ci - 2] = cj - 1;
+      matchedIdx[ci - 1] = cj - 1;
+      matchedEv[ci - 2] = evA;
+      matchedEv[ci - 1] = evB;
+      ci -= 2;
       cj -= 1;
     } else if (a === '1:0') {
       ci -= 1;
@@ -183,7 +206,8 @@ export function alignBricksToVocalEventsMonotone(params: {
 
   return bricks.map((b, k) => {
     const evIdx = matchedIdx[k];
-    if (evIdx < 0) {
+    const ev = matchedEv[k];
+    if (evIdx < 0 || !ev) {
       return b.isWeakFinal
         ? {
             rootIndex: b.rootIndex,
@@ -196,13 +220,15 @@ export function alignBricksToVocalEventsMonotone(params: {
           }
         : null;
     }
-    const ev = events[evIdx];
+    const isFirstOfSplit = k + 1 < N && matchedIdx[k + 1] === evIdx;
     let endSec = ev.vowelEndSec;
-    for (let m = evIdx + 1; m < M; m++) {
-      if (claimedEvent[m] || events[m].onsetKind !== 'legato_melisma') break;
-      if (events[m].pCenterSec - endSec > 0.025) break;
-      if (Math.abs(events[m].preliminaryMidiFloat - ev.preliminaryMidiFloat) >= 0.80) break;
-      endSec = Math.max(endSec, events[m].vowelEndSec);
+    if (!isFirstOfSplit) {
+      for (let m = evIdx + 1; m < M; m++) {
+        if (claimedEvent[m] || events[m].onsetKind !== 'legato_melisma') break;
+        if (events[m].pCenterSec - endSec > 0.025) break;
+        if (Math.abs(events[m].preliminaryMidiFloat - ev.preliminaryMidiFloat) >= 0.80) break;
+        endSec = Math.max(endSec, events[m].vowelEndSec);
+      }
     }
     return {
       rootIndex: b.rootIndex,

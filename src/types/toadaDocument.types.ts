@@ -58,6 +58,7 @@ export interface TimeAnchor {
   hasExplicitLeadingSilence?: boolean;
   isDownbeatLocked?: boolean;
   hasTrailingPickup?: boolean;
+  hasExplicitSubdivs?: boolean;
   syllableSubdivs?: number[];
   charOffset?: number;
   textSlice?: string;

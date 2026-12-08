@@ -181,3 +181,88 @@ export function splitLongLegatoEventIntoTwo(
   };
   return [evA, evB];
 }
+
+/**
+ * Replie après décodage Viterbi toute brique de mélisme générée automatiquement
+ * (`isAutoMelisma === true` ou présente dans `autoStepIndices`) dont le `midiNumber` décodé
+ * est identique à celui de la syllabe porteuse immédiatement précédente :
+ * conversion en tenue iso-hauteur `───` (`isTie: true, isMelisma: false, syllable: ''`)
+ * et fusion de `audioEndSec` sur la brique porteuse.
+ */
+export function foldIsoPitchAutoMelismas(
+  steps: VocalStepData[],
+  autoStepIndices?: ReadonlySet<number>
+): VocalStepData[] {
+  const out = steps.map((s) => ({ ...s }));
+  let carrierIdx = -1;
+
+  for (let i = 0; i < out.length; i++) {
+    const st = out[i];
+    if (st.tripletSlot === 'unused') {
+      continue;
+    }
+    if (!st.active) {
+      carrierIdx = -1;
+      continue;
+    }
+    if (st.isTie || st.note === '───') {
+      continue;
+    }
+
+    const isAutoMel = Boolean(
+      st.isMelisma && (st.isAutoMelisma === true || autoStepIndices?.has(i))
+    );
+    const carrier = carrierIdx >= 0 ? out[carrierIdx] : null;
+    if (
+      isAutoMel &&
+      carrier &&
+      carrier.midiNumber !== null &&
+      st.midiNumber === carrier.midiNumber
+    ) {
+      const melEndIdx = findLastTiedStepIndex(out, i);
+      const mergedAudioEnd =
+        st.audioEndSec !== undefined
+          ? Math.max(carrier.audioEndSec ?? st.audioEndSec, st.audioEndSec)
+          : carrier.audioEndSec;
+      if (mergedAudioEnd !== undefined) {
+        out[carrierIdx] = { ...out[carrierIdx], audioEndSec: mergedAudioEnd };
+      }
+      const {
+        audioStartSec: _as,
+        audioEndSec: _ae,
+        physicalOnsetSec: _po,
+        pCenterSec: _pc,
+        alternativeNote: _alt,
+        doubtReason: _dr,
+        ...rest
+      } = st;
+      out[i] = {
+        ...rest,
+        active: true,
+        note: '───',
+        midiNumber: carrier.midiNumber,
+        syllable: '',
+        syllableAttack: false,
+        isMelisma: false,
+        isAutoMelisma: false,
+        isTie: true,
+        velocity: 90,
+        isUncertain: false,
+      };
+      for (let t = i + 1; t <= melEndIdx; t++) {
+        if (out[t].tripletSlot !== 'unused') {
+          out[t] = {
+            ...out[t],
+            midiNumber: carrier.midiNumber,
+            isUncertain: false,
+            alternativeNote: undefined,
+            doubtReason: undefined,
+          };
+        }
+      }
+      continue;
+    }
+    carrierIdx = i;
+  }
+  return out;
+}

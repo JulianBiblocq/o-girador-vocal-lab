@@ -115,6 +115,8 @@ const { reanalyzeNotesOnAlignedSyllables } = await tsImport('../src/audio/syllab
 const { buildAllowedPitchClasses } = await tsImport('../src/audio/scaleQuantizer.ts');
 const { computeExpectedVocalEntryOffsetSec } = await tsImport('../src/audio/vocalOnsetDetector.ts');
 const { resolveEffectivePatternTuningCents } = await tsImport('../src/utils/projectExtractionOptions.ts');
+const { isBeatTriplet } = await tsImport('../src/utils/tripletBeatHelper.ts');
+const { analyzeBeatRhythmCell } = await tsImport('../src/components/livret-melodia/beatRhythmHelpers.ts');
 
 const audioPath = process.argv[2] || DEFAULT_AUDIO_PATH;
 console.log(`🎧 Décodage audio réel : ${audioPath}`);
@@ -281,5 +283,58 @@ for (const forbidden of ['trela', 'lhante', 'Brilha', 'queiro']) {
   assert.ok(!souSylls.includes(forbidden), `Phrase #8 Sou ne doit jamais fusionner "${forbidden}"`);
 }
 console.log(`✅ Lot 8b vérifié : Estrela=[${estrelaSylls.join(' | ')}] | Sou=[${souSylls.join(' | ')}] | M2(bor)=${maracaM2Ties.length}/16 pas`);
+
+// Assertions Lot 8c — Triolets automatiques ³(...), figures 4e double-croche & notes sur Sou
+const beatBadge = (pat, absBeatIdx) => {
+  const all = [...(pat.anacrusisSteps || []), ...(pat.mainSteps || [])];
+  return analyzeBeatRhythmCell(all, absBeatIdx, 4).badgeLabel;
+};
+assert.equal(beatBadge(negroPat, 2), '2 - 4', '#1 Negro MA•T3 Ne-gro doit être en 2 - 4');
+assert.equal(beatBadge(negroPat, 3), '³(1-2-3)', '#1 Negro MA•T4 vem-de-Lu doit être en ³(1-2-3)');
+assert.equal(beatBadge(negroPat, 4), '1 - 4', '#1 Negro M1•T1 an-da doit être en 1 - 4');
+assert.equal(beatBadge(negroPat, 5), '1 - 3', '#1 Negro M1•T2 Tra-zen doit être en 1 - 3');
+assert.equal(negroPat.mainSteps[11]?.syllable?.trim(), "do'o", '#1 Negro M1•T3 do\'o doit être sur _ 4');
+assert.equal(beatBadge(negroPat, 7), '1 - 3 - 4', '#1 Negro M1•T4 ba-que-vi doit être en 1 - 3 - 4');
+assert.equal(beatBadge(negroPat, 9), '1 - 3', '#1 Negro M2•T2 na-ção doit être en 1 - 3');
+
+assert.equal(beatBadge(trouxePat, 1), '³(_-2-3)', '#3 Trouxe M1•T2 _ Trou-xe\'a doit être en ³(_-2-3)');
+assert.equal(beatBadge(maracaPat, 2), '1 - 2 - 4', '#4 A M1•T3 ra-ca-e\'o doit être en 1 - 2 - 4');
+assert.equal(beatBadge(maisPat, 0), '_ 3', '#5 Mais M1•T1 Mais doit être en _ 3');
+assert.equal(beatBadge(maisPat, 1), '1 - 3', '#5 Mais M1•T2 é-no doit être en 1 - 3');
+assert.equal(beatBadge(maisPat, 2), '1 - 4', '#5 Mais M1•T3 baque-do doit être en 1 - 4');
+assert.equal(maisPat.mainSteps[16]?.syllable?.trim(), 'tu', '#5 Mais +T1 doit porter tu');
+
+for (const beatIdx of [1, 2, 3]) {
+  assert.equal(isBeatTriplet(souPat.mainSteps, beatIdx * 4), true, `#8 Sou M1•T${beatIdx + 1} doit être en triolet`);
+  assert.equal(beatBadge(souPat, beatIdx), '³(1-2-3)', `#8 Sou M1•T${beatIdx + 1} doit être ³(1-2-3)`);
+  assert.equal(souPat.mainSteps[beatIdx * 4 + 3]?.tripletSlot, 'unused');
+  assert.equal(souPat.mainSteps[beatIdx * 4 + 3]?.active, false);
+}
+const souBricks = formatBricks(souPat);
+assert.deepEqual(
+  souBricks.map((b) => `${b.syllable}:${b.note}`),
+  ['Sou:A3', 'ba:A3', 'tu:A3', 'quei:G3', 'ro:G3', 'de:G3', 'Can:G3', 'ga:F3', 'rus:E3', 'su:F3'],
+  '#8 Sou doit décoder exactement Sou-ba-tu (A3-A3-A3), quei-ro-de (G3-G3-G3), Can-ga-rus (G3-F3-E3) + su (F3)'
+);
+assert.equal(souPat.mainSteps[16]?.syllable?.trim(), 'su', '#8 Sou +T1 doit porter su');
+
+console.log('\n📋 SYNTHÈSE RYTHMES & NOTES LOT 8c (7 PHRASES PUXADOR — DE NORTE A SUL) :');
+for (const pat of puxadorPatterns) {
+  const all = [...(pat.anacrusisSteps || []), ...(pat.mainSteps || [])];
+  const totalBeats = Math.floor(all.length / 4);
+  const parts = [];
+  for (let b = 0; b < totalBeats; b++) {
+    const cell = analyzeBeatRhythmCell(all, b, 4);
+    if (cell.isSilent) continue;
+    const isTrip = isBeatTriplet(all, b * 4);
+    const notes = all
+      .slice(b * 4, b * 4 + (isTrip ? 3 : 4))
+      .filter((s) => s.active && !s.isTie && s.note !== '───')
+      .map((s) => `${(s.syllable || '').trim()}=${s.note}`)
+      .join(' ');
+    parts.push(`${cell.badgeLabel}${notes ? `[${notes}]` : ''}`);
+  }
+  console.log(`   #${pat.cardIndex + 1} ${pat.name.padEnd(8)} : ${parts.join(' | ')}`);
+}
 
 console.log('\n✅ E2E DE NORTE A SUL RÉEL 100 % VALIDÉ !');

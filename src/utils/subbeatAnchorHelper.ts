@@ -12,6 +12,39 @@ export function isIntraWordBadgeBoundary(rawText: string, badgeIndex: number, ba
   return /[\p{L}\p{M}]$/u.test(before) && /^[\p{L}\p{M}]/u.test(after);
 }
 
+/**
+ * Indique si le texte brut d'un temps prescrit réellement des subdivisions internes fixes :
+ * silence explicite `0 / 𝄽` intercalé entre deux syllabes d'un même temps ou soudure de durée
+ * explicite (`4/4`, `1/4/3`). Les contraintes de bord (`hasLeadingRest`, `isDownbeatLocked`,
+ * `hasTrailingPickup`) ne figent jamais les subdivisions internes.
+ */
+export function hasExplicitInternalSubdivs(rawBeatChunk: string): boolean {
+  const cleaned = (rawBeatChunk || '')
+    .replace(/\[[^\]]+\]/g, '')
+    .replace(/\*/g, '')
+    .replace(/<\/?u\b[^>]*>/gi, '')
+    .trim();
+  if (!cleaned) return false;
+  if (/(?:^|\s)\d+(?:\/\d+)+(?:\s|$)/.test(cleaned)) {
+    return true;
+  }
+  const rawTokens = cleaned
+    .split(/\s+|(?=[_𝄽])|(?<=[_𝄽])/gu)
+    .map((t) => t.trim())
+    .filter(Boolean);
+  let seenSyl = false;
+  let silenceAfterSyl = false;
+  for (const tk of rawTokens) {
+    if (tk === '0' || tk === '𝄽') {
+      if (seenSyl) silenceAfterSyl = true;
+    } else if (tk !== '_') {
+      if (silenceAfterSyl) return true;
+      seenSyl = true;
+    }
+  }
+  return false;
+}
+
 export function computeBeatSyllableSubdivs(
   rawBeatChunk: string,
   syllables: string[],

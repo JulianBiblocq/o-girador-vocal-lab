@@ -39,6 +39,7 @@ export function buildLightweightToadaScorePack(
       audioEndSec: _ae,
       physicalOnsetSec: _po,
       pCenterSec: _pc,
+      isAutoMelisma: _am,
       ...rest
     }) => rest);
   const sourcePatterns = project.slots?.length

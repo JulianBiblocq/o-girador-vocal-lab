@@ -27,6 +27,7 @@ import { placeAlignedBricksOnGrid } from './vocalHsmmGridPlacer';
 import {
   buildAudioToGridMapper,
   buildHsmmViterbiWindows,
+  foldIsoPitchAutoMelismas,
   resolveHsmmScaleSet,
 } from './vocalHsmmPlateauSplitter';
 
@@ -247,6 +248,7 @@ export function alignAndDecodeVocalHsmm(params: VocalHsmmAlignParams): VocalHsmm
         }
       }
     }
+    steps = foldIsoPitchAutoMelismas(steps);
   }
 
   const annotated = annotateBricksConsonantAndEnvelope(steps, pcm, sampleRate, gridStartSec, beatDuration, analyticalCurve);

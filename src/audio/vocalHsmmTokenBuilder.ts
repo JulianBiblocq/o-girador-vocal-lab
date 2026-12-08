@@ -6,7 +6,7 @@
 import type { TimeAnchor } from '../types/toadaDocument.types';
 import { splitTextIntoLetraSyllables } from '../utils/syllableSplitter';
 import { buildBeatLyricsMap } from '../utils/timeAnchorParser';
-import { computeBeatSyllableSubdivs } from '../utils/subbeatAnchorHelper';
+import { computeBeatSyllableSubdivs, hasExplicitInternalSubdivs } from '../utils/subbeatAnchorHelper';
 import type { VocalAcousticEvent } from './vocalEventTypes';
 
 export interface HsmmSyllableToken {
@@ -170,10 +170,7 @@ export function buildHsmmSyllableTokens(params: {
       const curAnchorIdx = anchorCounter++;
       const hasExplicitSubdivs = Boolean(
         anchor.syllableSubdivs?.length === rawSyls.length &&
-          (hasLeadingRest ||
-            anchor.isDownbeatLocked ||
-            anchor.hasTrailingPickup ||
-            (anchor.textSlice && /[_𝄽0]/u.test(anchor.textSlice)))
+          (anchor.hasExplicitSubdivs === true || hasExplicitInternalSubdivs(anchor.textSlice || ''))
       );
 
       for (let sIdx = 0; sIdx < rawSyls.length; sIdx++) {

@@ -3,7 +3,7 @@
  */
 import type { TimeAnchor } from '../types/toadaDocument.types';
 import { splitTextIntoLetraSyllables } from './syllableSplitter';
-import { isIntraWordBadgeBoundary, computeBeatSyllableSubdivs } from './subbeatAnchorHelper';
+import { isIntraWordBadgeBoundary, computeBeatSyllableSubdivs, hasExplicitInternalSubdivs } from './subbeatAnchorHelper';
 import { mergeSyllablesToImpulseCount } from './syllableImpulseMerger';
 import { normalizeToadaTextV1ToV2, VOCAL_GRAMMAR_VERSION } from './vocalGrammarV2';
 import {
@@ -78,10 +78,11 @@ export function extractTimeAnchors(rawInput: string, beatsPerMeasure = 4, forceT
     const syllables = rawSylls.length > maxSlots ? mergeSyllablesToImpulseCount(rawSylls, maxSlots) : rawSylls;
     const textSlice = rawSlice.replace(/<\/?u\b[^>]*>/gi, '');
     const syllableSubdivs = computeBeatSyllableSubdivs(trimmedChunk, syllables, hasLeadingRest, hasTrailingPickup);
+    const hasExplicitSubdivs = hasExplicitInternalSubdivs(trimmedChunk);
     if (syllables.length > 0) hasEncounteredSyllables = true;
     const isRest = isExplicitSilence || (isHoldOnly && !hasEncounteredSyllables), isInitialRest = isRest && !hasEncounteredSyllables, isSustainedHold = !isExplicitSilence && isHoldOnly && hasEncounteredSyllables;
     if (isSameBeatAfterRest) timeAnchors.pop();
-    timeAnchors.push({ beat: cur.beat, measureOffset, isRest, isInitialRest, isSustainedHold, hasLeadingRest, hasExplicitLeadingSilence, isDownbeatLocked, hasTrailingPickup, syllableSubdivs, charOffset: cur.index, textSlice, syllables });
+    timeAnchors.push({ beat: cur.beat, measureOffset, isRest, isInitialRest, isSustainedHold, hasLeadingRest, hasExplicitLeadingSilence, isDownbeatLocked, hasTrailingPickup, ...(hasExplicitSubdivs ? { hasExplicitSubdivs: true } : {}), syllableSubdivs, charOffset: cur.index, textSlice, syllables });
   }
   if (!hasAnacrusis) {
     const firstSung = timeAnchors.find((a) => !a.isInitialRest && !a.isRest && (a.syllables?.length || a.textSlice));
