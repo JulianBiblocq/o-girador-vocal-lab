@@ -12,6 +12,7 @@ import { isVaralSong, normalizeToadaDoc, mergeAndDeduplicateToadas, findDocByIdO
 import { normalizeHarmonyGrid, normalizeLexiconList, normalizeQuizList } from '../utils/toadaDocNormalizer';
 import { buildGroupCandidates } from './activeTenantResolver';
 import { sanitizePitchHz } from '../utils/pitchHzContract';
+import { sanitizeProjectStepsInvariants } from '../utils/vocalStepInvariants';
 
 export type { ToadaDocument };
 export const storage = getStorage(app);
@@ -126,7 +127,7 @@ export async function fetchToadaPackById(toadaId: string): Promise<ToadaProject 
     if (!toadaMeta.questionsQcm?.length && (d.questionsQcm || d.metadata?.questionsQcm)) toadaMeta.questionsQcm = normalizeQuizList(d.questionsQcm || d.metadata?.questionsQcm);
     if (globalHarmonyGrid && !toadaMeta.harmonyGrid) toadaMeta.harmonyGrid = globalHarmonyGrid;
 
-    return {
+    return sanitizeProjectStepsInvariants({
       id: d.id || snap.id, title: d.title || d.metadata?.title || 'Toada Cloud', bpm: resolvedBpm,
       timeSignature: d.timeSignature || d.metadata?.timeSignature || d.project?.timeSignature || '4/4',
       sungScaleRoot: d.sungScaleRoot || toadaMeta.sungScaleRoot, sungScaleMode: d.sungScaleMode || toadaMeta.sungScaleMode,
@@ -136,7 +137,7 @@ export async function fetchToadaPackById(toadaId: string): Promise<ToadaProject 
       patterns: (d.patterns || []).map((p: any, idx: number) => ({ ...p, cardIndex: p.cardIndex ?? idx, bpm: p.bpm ?? p.baseBpm ?? resolvedBpm, baseBpm: p.baseBpm ?? p.bpm ?? resolvedBpm })),
       slots: d.slots || d.arrangementSlots || [], activePatternId: (d.patterns && d.patterns[0]?.id) || 'pattern_puxador_1',
       toadaMeta, globalHarmonyGrid, harmonyConfig: d.harmonyConfig,
-    };
+    });
   } catch (err) {
     console.error(`[firebaseClient] Erreur toada pack ${toadaId} :`, err);
     return null;

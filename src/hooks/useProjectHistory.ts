@@ -17,6 +17,7 @@ import {
   type HistoryMutationOptions,
 } from '../utils/projectHistoryEngine';
 import { stopAllActiveAudioEngines } from '../audio/sharedAudioContext';
+import { sanitizeProjectStepsInvariants } from '../utils/vocalStepInvariants';
 import { useVocalTransportStore } from '../stores/useVocalTransportStore';
 
 export { MAX_HISTORY_STEPS, HISTORY_COALESCE_MS, type HistoryMutationOptions };
@@ -40,15 +41,19 @@ export function useProjectHistory(initialFactory: () => ToadaProject) {
   }, []);
 
   const resetHistory = useCallback((nextProject?: ToadaProject) => {
-    setHistory((prev) => createProjectHistoryState(nextProject ?? prev.current));
+    setHistory((prev) =>
+      createProjectHistoryState(nextProject ? sanitizeProjectStepsInvariants(nextProject) : prev.current)
+    );
   }, []);
 
   const loadProjectWithHistory = useCallback((nextProject: ToadaProject) => {
     stopAllActiveAudioEngines();
-    const validActiveId = nextProject.patterns.some((p) => p.id === nextProject.activePatternId)
-      ? nextProject.activePatternId
-      : (nextProject.patterns[0]?.id ?? '');
-    const normalized: ToadaProject = { ...nextProject, activePatternId: validActiveId };
+    const sanitized = sanitizeProjectStepsInvariants(nextProject);
+    const validActiveId = sanitized.patterns.some((p) => p.id === sanitized.activePatternId)
+      ? sanitized.activePatternId
+      : (sanitized.patterns[0]?.id ?? '');
+    const normalized: ToadaProject =
+      validActiveId === sanitized.activePatternId ? sanitized : { ...sanitized, activePatternId: validActiveId };
     setHistory((prev) =>
       normalized.id !== prev.current.id
         ? createProjectHistoryState(normalized)

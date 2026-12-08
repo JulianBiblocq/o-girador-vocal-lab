@@ -19,6 +19,7 @@ import {
   tryMergeIsoPitchMelisma,
 } from './vocalHsmmStepPlacementHelper';
 import { extendTiesAcrossSustainedSpans, redistributeExitBeatSpillover } from './vocalHsmmTieExtender';
+import { sanitizeVocalStepsInvariants } from '../utils/vocalStepInvariants';
 
 function placeAnchoredBeatWithDecision(params: {
   steps: VocalStepData[];
@@ -197,5 +198,5 @@ export function placeAlignedBricksOnGrid(params: {
     beatDurationSec,
     trimEndSec,
   });
-  return steps;
+  return sanitizeVocalStepsInvariants(steps);
 }

@@ -8,6 +8,7 @@
 import type { VocalStepData } from '../types/vocalPack.types';
 import type { TimeAnchor } from '../types/toadaDocument.types';
 import { midiToNoteName } from '../utils/noteUtils';
+import { sanitizeVocalStepsInvariants } from '../utils/vocalStepInvariants';
 
 function computeDominantMedianMidi(midis: number[]): number {
   if (midis.length === 0) return 60;
@@ -66,7 +67,7 @@ export function simplifyStepsToMainMelody(
   // 2. Copie de travail + purge des pas muets + filtrage des micro-broderies d'1 pas
   const cleaned: VocalStepData[] = steps.map((st, idx) => {
     if (forcedSilentSteps.has(idx) || !st.active || !st.midiNumber || st.midiNumber <= 0) {
-      return { ...st, active: false, midiNumber: 0, note: '', syllable: '', isTie: false, velocity: 0 };
+      return { ...st, active: false, midiNumber: 0, note: '', syllable: '', isTie: false, velocity: 0, isUncertain: false, alternativeNote: undefined, doubtReason: undefined };
     }
     return { ...st };
   });
@@ -126,10 +127,11 @@ export function simplifyStepsToMainMelody(
         ...result[k],
         active: true, midiNumber: dominantMidi, note: '───',
         isTie: true, syllable: '', syllableAttack: false, velocity: 90,
+        isUncertain: false, alternativeNote: undefined, doubtReason: undefined,
       };
     }
     i = groupEnd + 1;
   }
 
-  return result;
+  return sanitizeVocalStepsInvariants(result);
 }

@@ -11,6 +11,7 @@ import { resolveFreshTimeAnchors, computeMeasuresCountFromAnchors } from '../uti
 import { extractProjectRawLyricsSource } from '../audio/livretResetHelper';
 import { getBeatsPerMeasure } from '../utils/musicalMath';
 import { isLegacyDefaultToadaId, resolveCanonicalToadaPackId } from '../utils/toadaPackIdResolver';
+import { sanitizeProjectStepsInvariants } from '../utils/vocalStepInvariants';
 
 const AUTOSAVE_DEBOUNCE_MS = 800;
 
@@ -62,7 +63,7 @@ export function useProjectAutoSave(
         });
         const wasLegacyId = isLegacyDefaultToadaId(saved.id);
         const canonicalId = wasLegacyId ? resolveCanonicalToadaPackId(saved) : saved.id;
-        const hydrated = { ...saved, id: canonicalId, patterns: hydratedPatterns };
+        const hydrated = sanitizeProjectStepsInvariants({ ...saved, id: canonicalId, patterns: hydratedPatterns });
         lastSummarySigRef.current = getSummarySignature(hydrated);
         onHydrateProject(hydrated);
         if (wasLegacyId) {

@@ -7,6 +7,7 @@
  */
 import type { VocalStepData } from '../../types/vocalPack.types';
 import { getStepHorizontalBoundsPx } from '../../utils/tripletBeatHelper';
+import { sanitizeVocalStepsInvariants } from '../../utils/vocalStepInvariants';
 import { findBrickRange } from './pianoRollInteractions';
 
 export function isOnBrickRightResizeHandle(
@@ -62,6 +63,7 @@ export function resizeBrickRightEdge(
       next[i] = {
         ...next[i], active: true, midiNumber: rootMidi, note: '───',
         isTie: true, syllable: '', syllableAttack: false, velocity: 90,
+        isUncertain: false, alternativeNote: undefined, doubtReason: undefined,
       };
     }
   } else if (clampedTarget < range.endIndex) {
@@ -70,10 +72,11 @@ export function resizeBrickRightEdge(
       next[i] = {
         ...next[i], active: false, midiNumber: 0, note: '',
         isTie: false, syllable: '', syllableAttack: false, velocity: 0,
+        isUncertain: false, alternativeNote: undefined, doubtReason: undefined,
       };
     }
   }
-  return next;
+  return sanitizeVocalStepsInvariants(next);
 }
 
 export function weldAdjacentBricks(
@@ -110,10 +113,12 @@ export function weldAdjacentBricks(
 
   const next = steps.map((s) => ({ ...s }));
   for (let i = firstRange.rootIndex + 1; i <= secondRange.endIndex; i++) {
+    if (next[i].tripletSlot === 'unused') continue;
     next[i] = {
       ...next[i], active: true, midiNumber: firstMidi, note: '───',
       isTie: true, syllable: '', syllableAttack: false, velocity: 90,
+      isUncertain: false, alternativeNote: undefined, doubtReason: undefined,
     };
   }
-  return next;
+  return sanitizeVocalStepsInvariants(next);
 }

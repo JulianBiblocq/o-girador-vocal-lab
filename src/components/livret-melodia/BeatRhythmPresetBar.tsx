@@ -8,6 +8,7 @@ import type { VocalStepData, PitchCurvePoint } from '../../types/vocalPack.types
 import type { ScaleType } from '../../audio/scaleQuantizer';
 import type { EffectiveVocalBounds } from '../../utils/ambitusStorage';
 import { reanalyzeSyllablesInWorker, isVocalDspCancelled } from '../../workers/vocalDspWorkerClient';
+import { sanitizeVocalStepsInvariants } from '../../utils/vocalStepInvariants';
 import { useLanguage } from '../../i18n/LanguageContext';
 import {
   applyBeatRhythmPreset, toggleBeatSubdivision, analyzeBeatRhythmCell, type SubdivVisualState,
@@ -40,16 +41,17 @@ export const BeatRhythmPresetBar: React.FC<BeatRhythmPresetBarProps> = ({
   const [openPop, setOpenPop] = useState<{ beatIndex: number; rect: DOMRect } | null>(null);
 
   const commitWithReanalysis = useCallback((updatedSteps: VocalStepData[]) => {
+    const safeSteps = sanitizeVocalStepsInvariants(updatedSteps);
     const effBeatDur = beatDurationSec ?? stepDurationSec * resPerBeat;
     const hasPcm = Boolean(rawPCM && rawPCM.length > 0);
     const hasCurve = Boolean(pitchCurve && pitchCurve.length > 0);
     if (!hasPcm && !hasCurve) {
-      onUpdateSteps(updatedSteps, true);
+      onUpdateSteps(safeSteps, true);
       return;
     }
     reanalyzeSyllablesInWorker([{
       id: patternId || 'beat_rhythm_bar',
-      steps: updatedSteps,
+      steps: safeSteps,
       pitchCurve: pitchCurve || [],
       extractCurveFromPcm: hasPcm && !hasCurve,
       pcm: hasPcm ? rawPCM : null,
@@ -70,10 +72,10 @@ export const BeatRhythmPresetBar: React.FC<BeatRhythmPresetBarProps> = ({
     }], { dedupeKey: `beat_rhythm_${patternId || 'active'}` })
       .then((res) => {
         const out = res.items[0];
-        onUpdateSteps(out ? out.steps : updatedSteps, true);
+        onUpdateSteps(sanitizeVocalStepsInvariants(out ? out.steps : safeSteps), true);
       })
       .catch((err) => {
-        if (!isVocalDspCancelled(err)) onUpdateSteps(updatedSteps, true);
+        if (!isVocalDspCancelled(err)) onUpdateSteps(safeSteps, true);
       });
   }, [
     beatDurationSec, stepDurationSec, resPerBeat, rawPCM, pitchCurve, patternId, sampleRate,

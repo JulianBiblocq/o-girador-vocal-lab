@@ -6,6 +6,7 @@
  */
 import type { ToadaProject, VocalPatternItem } from '../types/toadaProject.types';
 import { resolvePatternRecordedBpm } from './patternAudioGeometry';
+import { sanitizeVocalStepsInvariants } from './vocalStepInvariants';
 
 export interface SamambaiaMorceauSummary {
   id: string; name: string; bpm: number; ritmo?: string; nacao?: string;
@@ -36,18 +37,19 @@ export function findBestMatchingSamambaiaMorceau(morceaux: SamambaiaMorceauSumma
 }
 
 function convertStepsForSequenciador(rawSteps: any[] = [], count: number, roleSymbol: 'P' | 'C', ignorePitch: boolean) {
+  const cleanSteps = sanitizeVocalStepsInvariants(rawSteps);
   const activeSteps: any[] = Array(count).fill(0), notes: string[] = Array(count).fill(''), lyrics: string[] = Array(count).fill('');
   const volumes: number[] = Array(count).fill(80), decays: number[] = Array(count).fill(20);
   let lastPitch = '';
   for (let i = 0; i < count; i++) {
-    const s = rawSteps[i];
-    if (!s || (!s.active && !s.isTie && s.note !== '───')) continue;
+    const s = cleanSteps[i];
+    if (!s || !s.active || s.tripletSlot === 'unused') continue;
     const isHold = Boolean(s.isTie || s.note === '───' || s.syllable === '───');
     const pitch = (s.note && s.note !== '0' && s.note !== '───') ? s.note : (lastPitch || 'C4');
     lastPitch = pitch; activeSteps[i] = roleSymbol;
     notes[i] = isHold ? (ignorePitch ? '───' : pitch) : (ignorePitch ? '' : pitch);
-    lyrics[i] = isHold ? '───' : ((s.syllable || s.lyricSyllable || '').replace(/^_$/, ''));
-    if (typeof s.velocity === 'number') volumes[i] = s.velocity;
+    lyrics[i] = isHold ? '───' : ((s.syllable || (s as any).lyricSyllable || '').replace(/^_$/, ''));
+    if (typeof s.velocity === 'number' && Number.isFinite(s.velocity) && s.velocity > 0) volumes[i] = s.velocity;
   }
   return { activeSteps, notes, lyrics, volumes, decays };
 }

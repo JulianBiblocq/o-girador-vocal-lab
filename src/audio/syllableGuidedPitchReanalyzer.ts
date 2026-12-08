@@ -17,6 +17,7 @@ import { computeAnalyticalPhraseModalMidi } from './globalViterbiF0Tracker';
 import { alignStepsWithReferenceMidiNotes } from './forcedMelodyAligner';
 import { annotateBricksConsonantAndEnvelope } from './sibilantBreathMasker';
 import { foldIsoPitchAutoMelismas } from './vocalHsmmPlateauSplitter';
+import { sanitizeVocalStepsInvariants } from '../utils/vocalStepInvariants';
 
 export interface ReanalyzeSyllablesOptions {
   steps: VocalStepData[];
@@ -104,7 +105,9 @@ export function reanalyzeNotesOnAlignedSyllables(options: ReanalyzeSyllablesOpti
       pcm,
       sampleRate,
     });
-    return annotateBricksConsonantAndEnvelope(forced, pcm, sampleRate, gridStartSec, effBeatDur, cleanCurve);
+    return sanitizeVocalStepsInvariants(
+      annotateBricksConsonantAndEnvelope(forced, pcm, sampleRate, gridStartSec, effBeatDur, cleanCurve)
+    );
   }
 
   const scaleSet: Set<number> | null = allowedPitchClasses instanceof Set
@@ -178,5 +181,7 @@ export function reanalyzeNotesOnAlignedSyllables(options: ReanalyzeSyllablesOpti
     }
   }
   const folded = foldIsoPitchAutoMelismas(out);
-  return annotateBricksConsonantAndEnvelope(folded, pcm, sampleRate, gridStartSec, effBeatDur, cleanCurve);
+  return sanitizeVocalStepsInvariants(
+    annotateBricksConsonantAndEnvelope(folded, pcm, sampleRate, gridStartSec, effBeatDur, cleanCurve)
+  );
 }

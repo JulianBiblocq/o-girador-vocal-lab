@@ -7,6 +7,7 @@ import { splitTextIntoLetraSyllables } from './syllableSplitter';
 import { computeBeatSyllableSubdivs } from './subbeatAnchorHelper';
 import { mergeSyllablesToImpulseCount } from './syllableImpulseMerger';
 import { midiToNoteName } from './noteUtils';
+import { sanitizeVocalStepsInvariants } from './vocalStepInvariants';
 import { mapSyllablesToSteps, assignSyllablesStrictlyToExistingBricks, reconstructWordsFromSteps } from './syllableStepMapper';
 
 export { mapSyllablesToSteps, assignSyllablesStrictlyToExistingBricks, reconstructWordsFromSteps };
@@ -50,7 +51,7 @@ export function alignSyllablesWithTimeAnchors(steps: VocalStepData[], timeAnchor
     }
     seenSung = true;
   }
-  return result;
+  return sanitizeVocalStepsInvariants(result);
 }
 
 export function alignAudioStepsWithTimeAnchors(steps: VocalStepData[], timeAnchors: TimeAnchor[], beatsPerMeasure = 4, stepsPerBeat = 4): VocalStepData[] {
@@ -116,7 +117,7 @@ export function alignAudioStepsWithTimeAnchors(steps: VocalStepData[], timeAncho
       }
     }
   }
-  return result;
+  return sanitizeVocalStepsInvariants(result);
 }
 
 export function applyLyricsSyllablesToSteps(steps: VocalStepData[], lyricsText?: string, timeAnchors?: TimeAnchor[], beatsPerMeasure = 4, stepsPerBeat = 4): VocalStepData[] {

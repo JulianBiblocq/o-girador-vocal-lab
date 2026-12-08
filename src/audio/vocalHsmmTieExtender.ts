@@ -158,6 +158,9 @@ export function extendTiesAcrossSustainedSpans(params: {
         isAutoMelisma: false,
         isTie: true,
         velocity: 90,
+        isUncertain: false,
+        alternativeNote: undefined,
+        doubtReason: undefined,
       };
     }
   }

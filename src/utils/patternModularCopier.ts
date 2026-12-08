@@ -8,6 +8,7 @@ import type { VocalStepData } from '../types/vocalPack.types';
 import { midiToNote, noteToMidi } from './musicalMath';
 import { findTwinPatterns } from './twinPatternsHelper';
 import { buildClonedPatternAudioPatch } from './patternAudioCloner';
+import { sanitizeVocalStepsInvariants } from './vocalStepInvariants';
 
 export interface ModularCopyOptions {
   audio: boolean;
@@ -62,7 +63,7 @@ function applySequentialPitchesAndSyllables(
   let attackCursor = 0, carriedNote = 'C4', carriedMidi = 60;
   return steps.map((rawStep, idx) => {
     let s = cloneStep(rawStep, idx);
-    if (!s.active || s.tripletSlot === 'unused') return setStepSyl({ ...s, isTie: false, note: '───', midiNumber: 0 }, '');
+    if (!s.active || s.tripletSlot === 'unused') return setStepSyl({ ...s, active: false, isTie: false, isUncertain: false, alternativeNote: undefined, doubtReason: undefined, note: '', midiNumber: 0, velocity: 0 }, '');
     if (!s.isTie && s.note !== '───') {
       if (pitchDonors) {
         const curveNote = targetForCurve ? resolveLocalPitchFromCurve(targetForCurve, idx, steps.length) : null;
@@ -78,7 +79,7 @@ function applySequentialPitchesAndSyllables(
       attackCursor++;
       return s;
     }
-    return setStepSyl({ ...s, isTie: true, note: s.note === '───' ? '───' : carriedNote, midiNumber: carriedMidi }, '');
+    return setStepSyl({ ...s, isTie: true, note: s.note === '───' ? '───' : carriedNote, midiNumber: carriedMidi, isUncertain: false, alternativeNote: undefined, doubtReason: undefined }, '');
   });
 }
 
@@ -110,8 +111,8 @@ export function copyPatternElements(source: VocalPatternItem, target: VocalPatte
       : !options.rhythm && options.midi ? srcAttacks.map((a) => ({ note: a.note, midiNumber: a.midiNumber || noteToMidi(a.note) })) : null;
     const syllableDonors = options.syllables ? srcAttacks.map(getStepSyl) : options.rhythm ? tgtAttacks.map(getStepSyl) : null;
     const updated = applySequentialPitchesAndSyllables([...baseAnac, ...baseMain], pitchDonors, syllableDonors, options.rhythm && !options.midi ? target : undefined);
-    next.anacrusisSteps = updated.slice(0, baseAnac.length).map((s, i) => ({ ...s, stepIndex: i }));
-    next.mainSteps = updated.slice(baseAnac.length).map((s, i) => ({ ...s, stepIndex: i }));
+    next.anacrusisSteps = sanitizeVocalStepsInvariants(updated.slice(0, baseAnac.length).map((s, i) => ({ ...s, stepIndex: i })));
+    next.mainSteps = sanitizeVocalStepsInvariants(updated.slice(baseAnac.length).map((s, i) => ({ ...s, stepIndex: i })));
     if (options.rhythm) Object.assign(next, { hasAnacrusis: source.hasAnacrusis, anacrusisBeats: source.anacrusisBeats, hasTailBeat: source.hasTailBeat, exitBeat: source.exitBeat, measuresCount: source.measuresCount });
     if (options.midi) Object.assign(next, { isMidiInitialized: true, midiLocked: true, foldNotesView: source.foldNotesView });
   }

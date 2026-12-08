@@ -8,6 +8,7 @@ import { transposeVocalSteps } from '../utils/scaleTranspositionHelper';
 import { transposePitchNote } from '../utils/musicalMath';
 import { isPatternReadyForSequenciador } from '../utils/toadaPackExporter';
 import { resolvePatternRecordedBpm } from '../utils/patternAudioGeometry';
+import { sanitizeVocalStepsInvariants } from '../utils/vocalStepInvariants';
 
 export const EXPORT_WAV_SAMPLE_RATE = 48000;
 
@@ -141,8 +142,8 @@ export function sanitizePatternForFirestore(
     sungReferencePitch: p.referencePitch || 'A3', transpositionSemitones,
     ignoreMelodyPitch: meta?.ignoreMelodyPitch ?? (p as any).ignoreMelodyPitch ?? false,
     hasAnacrusis: p.hasAnacrusis !== false, hasTailBeat: Boolean(p.hasTailBeat || p.exitBeat === 1),
-    anacrusisSteps: transposeVocalSteps(p.anacrusisSteps || [], transpositionSemitones),
-    mainSteps: transposeVocalSteps(p.mainSteps || [], transpositionSemitones),
+    anacrusisSteps: transposeVocalSteps(sanitizeVocalStepsInvariants(p.anacrusisSteps || []), transpositionSemitones),
+    mainSteps: transposeVocalSteps(sanitizeVocalStepsInvariants(p.mainSteps || []), transpositionSemitones),
     audioUrl: resolvedAudioUrl, t1OffsetSec: resolvedT1, startOffsetSec: resolvedStartOffset,
     trimStartSec: resolvedTrimStart, trimEndSec: resolvedTrimEnd,
   };

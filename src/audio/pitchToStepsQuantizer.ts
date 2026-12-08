@@ -17,6 +17,7 @@ import {
 import { reanalyzeNotesOnAlignedSyllables } from './syllableGuidedPitchReanalyzer';
 import { maskSibilantsInPitchCurve, annotateBricksConsonantAndEnvelope } from './sibilantBreathMasker';
 import { buildBeatLyricsMap } from '../utils/timeAnchorParser';
+import { sanitizeVocalStepsInvariants } from '../utils/vocalStepInvariants';
 import { segmentVocalAcousticEvents, segmentVocalEventsFromCurveOnly } from './vocalEventSegmenter';
 import { estimateProsogramTuningOffset } from './prosogramPitchIntegrator';
 import {
@@ -191,11 +192,12 @@ export function quantizePitchToSteps(params: QuantizerParams): QuantizedGridResu
         })
       : annotated;
 
+  const sanitized = sanitizeVocalStepsInvariants(calibrated);
   const anacrusisCount = hasAnac ? beatsPerMeasure * (beatResolutions[0] || 4) : 0;
   return {
-    anacrusisSteps: hasAnac ? calibrated.slice(0, anacrusisCount) : [],
-    gridSteps: (hasAnac ? calibrated.slice(anacrusisCount) : calibrated).map((st, i) => ({ ...st, stepIndex: i })),
-    totalSteps: calibrated.length,
+    anacrusisSteps: hasAnac ? sanitized.slice(0, anacrusisCount) : [],
+    gridSteps: (hasAnac ? sanitized.slice(anacrusisCount) : sanitized).map((st, i) => ({ ...st, stepIndex: i })),
+    totalSteps: sanitized.length,
   };
 }
 
@@ -222,6 +224,9 @@ export function requantizeStepsInTimeRange(
   const result = existingSteps.map((s) => ({ ...s }));
 
   for (let i = 0; i < result.length; i++) {
+    if (result[i].tripletSlot === 'unused') {
+      continue;
+    }
     const sStart = tGridStart + i * stepDurationSec;
     const sEnd = sStart + stepDurationSec;
     if (sEnd <= startSec - 0.005 || sStart >= endSec + 0.005) {
@@ -232,7 +237,7 @@ export function requantizeStepsInTimeRange(
       ? { midi: Math.round(ev.preliminaryMidiFloat - tuningOffset), midiFloat: ev.preliminaryMidiFloat - tuningOffset }
       : computeVowelCoreMidi(curve, sStart, sEnd, tuningOffset);
     if (!local) {
-      result[i] = { ...result[i], active: false, note: '', midiNumber: 0 };
+      result[i] = { ...result[i], active: false, isTie: false, note: '', midiNumber: 0, velocity: 0, isUncertain: false, alternativeNote: undefined, doubtReason: undefined };
       continue;
     }
     const prev = i > 0 ? result[i - 1] : null;
@@ -240,16 +245,20 @@ export function requantizeStepsInTimeRange(
     result[i] = {
       ...result[i],
       active: true,
+      isTie,
       note: isTie ? '───' : midiToNoteName(local.midi),
       midiNumber: local.midi,
-      velocity: isTie ? 90 : (result[i].velocity || 100),
+      velocity: isTie ? 90 : (result[i].velocity > 0 ? result[i].velocity : 100),
       decay: stepDurationSec,
+      ...(isTie ? { isUncertain: false, alternativeNote: undefined, doubtReason: undefined } : {}),
     };
   }
-  return reanalyzeNotesOnAlignedSyllables({
-    steps: result,
-    pitchCurve: curve,
-    gridStartSec: tGridStart,
-    stepDurationSec,
-  });
+  return sanitizeVocalStepsInvariants(
+    reanalyzeNotesOnAlignedSyllables({
+      steps: result,
+      pitchCurve: curve,
+      gridStartSec: tGridStart,
+      stepDurationSec,
+    })
+  );
 }

@@ -149,7 +149,7 @@ export function joinSyllableWithPrevious(steps: VocalStepData[], targetStepIdx: 
     }
     for (let i = prevRootIdx + 1; i <= endMerge; i++) {
       if (next[i].tripletSlot === 'unused') continue;
-      next[i] = { ...next[i], active: true, midiNumber: prevMidi, note: '───', isTie: true, syllable: '', syllableAttack: false };
+      next[i] = { ...next[i], active: true, midiNumber: prevMidi, note: '───', isTie: true, syllable: '', syllableAttack: false, velocity: 90, isUncertain: false, alternativeNote: undefined, doubtReason: undefined };
     }
   } else {
     for (let k = pos; k < roots.length - 1; k++) {
@@ -169,7 +169,7 @@ export function splitBrickAndSyllableAt(steps: VocalStepData[], rootStepIdx: num
   }
 
   let splitIdx = endIdx > rootStepIdx ? rootStepIdx + Math.max(1, Math.floor((endIdx - rootStepIdx + 1) / 2)) : -1;
-  if (splitIdx === -1 && rootStepIdx + 1 < steps.length && !steps[rootStepIdx + 1].active) {
+  if (splitIdx === -1 && rootStepIdx + 1 < steps.length && !steps[rootStepIdx + 1].active && steps[rootStepIdx + 1].tripletSlot !== 'unused') {
     splitIdx = rootStepIdx + 1;
   }
   if (splitIdx === -1) return steps;
@@ -207,6 +207,9 @@ export function splitBrickAndSyllableAt(steps: VocalStepData[], rootStepIdx: num
     syllableAttack: true,
     syllable: rightSyl,
     velocity: 100,
+    isUncertain: false,
+    alternativeNote: undefined,
+    doubtReason: undefined,
   };
   return next;
 }

@@ -13,6 +13,7 @@ import {
 import { formatPitchClassSolfege, shouldPreferFlatsForScale } from './enharmonicNoteFormatter';
 import { NOTE_NAMES, midiToNoteName } from './noteUtils';
 import { transposePitchNote } from './musicalMath';
+import { sanitizeVocalStepsInvariants } from './vocalStepInvariants';
 
 export interface DualScaleResolution {
   sungScaleRoot: string; sungScaleMode: ScaleType; sungScaleLabel: string; sungSolfegeRoot: string;
@@ -38,12 +39,13 @@ export function computeSemitoneDistance(fromTonic: string, toTonic: string): num
 
 export function transposeVocalSteps(steps: VocalStepData[], semitones: number): VocalStepData[] {
   const st = Math.round(semitones || 0);
-  return (steps || []).map((s, idx) => {
+  const cleanSteps = sanitizeVocalStepsInvariants(steps || []);
+  return cleanSteps.map((s, idx) => {
     const isDashTie = s.note === '───';
-    const isIsoTie = isDashTie || Boolean((s as any).isTie && !s.isMelisma && s.syllable !== '_');
+    const isIsoTie = isDashTie || Boolean(s.isTie && !s.isMelisma && s.syllable !== '_');
     const sMidi = s.midiNumber ?? 0;
-    if (!s.active || sMidi <= 0 || st === 0) {
-      return { ...s, stepIndex: idx, ...(isIsoTie ? { isTie: true } : {}) };
+    if (!s.active || s.tripletSlot === 'unused' || sMidi <= 0 || st === 0) {
+      return { ...s, stepIndex: idx, ...(s.active && s.tripletSlot !== 'unused' && isIsoTie ? { isTie: true } : {}) };
     }
     const nextMidi = Math.max(24, Math.min(108, sMidi + st));
     if (isIsoTie) return { ...s, stepIndex: idx, isTie: true, note: '───', midiNumber: nextMidi };

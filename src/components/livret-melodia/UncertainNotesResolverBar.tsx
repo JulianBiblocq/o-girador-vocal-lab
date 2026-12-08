@@ -10,6 +10,7 @@ import { noteNameToMidi, midiToNoteName } from '../../utils/noteUtils';
 import { shouldPreferFlatsForScale } from '../../utils/enharmonicNoteFormatter';
 import { formatReferencePitchSolfege } from '../../audio/projectScaleAnalyzer';
 import { moveBrick } from './pianoRollInteractions';
+import { isUncertainVocalAttackStep, sanitizeVocalStepsInvariants } from '../../utils/vocalStepInvariants';
 import { useLanguage } from '../../i18n/LanguageContext';
 
 export interface UncertainNotesResolverBarProps {
@@ -37,8 +38,8 @@ export const UncertainNotesResolverBar: React.FC<UncertainNotesResolverBarProps>
 }) => {
   const { language } = useLanguage(), isBr = language === 'br';
   const useFlats = preferFlats ?? shouldPreferFlatsForScale(tonic, scaleType);
-  const activeRoots = allSteps.map((step, idx) => ({ step, idx })).filter(({ step }) => step.active && !step.isTie && step.note !== '───');
-  const uncertainBricks = activeRoots.filter(({ step }) => Boolean(step.isUncertain));
+  const activeRoots = allSteps.map((step, idx) => ({ step, idx })).filter(({ step }) => step.active && step.tripletSlot !== 'unused' && !step.isTie && step.note !== '───');
+  const uncertainBricks = activeRoots.filter(({ step }) => isUncertainVocalAttackStep(step));
 
   if (activeRoots.length === 0) return null;
   if (uncertainBricks.length === 0) {
@@ -57,8 +58,10 @@ export const UncertainNotesResolverBar: React.FC<UncertainNotesResolverBarProps>
   };
 
   const handleValidateAll = () => {
-    const cleared = allSteps.map((st) => (st.isUncertain ? { ...st, isUncertain: false, alternativeNote: undefined, doubtReason: undefined } : st));
-    onUpdateSteps(cleared, true);
+    const cleared = allSteps.map((st) => (st.isUncertain || st.alternativeNote !== undefined || st.doubtReason !== undefined
+      ? { ...st, isUncertain: false, alternativeNote: undefined, doubtReason: undefined }
+      : st));
+    onUpdateSteps(sanitizeVocalStepsInvariants(cleared), true);
   };
 
   return (

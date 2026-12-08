@@ -47,6 +47,7 @@ export function convertTapsToSteps(params: ConvertTapsToStepsParams): { steps: V
   const latencySec = estimateTapLatencySec(taps, pcm, sampleRate), totalSteps = existingSteps.length;
   const result: VocalStepData[] = existingSteps.map((s, idx) => ({
     ...s, stepIndex: idx, active: false, note: '', midiNumber: 0, isTie: false, syllable: '', syllableAttack: false, velocity: 0,
+    isUncertain: false, alternativeNote: undefined, doubtReason: undefined,
   }));
 
   const sortedTaps = [...taps].sort((a, b) => a.onsetSec - b.onsetSec);
@@ -73,7 +74,10 @@ export function convertTapsToSteps(params: ConvertTapsToStepsParams): { steps: V
     const nextTapStep = tIdx + 1 < sortedTaps.length ? Math.max(0, Math.round((Math.max(gridStartSec, sortedTaps[tIdx + 1].onsetSec - latencySec) - gridStartSec) / stepDurationSec)) : totalSteps;
     const clampedEnd = Math.min(endStep, nextTapStep - 1);
     for (let s = startStep + 1; s <= clampedEnd && s < totalSteps; s++) {
-      result[s] = { ...result[s], active: true, midiNumber: targetMidi, note: '───', isTie: true, syllableAttack: false, velocity: 90, decay: stepDurationSec };
+      result[s] = {
+        ...result[s], active: true, midiNumber: targetMidi, note: '───', isTie: true, syllableAttack: false, velocity: 90, decay: stepDurationSec,
+        isUncertain: false, alternativeNote: undefined, doubtReason: undefined,
+      };
     }
   }
 

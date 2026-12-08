@@ -3,6 +3,7 @@
  * Gestionnaire de persistance multi-Toadas dans IndexedDB avec index léger des métadonnées (< 120 lignes).
  */
 import { type ToadaProject, DEFAULT_TOADA_BPM } from '../types/toadaProject.types';
+import { sanitizeProjectStepsInvariants } from './vocalStepInvariants';
 
 const DB_NAME = 'atelier_vocal_toadas_v1';
 const DB_VERSION = 1;
@@ -112,7 +113,7 @@ export async function loadToadaFromLibrary(id: string): Promise<ToadaProject | n
     return new Promise((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readonly');
       const req = tx.objectStore(STORE_NAME).get(id);
-      req.onsuccess = () => resolve((req.result as ToadaProject) ?? null);
+      req.onsuccess = () => resolve(req.result ? sanitizeProjectStepsInvariants(req.result as ToadaProject) : null);
       req.onerror = () => reject(req.error);
       tx.oncomplete = () => db.close();
     });

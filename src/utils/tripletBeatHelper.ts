@@ -5,6 +5,7 @@
  */
 import type { MelodicStep } from '../types/livret.types';
 import { midiToNoteName } from './noteUtils';
+import { DEFAULT_ACTIVE_STEP_VELOCITY, sanitizeVocalStepsInvariants } from './vocalStepInvariants';
 
 const STEPS_PER_BEAT = 4;
 
@@ -64,19 +65,38 @@ export function applySmartTripletToBeat(steps: MelodicStep[], beatStartIdx: numb
     const idx = beatStartIdx + t, base = next[idx], slot = (t + 1) as 1 | 2 | 3;
     if (onsetMap.has(t)) {
       const k = onsetMap.get(t)!, src = attacks[Math.min(k, Math.max(0, attacks.length - 1))], srcMidi = src?.midiNumber ?? 0;
+      const srcVel = src && typeof src.velocity === 'number' && Number.isFinite(src.velocity) && src.velocity > 0
+        ? src.velocity
+        : (typeof base.velocity === 'number' && Number.isFinite(base.velocity) && base.velocity > 0 ? base.velocity : DEFAULT_ACTIVE_STEP_VELOCITY);
       curMidi = srcMidi > 0 ? srcMidi : curMidi; seenOnset = true;
-      next[idx] = { ...base, tripletSlot: slot, active: true, isTie: false, midiNumber: curMidi, note: midiToNoteName(curMidi), syllable: assignedSyls[k] || '' };
+      next[idx] = {
+        ...base, tripletSlot: slot, active: true, isTie: false, midiNumber: curMidi, note: midiToNoteName(curMidi),
+        syllable: assignedSyls[k] || '', velocity: srcVel,
+        isUncertain: Boolean(src?.isUncertain),
+        alternativeNote: src?.isUncertain ? src.alternativeNote : undefined,
+        doubtReason: src?.isUncertain ? src.doubtReason : undefined,
+      };
     } else if ((!seenOnset && leadingTie) || (seenOnset && hadNonAttackTie)) {
       const tieMidi = !seenOnset ? (steps[beatStartIdx]?.midiNumber || curMidi) : curMidi;
-      next[idx] = { ...base, tripletSlot: slot, active: true, isTie: true, midiNumber: tieMidi, note: '───', syllable: '' };
+      const tieVel = typeof base.velocity === 'number' && Number.isFinite(base.velocity) && base.velocity > 0 ? base.velocity : 90;
+      next[idx] = {
+        ...base, tripletSlot: slot, active: true, isTie: true, midiNumber: tieMidi, note: '───', syllable: '',
+        velocity: tieVel, isUncertain: false, alternativeNote: undefined, doubtReason: undefined,
+      };
     } else {
-      next[idx] = { ...base, tripletSlot: slot, active: false, isTie: false, midiNumber: 0, note: 'C4', syllable: '' };
+      next[idx] = {
+        ...base, tripletSlot: slot, active: false, isTie: false, midiNumber: 0, note: 'C4', syllable: '',
+        velocity: 0, isUncertain: false, alternativeNote: undefined, doubtReason: undefined,
+      };
     }
   }
   if (beatStartIdx + 3 < next.length) {
-    next[beatStartIdx + 3] = { ...next[beatStartIdx + 3], tripletSlot: 'unused', active: false, isTie: false, midiNumber: 0, note: 'C4', syllable: '' };
+    next[beatStartIdx + 3] = {
+      ...next[beatStartIdx + 3], tripletSlot: 'unused', active: false, isTie: false, midiNumber: 0, note: 'C4', syllable: '',
+      velocity: 0, isUncertain: false, alternativeNote: undefined, doubtReason: undefined,
+    };
   }
-  return next;
+  return sanitizeVocalStepsInvariants(next);
 }
 
 function getSingleStepBeatSpan(steps: MelodicStep[], stepIdx: number) {

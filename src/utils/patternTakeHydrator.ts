@@ -13,6 +13,7 @@ import { resolveProjectExtractionOptions, buildPatternAnalysisFingerprint } from
 import { autoSnapT1ToVocalOnset } from '../audio/vocalOnsetDetector';
 import { extractMelodicDataInWorker } from '../workers/vocalDspWorkerClient';
 import { propagateSourceUpdatesToLinkedPatterns } from './patternMirrorHelper';
+import { sanitizePatternStepsInvariants, sanitizeProjectStepsInvariants } from './vocalStepInvariants';
 
 export async function decodeRemoteWavToMonoPcm(url: string): Promise<{ pcm: Float32Array; sampleRate: number; durationSec: number }> {
   const res = await fetch(url);
@@ -117,7 +118,7 @@ export async function hydratePatternWithRecoveryTake(
 export function applyHydratedPatternsToProject(project: ToadaProject, hydrated: Map<string, VocalPatternItem>): ToadaProject {
   let patterns = project.patterns.map((p) => hydrated.get(p.id) ?? p);
   for (const id of hydrated.keys()) patterns = propagateSourceUpdatesToLinkedPatterns(patterns, id);
-  return { ...project, patterns };
+  return sanitizeProjectStepsInvariants({ ...project, patterns });
 }
 
 export function buildProjectBackupPayload(project: ToadaProject) {
@@ -129,11 +130,14 @@ export function buildProjectBackupPayload(project: ToadaProject) {
     timeSignature: project.timeSignature,
     toadaMeta: project.toadaMeta,
     slots: project.slots,
-    patterns: project.patterns.map(({ rawAudioSamples: _r, correctedAudioSamples: _c, troupeTransposedPCM: _t, recordingResult, variants: _v, ...rest }) => ({
-      ...rest,
-      pcmSamplesCount: recordingResult?.pcm?.length ?? 0,
-      sampleRate: recordingResult?.sampleRate ?? rest.pack?.audio?.sampleRate,
-    })),
+    patterns: project.patterns.map((pat) => {
+      const { rawAudioSamples: _r, correctedAudioSamples: _c, troupeTransposedPCM: _t, recordingResult, variants: _v, ...rest } = sanitizePatternStepsInvariants(pat);
+      return {
+        ...rest,
+        pcmSamplesCount: recordingResult?.pcm?.length ?? 0,
+        sampleRate: recordingResult?.sampleRate ?? rest.pack?.audio?.sampleRate,
+      };
+    }),
   };
 }
 

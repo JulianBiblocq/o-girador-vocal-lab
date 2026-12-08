@@ -8,6 +8,7 @@ import type { VocalPatternItem } from '../types/toadaProject.types';
 import type { TimeAnchor } from '../types/toadaDocument.types';
 import type { EffectiveVocalBounds } from '../utils/ambitusStorage';
 import { resolveFreshTimeAnchors } from '../utils/timeAnchorParser';
+import { sanitizeVocalStepsInvariants } from '../utils/vocalStepInvariants';
 import { extractPatternMelodicData } from './melodicExtractionHelper';
 import type { ScaleType } from './scaleQuantizer';
 
@@ -180,11 +181,10 @@ export function normalizePatternDisplaySteps(params: {
       ...(activePattern.mainSteps || []).slice(anacLen),
     ];
   }
-  const normalized = cleanedSteps.map((s, idx) => ({
-    ...s,
-    stepIndex: idx,
-    isTie: s.active ? s.note === '───' : false,
-  }));
+  const sanitized = sanitizeVocalStepsInvariants(cleanedSteps);
+  const normalized = sanitized.some((s, idx) => s.stepIndex !== idx)
+    ? sanitized.map((s, idx) => ({ ...s, stepIndex: idx }))
+    : sanitized;
   if (normalized.length >= expectedStepsCount || normalized.length === 0) {
     return normalized;
   }
@@ -195,6 +195,8 @@ export function normalizePatternDisplaySteps(params: {
       active: false,
       note: '',
       midiNumber: 0,
+      isTie: false,
+      isUncertain: false,
       velocity: 0,
       decay: stepDur,
     })
@@ -274,6 +276,7 @@ export function buildUpdatedVocalPackExport(
   beatsPerMeasure: number,
   displayedCurve: PitchCurvePoint[]
 ): VocalPackExport {
+  const cleanSteps = sanitizeVocalStepsInvariants(allSteps);
   const anacrusisCount = hasAnacrusis
     ? beatsPerMeasure * (initialPack.metadata.beatResolutions[0] || 4)
     : 0;
@@ -285,15 +288,15 @@ export function buildUpdatedVocalPackExport(
       anacrusis: {
         ...initialPack.alignment.anacrusis,
         hasAnacrusis,
-        steps: hasAnacrusis ? allSteps.slice(0, anacrusisCount) : [],
+        steps: hasAnacrusis ? cleanSteps.slice(0, anacrusisCount) : [],
       },
     },
     grid: {
-      steps: (hasAnacrusis ? allSteps.slice(anacrusisCount) : allSteps).map((s, idx) => ({
+      steps: (hasAnacrusis ? cleanSteps.slice(anacrusisCount) : cleanSteps).map((s, idx) => ({
         ...s,
         stepIndex: idx,
       })),
-      totalSteps: allSteps.length - anacrusisCount,
+      totalSteps: cleanSteps.length - anacrusisCount,
     },
   };
 }

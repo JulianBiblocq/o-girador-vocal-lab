@@ -7,6 +7,7 @@
 import type { PitchCurvePoint, VocalStepData } from '../../types/vocalPack.types';
 import { midiToNoteName } from '../../utils/noteUtils';
 import { getStepHorizontalBoundsPx, getStepTimeWindowSec } from '../../utils/tripletBeatHelper';
+import { sanitizeVocalStepsInvariants } from '../../utils/vocalStepInvariants';
 import { midiToRowY } from './pianoRollKeyboardMetrics';
 import { isOnBrickVariAudioHandle } from './pianoRollBricksDrawer';
 import { findBrickRange, moveBrick } from './pianoRollInteractions';
@@ -91,19 +92,20 @@ export function linkAdjacentBricksSmart(steps: VocalStepData[], leftRootIndex: n
   if (!r1 || !r2 || r2.rootIndex <= r1.rootIndex) return steps;
   const next = steps.map((s) => ({ ...s })), midi1 = next[r1.rootIndex].midiNumber ?? 60, midi2 = next[r2.rootIndex].midiNumber ?? 60;
   for (let g = r1.endIndex + 1; g < r2.rootIndex; g++) {
-    if (next[g].tripletSlot !== 'unused') next[g] = { ...next[g], active: true, midiNumber: midi1, note: '───', isTie: true, isMelisma: false, syllable: '', syllableAttack: false, velocity: 90 };
+    if (next[g].tripletSlot !== 'unused') next[g] = { ...next[g], active: true, midiNumber: midi1, note: '───', isTie: true, isMelisma: false, syllable: '', syllableAttack: false, velocity: 90, isUncertain: false, alternativeNote: undefined, doubtReason: undefined };
   }
   if (midi1 === midi2) {
     const s1 = next[r1.rootIndex].syllable ?? '', s2 = (next[r2.rootIndex].syllable ?? '').trim();
     const mergedSyl = s2 && s2 !== '_' ? (s1.endsWith(' ') ? `${s1}${s2}` : `${s1.trim()}${s2}`) : s1;
     next[r1.rootIndex] = { ...next[r1.rootIndex], syllable: mergedSyl };
     for (let i = r2.rootIndex; i <= r2.endIndex; i++) {
-      if (next[i].tripletSlot !== 'unused') next[i] = { ...next[i], active: true, midiNumber: midi1, note: '───', isTie: true, isMelisma: false, syllable: '', syllableAttack: false, velocity: 90 };
+      if (next[i].tripletSlot !== 'unused') next[i] = { ...next[i], active: true, midiNumber: midi1, note: '───', isTie: true, isMelisma: false, syllable: '', syllableAttack: false, velocity: 90, isUncertain: false, alternativeNote: undefined, doubtReason: undefined };
     }
   } else {
-    next[r2.rootIndex] = { ...next[r2.rootIndex], active: true, midiNumber: midi2, note: midiToNoteName(midi2), isTie: false, syllable: '_', isMelisma: true, syllableAttack: false };
+    const r2Vel = next[r2.rootIndex].velocity > 0 ? next[r2.rootIndex].velocity : 100;
+    next[r2.rootIndex] = { ...next[r2.rootIndex], active: true, midiNumber: midi2, note: midiToNoteName(midi2), isTie: false, syllable: '_', isMelisma: true, syllableAttack: false, velocity: r2Vel };
   }
-  return next;
+  return sanitizeVocalStepsInvariants(next);
 }
 
 export function snapSingleBrickToGreenMedian(

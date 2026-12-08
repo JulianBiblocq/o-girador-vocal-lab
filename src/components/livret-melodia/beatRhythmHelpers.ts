@@ -5,6 +5,7 @@
 import type { VocalStepData } from '../../types/vocalPack.types';
 import { isBeatTriplet, applySmartTripletToBeat, findLastTiedStepIndex } from '../../utils/tripletBeatHelper';
 import { midiToNoteName } from '../../utils/noteUtils';
+import { DEFAULT_ACTIVE_STEP_VELOCITY, sanitizeVocalStepsInvariants } from '../../utils/vocalStepInvariants';
 
 export interface BeatRhythmPreset { id: string; label: string; subdivs: number[]; titleFr: string; titleBr: string; }
 export type SubdivVisualState = 'attack' | 'tie' | 'rest';
@@ -26,13 +27,15 @@ export function clearBeatToSilence(allSteps: VocalStepData[], beatIndex: number,
   if (bStart < 0 || bStart >= allSteps.length) return allSteps;
   const next = allSteps.map((s) => ({ ...s }));
   const hadLocalRoot = allSteps.slice(bStart, bEnd).some((s) => s.active && !s.isTie && s.note !== '───');
-  for (let i = bStart; i < bEnd; i++) next[i] = { ...next[i], tripletSlot: undefined, active: false, isTie: false, midiNumber: 0, note: 'C4', syllable: '' };
+  for (let i = bStart; i < bEnd; i++) {
+    next[i] = { ...next[i], tripletSlot: undefined, active: false, isTie: false, midiNumber: 0, note: 'C4', syllable: '', velocity: 0, isUncertain: false, alternativeNote: undefined, doubtReason: undefined };
+  }
   if (hadLocalRoot) {
     for (let k = bEnd; k < next.length && next[k].active && (next[k].isTie || next[k].note === '───'); k++) {
-      next[k] = { ...next[k], active: false, isTie: false, midiNumber: 0, note: 'C4', syllable: '' };
+      next[k] = { ...next[k], active: false, isTie: false, midiNumber: 0, note: 'C4', syllable: '', velocity: 0, isUncertain: false, alternativeNote: undefined, doubtReason: undefined };
     }
   }
-  return next;
+  return sanitizeVocalStepsInvariants(next);
 }
 
 export function applyBeatRhythmPreset(allSteps: VocalStepData[], beatIndex: number, presetSubdivsOrId: number[] | string, resPerBeat = 4): VocalStepData[] {
@@ -64,16 +67,25 @@ export function applyBeatRhythmPreset(allSteps: VocalStepData[], beatIndex: numb
   let curMidi = midis[0] || fallbackMidi, seenFirstOnset = false;
   for (let s = 0; s < bEnd - bStart; s++) {
     const idx = bStart + s, base = next[idx];
+    const baseVel = typeof base.velocity === 'number' && Number.isFinite(base.velocity) && base.velocity > 0 ? base.velocity : DEFAULT_ACTIVE_STEP_VELOCITY;
     if (onsetSet.has(s)) {
       const k = onsetSet.get(s)!; curMidi = midis[Math.min(k, Math.max(0, midis.length - 1))] || fallbackMidi; seenFirstOnset = true;
-      next[idx] = { ...base, tripletSlot: undefined, active: true, isTie: false, midiNumber: curMidi, note: midiToNoteName(curMidi), syllable: assignedSyls[k] || '' };
+      const keepDoubt = Boolean(base.active && !base.isTie && base.isUncertain);
+      next[idx] = {
+        ...base, tripletSlot: undefined, active: true, isTie: false, midiNumber: curMidi, note: midiToNoteName(curMidi),
+        syllable: assignedSyls[k] || '', velocity: baseVel,
+        isUncertain: keepDoubt,
+        alternativeNote: keepDoubt ? base.alternativeNote : undefined,
+        doubtReason: keepDoubt ? base.doubtReason : undefined,
+      };
     } else if (seenFirstOnset) {
-      next[idx] = { ...base, tripletSlot: undefined, active: true, isTie: true, midiNumber: curMidi, note: '───', syllable: '' };
+      const tieVel = typeof base.velocity === 'number' && Number.isFinite(base.velocity) && base.velocity > 0 ? base.velocity : 90;
+      next[idx] = { ...base, tripletSlot: undefined, active: true, isTie: true, midiNumber: curMidi, note: '───', syllable: '', velocity: tieVel, isUncertain: false, alternativeNote: undefined, doubtReason: undefined };
     } else {
-      next[idx] = { ...base, tripletSlot: undefined, active: false, isTie: false, midiNumber: 0, note: 'C4', syllable: '' };
+      next[idx] = { ...base, tripletSlot: undefined, active: false, isTie: false, midiNumber: 0, note: 'C4', syllable: '', velocity: 0, isUncertain: false, alternativeNote: undefined, doubtReason: undefined };
     }
   }
-  return next;
+  return sanitizeVocalStepsInvariants(next);
 }
 
 export function toggleBeatSubdivision(allSteps: VocalStepData[], beatIndex: number, subIndex: number, resPerBeat = 4): VocalStepData[] {
@@ -86,16 +98,16 @@ export function toggleBeatSubdivision(allSteps: VocalStepData[], beatIndex: numb
   if (cur.active && !cur.isTie && cur.note !== '───') {
     const endTie = findLastTiedStepIndex(next, idx);
     for (let k = idx; k <= endTie; k++) {
-      if (next[k].tripletSlot !== 'unused') next[k] = { ...next[k], active: false, isTie: false, midiNumber: 0, note: 'C4', syllable: '' };
+      if (next[k].tripletSlot !== 'unused') next[k] = { ...next[k], active: false, isTie: false, midiNumber: 0, note: 'C4', syllable: '', velocity: 0, isUncertain: false, alternativeNote: undefined, doubtReason: undefined };
     }
     if (triplet && [0, 1, 2].every((t) => !next[bStart + t]?.active)) {
       for (let t = 0; t < Math.min(4, next.length - bStart); t++) next[bStart + t] = { ...next[bStart + t], tripletSlot: undefined };
     }
   } else {
     const midi = cur.active && (cur.midiNumber ?? 0) > 0 ? (cur.midiNumber as number) : fallbackMidi;
-    next[idx] = { ...cur, active: true, isTie: false, midiNumber: midi, note: midiToNoteName(midi), syllable: cur.syllable || '', velocity: 100 };
+    next[idx] = { ...cur, active: true, isTie: false, midiNumber: midi, note: midiToNoteName(midi), syllable: cur.syllable || '', velocity: DEFAULT_ACTIVE_STEP_VELOCITY, isUncertain: false, alternativeNote: undefined, doubtReason: undefined };
   }
-  return next;
+  return sanitizeVocalStepsInvariants(next);
 }
 
 export function analyzeBeatRhythmCell(allSteps: VocalStepData[], beatIndex: number, resPerBeat = 4): BeatCellAnalysis {

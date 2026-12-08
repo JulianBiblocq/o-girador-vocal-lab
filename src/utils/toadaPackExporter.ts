@@ -15,6 +15,7 @@ import { resolvePatternPlaybackBuffer, resolvePatternRecordedBpm } from './patte
 import { doesPatternRequireSinglePassDsp, renderPatternSinglePassPcmSync } from './patternSinglePassDsp';
 import { resolveEffectivePatternTuningCents, resolveVoiceTuningRenderMode } from './projectExtractionOptions';
 import { sanitizePitchHz } from './pitchHzContract';
+import { sanitizeVocalStepsInvariants } from './vocalStepInvariants';
 
 export function isPatternReadyForSequenciador(p: VocalPatternItem): boolean {
   const hasRec = Boolean(
@@ -117,7 +118,7 @@ export function buildToadaPack(project: ToadaProject, currentPack?: VocalPackExp
       anacSteps = mainSteps.slice(0, anacCount); mainSteps = mainSteps.slice(anacCount);
     }
     const mapStep = (s: VocalStepData, idx: number): VocalStepData => ({
-      ...s, stepIndex: idx, ...(s.note === '───' || Boolean((s as any).isTie) ? { isTie: true } : {}),
+      ...s, stepIndex: idx, ...(s.active && s.tripletSlot !== 'unused' && (s.note === '───' || Boolean(s.isTie)) ? { isTie: true } : {}),
     });
     const coverage = masterVar?.coverage || { minSpeedRatio: 0.5, maxSpeedRatio: 1.5, minPitchSemitones: -12, maxPitchSemitones: 12 };
 
@@ -128,7 +129,8 @@ export function buildToadaPack(project: ToadaProject, currentPack?: VocalPackExp
       t1OffsetSec, trimStartSec, trimEndSec, audioBase64: b64, audioUrl: (p as any).audioUrl, sampleRate: sr,
       referencePitch: p.referencePitch, pitchCorrectionAmount: p.pitchCorrectionAmount,
       linkedSourcePatternId: p.linkedSourcePatternId, activeVariantKey: 'norm_norm',
-      anacrusisSteps: transposeVocalSteps(anacSteps.map(mapStep), shiftSt), mainSteps: transposeVocalSteps(mainSteps.map(mapStep), shiftSt),
+      anacrusisSteps: transposeVocalSteps(sanitizeVocalStepsInvariants(anacSteps).map(mapStep), shiftSt),
+      mainSteps: transposeVocalSteps(sanitizeVocalStepsInvariants(mainSteps).map(mapStep), shiftSt),
       pitchCurve: p.pitchCurve, melodyneRegions: p.melodyneRegions || [],
       assignedLyricsText: p.assignedLyricsText, assignedPhoneticText: p.assignedPhoneticText,
       timeAnchors: p.timeAnchors, harmonyGrid: p.harmonyGrid,

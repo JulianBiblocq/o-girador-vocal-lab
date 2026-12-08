@@ -55,6 +55,9 @@ export function initializeTripletBeatSteps(
       syllable: '',
       velocity: 0,
       decay: tripletDecay,
+      isUncertain: false,
+      alternativeNote: undefined,
+      doubtReason: undefined,
     };
   }
   if (b0 + 3 < steps.length) {
@@ -71,6 +74,9 @@ export function initializeTripletBeatSteps(
       syllable: '',
       velocity: 0,
       decay: 0,
+      isUncertain: false,
+      alternativeNote: undefined,
+      doubtReason: undefined,
     };
   }
 }
@@ -103,6 +109,9 @@ export function placeBrickRootOnStep(params: {
     isAutoMelisma: isMelisma && isAutoMelisma,
     isTie: false,
     velocity: 100,
+    isUncertain: false,
+    alternativeNote: undefined,
+    doubtReason: undefined,
     physicalOnsetSec: ev.physicalOnsetSec,
     pCenterSec: ev.pCenterSec,
     audioStartSec: ev.pCenterSec,

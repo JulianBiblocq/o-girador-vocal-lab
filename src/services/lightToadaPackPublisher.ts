@@ -13,6 +13,7 @@ import { resolveVoiceTuningRenderMode, sanitizeVocalTuningCents } from '../utils
 import { VOCAL_GRAMMAR_VERSION } from '../utils/vocalGrammarV2';
 import { getPatternUsageCount } from '../utils/unusedPatternsPurger';
 import { resolveCanonicalToadaPackId } from '../utils/toadaPackIdResolver';
+import { sanitizeVocalStepsInvariants } from '../utils/vocalStepInvariants';
 import { removeUndefinedFields } from './cloudToadaPublisher';
 
 export function buildLightweightToadaScorePack(
@@ -47,8 +48,8 @@ export function buildLightweightToadaScorePack(
     : (project.patterns || []);
 
   const lightPatterns = sourcePatterns.map((p, idx) => {
-    const sungAna = stripHeavyStepFields(p.anacrusisSteps || []);
-    const sungMain = stripHeavyStepFields(p.mainSteps || []);
+    const sungAna = stripHeavyStepFields(sanitizeVocalStepsInvariants(p.anacrusisSteps || []));
+    const sungMain = stripHeavyStepFields(sanitizeVocalStepsInvariants(p.mainSteps || []));
     return {
       id: p.id, name: p.name, role: p.role, cardIndex: p.cardIndex ?? idx,
       bpm: Number(p.bpm || p.baseBpm || bpm), measuresCount: p.measuresCount || 1,

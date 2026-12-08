@@ -23,6 +23,7 @@ import { MelodiaAdvancedDrawer } from './MelodiaAdvancedDrawer';
 import { DEFAULT_HARMONY_CONFIG } from '../../types/harmony.types';
 import { moveBrick, setAllBricksMelodynePullPct, type PianoRollTool } from './pianoRollInteractions';
 import { buildUpdatedVocalPackExport, normalizePatternDisplaySteps, doesPatternNeedLegacyUpgrade, extractProjectRawLyricsSource } from '../../audio/livretResetHelper';
+import { sanitizeVocalStepsInvariants } from '../../utils/vocalStepInvariants';
 import { resolveProjectExtractionOptions, buildPatternAnalysisFingerprint } from '../../utils/projectExtractionOptions';
 import { resolveFreshTimeAnchors } from '../../utils/timeAnchorParser';
 import { reanalyzeSyllablesInWorker, isVocalDspCancelled } from '../../workers/vocalDspWorkerClient';
@@ -168,7 +169,7 @@ export const LivretMelodiaWorkspace: React.FC<LivretMelodiaWorkspaceProps> = ({
   }, [activePattern.foldNotesView, playMode, clickEnabled, setPlayMode, player]);
 
   const handleUpdateSteps = useCallback((newSteps: VocalStepData[], commit = true) => {
-    const norm = newSteps.map((s, idx) => ({ ...s, stepIndex: idx }));
+    const norm = sanitizeVocalStepsInvariants(newSteps).map((s, idx) => ({ ...s, stepIndex: idx }));
     let nextLyrics = activePattern.assignedLyricsText;
     if (commit && nextLyrics) {
       for (const st of norm) { const syl = (st.syllable || '').trim(); if (syl.includes("'")) nextLyrics = nextLyrics.replace(new RegExp(`\\b${syl.replace(/'/g, '\\s+')}\\b`, 'gi'), syl); }

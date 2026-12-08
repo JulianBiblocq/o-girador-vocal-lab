@@ -15,6 +15,7 @@ import { resolveFreshTimeAnchors } from '../../utils/timeAnchorParser';
 import { getDefaultBeatResolutions } from '../../utils/alignmentMath';
 import { resolveProjectExtractionOptions, buildPatternAnalysisFingerprint } from '../../utils/projectExtractionOptions';
 import { simplifyStepsToMainMelody } from '../../audio/melodicSimplifier';
+import { countUncertainVocalSteps } from '../../utils/vocalStepInvariants';
 import { extractMelodicDataInWorker, reanalyzeSyllablesInWorker, isVocalDspCancelled } from '../../workers/vocalDspWorkerClient';
 import { eraseBrick } from './pianoRollInteractions';
 import { weldAdjacentBricks } from './pianoRollBrickInteractions';
@@ -139,7 +140,7 @@ export function useMelodiaActions(p: UseMelodiaActionsParams) {
         const hit = byId.get(pat.id);
         if (!hit) return pat;
         const resPerBeat = pat.pack?.metadata.beatResolutions?.[0] || 4, hasAnac = pat.hasAnacrusis !== false, anacLen = hasAnac ? p.beatsPerMeasure * resPerBeat : 0;
-        totalDoubts += hit.steps.filter((s) => s.active && !s.isTie && s.note !== '───' && s.isUncertain).length;
+        totalDoubts += countUncertainVocalSteps(hit.steps);
         const anacSteps = hasAnac ? hit.steps.slice(0, anacLen) : [], mainSteps = (hasAnac ? hit.steps.slice(anacLen) : hit.steps).map((s, idx) => ({ ...s, stepIndex: idx }));
         const patCents = resolveProjectExtractionOptions(proj, pat).vocalTuningCents;
         const tunedCurve = shiftPitchCurveBySemitones(hit.pitchCurve, patCents / 100);

@@ -4,6 +4,7 @@
  * Utilise l'algorithme de clonage structurel natif (support zero-copy des Float32Array).
  */
 import type { ToadaProject } from '../types/toadaProject.types';
+import { sanitizeProjectStepsInvariants } from './vocalStepInvariants';
 
 const DB_NAME = 'atelier_vocal_autosave_v1';
 const DB_VERSION = 1;
@@ -53,7 +54,7 @@ export async function loadProjectFromIndexedDB(): Promise<ToadaProject | null> {
       const getReq = store.get(RECORD_KEY);
       getReq.onsuccess = () => {
         const result = getReq.result as ToadaProject | undefined;
-        resolve(result ?? null);
+        resolve(result ? sanitizeProjectStepsInvariants(result) : null);
       };
       getReq.onerror = () => reject(getReq.error);
       tx.oncomplete = () => db.close();

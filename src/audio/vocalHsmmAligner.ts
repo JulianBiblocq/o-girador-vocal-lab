@@ -21,6 +21,7 @@ import { decodeSyllableNotesViterbi } from './syllableNoteViterbiDecoder';
 import { computeAnalyticalPhraseModalMidi } from './globalViterbiF0Tracker';
 import { alignStepsWithReferenceMidiNotes } from './forcedMelodyAligner';
 import { annotateBricksConsonantAndEnvelope } from './sibilantBreathMasker';
+import { sanitizeVocalStepsInvariants } from '../utils/vocalStepInvariants';
 import { buildHsmmSyllableTokens } from './vocalHsmmTokenBuilder';
 import { runVocalHsmmDp } from './vocalHsmmTransitionScorer';
 import { placeAlignedBricksOnGrid } from './vocalHsmmGridPlacer';
@@ -181,7 +182,9 @@ export function alignAndDecodeVocalHsmm(params: VocalHsmmAlignParams): VocalHsmm
       pcm,
       sampleRate,
     });
-    const annotated = annotateBricksConsonantAndEnvelope(forced, pcm, sampleRate, gridStartSec, beatDuration, analyticalCurve);
+    const annotated = sanitizeVocalStepsInvariants(
+      annotateBricksConsonantAndEnvelope(forced, pcm, sampleRate, gridStartSec, beatDuration, analyticalCurve)
+    );
     return {
       anacrusisSteps: hasAnacrusis ? annotated.slice(0, anacCount) : [],
       mainSteps: (hasAnacrusis ? annotated.slice(anacCount) : annotated).map((s, idx) => ({ ...s, stepIndex: idx })),
@@ -251,7 +254,9 @@ export function alignAndDecodeVocalHsmm(params: VocalHsmmAlignParams): VocalHsmm
     steps = foldIsoPitchAutoMelismas(steps);
   }
 
-  const annotated = annotateBricksConsonantAndEnvelope(steps, pcm, sampleRate, gridStartSec, beatDuration, analyticalCurve);
+  const annotated = sanitizeVocalStepsInvariants(
+    annotateBricksConsonantAndEnvelope(steps, pcm, sampleRate, gridStartSec, beatDuration, analyticalCurve)
+  );
   return {
     anacrusisSteps: hasAnacrusis ? annotated.slice(0, anacCount) : [],
     mainSteps: (hasAnacrusis ? annotated.slice(anacCount) : annotated).map((s, idx) => ({ ...s, stepIndex: idx })),
