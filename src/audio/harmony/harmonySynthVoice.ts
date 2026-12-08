@@ -19,9 +19,10 @@ export function playPolyphonicChordNote(
   durationSec: number,
   volume = 0.5,
   nodesList?: ScheduledVoiceNode[],
-  referencePitchHz?: number
+  referencePitchHz?: number,
+  detuneCents = 0
 ): void {
-  const freq = midiToFrequency(midi, referencePitchHz);
+  const freq = midiToFrequency(midi, referencePitchHz) * (detuneCents !== 0 ? Math.pow(2, detuneCents / 1200) : 1);
   const osc = ctx.createOscillator();
   const filter = ctx.createBiquadFilter();
   const gain = ctx.createGain();
@@ -57,9 +58,10 @@ export function playBassNote(
   durationSec: number,
   volume = 0.5,
   nodesList?: ScheduledVoiceNode[],
-  referencePitchHz?: number
+  referencePitchHz?: number,
+  detuneCents = 0
 ): void {
-  const freq = midiToFrequency(midi, referencePitchHz);
+  const freq = midiToFrequency(midi, referencePitchHz) * (detuneCents !== 0 ? Math.pow(2, detuneCents / 1200) : 1);
   const osc = ctx.createOscillator();
   const filter = ctx.createBiquadFilter();
   const gain = ctx.createGain();
@@ -94,10 +96,11 @@ export function playBerimbauHit(
   durationSec: number,
   volume = 0.5,
   nodesList?: ScheduledVoiceNode[],
-  referencePitchHz?: number
+  referencePitchHz?: number,
+  detuneCents = 0
 ): void {
   const noteMidi = isOpen ? midi : midi + 2; // Tom Aberto / Tom Preso (+2 ST)
-  const freq = midiToFrequency(noteMidi, referencePitchHz);
+  const freq = midiToFrequency(noteMidi, referencePitchHz) * (detuneCents !== 0 ? Math.pow(2, detuneCents / 1200) : 1);
 
   const osc1 = ctx.createOscillator();
   const osc2 = ctx.createOscillator();

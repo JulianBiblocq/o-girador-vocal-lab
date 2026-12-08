@@ -4,16 +4,17 @@
  * bascule Chromatique libre et ré-analyse asynchrone du chant) (<= 120 L utiles).
  */
 import { useState, useCallback } from 'react';
-import type { ToadaProject, VocalPatternItem } from '../../types/toadaProject.types';
+import type { ToadaProject, VocalPatternItem, VoiceTuningRenderMode } from '../../types/toadaProject.types';
 import type { ScaleType } from '../../audio/scaleQuantizer';
 import {
   autoDetectAndApplyACappellaScaleToProject,
   applyDetectedScaleToProject,
 } from '../../audio/projectScaleAnalyzer';
 import {
-  resolveEffectivePatternTuningCents,
+  resolveVoiceTuningRenderMode,
   sanitizeVocalTuningCents,
 } from '../../utils/projectExtractionOptions';
+import { hasActiveMelodyneRenderWork } from '../../utils/melodyneRenderSignature';
 import { applyDualScaleToProject } from '../../utils/scaleTranspositionHelper';
 
 export interface UseScaleTuningControlsParams {
@@ -27,14 +28,12 @@ export interface UseScaleTuningControlsParams {
 }
 
 export function useScaleTuningControls(params: UseScaleTuningControlsParams) {
-  const { project, activePattern, loadProject, tonic, scaleType, transpositionSemitones, language } = params;
+  const { project, loadProject, tonic, scaleType, transpositionSemitones, language } = params;
   const pendingConfirmation = Boolean(project.pendingScaleConfirmation);
   const scaleLockEnabled = project.scaleLockEnabled !== false && scaleType !== 'chromatic';
   const globalVocalTuningCents = sanitizeVocalTuningCents(project.vocalTuningCents);
-  const activePhraseTuningCents = resolveEffectivePatternTuningCents(project, activePattern);
-  const hasAnyNonZeroTuning =
-    globalVocalTuningCents !== 0 ||
-    project.patterns.some((p) => sanitizeVocalTuningCents(p.phraseTuningCents) !== 0);
+  const voiceTuningRenderMode = resolveVoiceTuningRenderMode(project);
+  const hasAnyNonZeroTuning = globalVocalTuningCents !== 0;
   const [manualOpen, setManualOpen] = useState<boolean>(false);
   const [dismissedSuggestion, setDismissedSuggestion] = useState<unknown>(null);
   const pendingToken = project.pendingScaleSuggestion ?? 'pending';
@@ -117,9 +116,32 @@ export function useScaleTuningControls(params: UseScaleTuningControlsParams) {
         handleResetVocalTuningRaw();
         return;
       }
-      handleAdjustVocalTuningDelta(target - activePhraseTuningCents);
+      handleAdjustVocalTuningDelta(target - globalVocalTuningCents);
     },
-    [activePhraseTuningCents, handleAdjustVocalTuningDelta, handleResetVocalTuningRaw]
+    [globalVocalTuningCents, handleAdjustVocalTuningDelta, handleResetVocalTuningRaw]
+  );
+
+  const handleChangeVoiceTuningRenderMode = useCallback(
+    (nextMode: VoiceTuningRenderMode) => {
+      if (nextMode === voiceTuningRenderMode) return;
+      const nextPatterns = project.patterns.map((pat) => {
+        const allSteps = [...(pat.anacrusisSteps || []), ...(pat.mainSteps || [])];
+        const regions = pat.melodyneRegions ?? [];
+        const keepCorrected =
+          nextMode === 'natural_synth_match' &&
+          hasActiveMelodyneRenderWork(globalVocalTuningCents, regions, allSteps, nextMode, 0);
+        return {
+          ...pat,
+          correctedAudioSamples: keepCorrected ? pat.correctedAudioSamples : null,
+        };
+      });
+      loadProject({
+        ...project,
+        voiceTuningRenderMode: nextMode,
+        patterns: nextPatterns,
+      });
+    },
+    [project, loadProject, voiceTuningRenderMode, globalVocalTuningCents]
   );
 
   const handleToggleChromaticFree = useCallback(() => {
@@ -147,9 +169,9 @@ export function useScaleTuningControls(params: UseScaleTuningControlsParams) {
     bannerOpen,
     setBannerOpen,
     scaleLockEnabled,
-    vocalTuningCents: activePhraseTuningCents,
+    vocalTuningCents: globalVocalTuningCents,
     globalVocalTuningCents,
-    activePhraseTuningCents,
+    voiceTuningRenderMode,
     hasAnyNonZeroTuning,
     pendingConfirmation,
     handleConfirmScale,
@@ -157,6 +179,7 @@ export function useScaleTuningControls(params: UseScaleTuningControlsParams) {
     handleAdjustVocalTuningDelta,
     handleResetVocalTuningRaw,
     handleChangeVocalTuningCents,
+    handleChangeVoiceTuningRenderMode,
     handleToggleChromaticFree,
     handleAutoDetectScale,
   };

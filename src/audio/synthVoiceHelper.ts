@@ -23,13 +23,15 @@ export function playLegatoSynthPhrase(
   ctx: AudioContext,
   dest: AudioNode,
   segments: LegatoSegment[],
-  referencePitchHz?: number
+  referencePitchHz?: number,
+  detuneCents = 0
 ): SynthScheduledNode {
   const first = segments[0], last = segments[segments.length - 1];
   const startTime = first.startSec, durationSec = Math.max(0.015, last.endSec - startTime);
   const osc = ctx.createOscillator(), gain = ctx.createGain(), filter = ctx.createBiquadFilter();
+  const detuneRatio = detuneCents !== 0 ? Math.pow(2, detuneCents / 1200) : 1;
 
-  const f0 = midiToFrequency(first.midi, referencePitchHz);
+  const f0 = midiToFrequency(first.midi, referencePitchHz) * detuneRatio;
   osc.type = 'triangle';
   osc.frequency.setValueAtTime(f0, startTime);
   filter.type = 'lowpass';
@@ -37,7 +39,8 @@ export function playLegatoSynthPhrase(
   filter.Q.setValueAtTime(0.8, startTime);
 
   for (let k = 1; k < segments.length; k++) {
-    const prevFreq = midiToFrequency(segments[k - 1].midi, referencePitchHz), nextFreq = midiToFrequency(segments[k].midi, referencePitchHz);
+    const prevFreq = midiToFrequency(segments[k - 1].midi, referencePitchHz) * detuneRatio;
+    const nextFreq = midiToFrequency(segments[k].midi, referencePitchHz) * detuneRatio;
     const tGlideStart = Math.max(startTime, segments[k].startSec - 0.008);
     const tGlideEnd = Math.min(last.endSec, segments[k].startSec + 0.028);
     osc.frequency.setValueAtTime(prevFreq, tGlideStart);
@@ -73,9 +76,16 @@ export function playSingleSynthNote(
   midi: number,
   startTime: number,
   durationSec: number,
-  referencePitchHz?: number
+  referencePitchHz?: number,
+  detuneCents = 0
 ): SynthScheduledNode {
-  return playLegatoSynthPhrase(ctx, dest, [{ midi, startSec: startTime, endSec: startTime + durationSec }], referencePitchHz);
+  return playLegatoSynthPhrase(
+    ctx,
+    dest,
+    [{ midi, startSec: startTime, endSec: startTime + durationSec }],
+    referencePitchHz,
+    detuneCents
+  );
 }
 
 export function scheduleMelodySteps(
@@ -86,7 +96,8 @@ export function scheduleMelodySteps(
   startTime: number,
   seekStartSec = 0,
   startOffsetSec = 0,
-  referencePitchHz?: number
+  referencePitchHz?: number,
+  detuneCents = 0
 ): SynthScheduledNode[] {
   const nodes: SynthScheduledNode[] = [];
   const beatDurationSec = stepDurationSec * 4;
@@ -117,7 +128,7 @@ export function scheduleMelodySteps(
           endSec: startTime + (seg.winEnd - seekStartSec),
         }));
 
-      if (activeChain.length > 0) nodes.push(playLegatoSynthPhrase(ctx, dest, activeChain, referencePitchHz));
+      if (activeChain.length > 0) nodes.push(playLegatoSynthPhrase(ctx, dest, activeChain, referencePitchHz, detuneCents));
       i = curIdx;
     } else {
       i++;

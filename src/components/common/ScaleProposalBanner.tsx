@@ -3,14 +3,17 @@
  * Bannière interactive bilingue (FR / PT-BR) de validation/modification de la gamme détectée sur le chant
  * sans double icône (Valider & appliquer, Changer Tonique/Mode, Je ne sais pas, Débrayer Mode libre) (< 130 lignes).
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import type { ScaleType } from '../../audio/scaleQuantizer';
 import {
-  SOLFEGE_NOTE_NAMES,
-  SOLFEGE_NOTE_NAMES_BR,
   formatProjectScaleLabel,
   type ProjectScaleAnalysisResult,
 } from '../../audio/projectScaleAnalyzer';
+import {
+  formatPitchClassLetter,
+  formatPitchClassSolfege,
+  shouldPreferFlatsForScale,
+} from '../../utils/enharmonicNoteFormatter';
 import { NOTE_NAMES } from '../../utils/noteUtils';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { Check, RefreshCw, HelpCircle, Unlock, X, Music2 } from 'lucide-react';
@@ -40,25 +43,27 @@ export const ScaleProposalBanner: React.FC<ScaleProposalBannerProps> = ({
 }) => {
   const { language } = useLanguage();
   const isBr = language === 'br';
-  const solfegeNames = isBr ? SOLFEGE_NOTE_NAMES_BR : SOLFEGE_NOTE_NAMES;
   const modeOptions = isBr ? MODE_OPTIONS_BR : MODE_OPTIONS_FR;
-  const [selectedTonic, setSelectedTonic] = useState(proposal?.tonic || 'A');
-  const [selectedMode, setSelectedMode] = useState<ScaleType>(proposal?.scaleType || 'natural_minor');
-  const [showPicker, setShowPicker] = useState(false);
-
-  useEffect(() => {
-    if (proposal) {
-      setSelectedTonic(proposal.tonic);
-      setSelectedMode(proposal.scaleType);
-      setShowPicker(false);
-    }
-  }, [proposal]);
+  const proposalKey = proposal ? `${proposal.tonic}_${proposal.scaleType}_${proposal.referencePitch}` : '';
+  const [override, setOverride] = useState<{ key: string; tonic: string; mode: ScaleType; showPicker: boolean } | null>(null);
 
   if (!proposal) return null;
 
+  const activeOverride = override?.key === proposalKey ? override : null;
+  const selectedTonic = activeOverride?.tonic ?? proposal.tonic;
+  const selectedMode: ScaleType = activeOverride?.mode ?? proposal.scaleType;
+  const showPicker = activeOverride?.showPicker ?? false;
+  const setSelectedTonic = (nextTonic: string) =>
+    setOverride({ key: proposalKey, tonic: nextTonic, mode: selectedMode, showPicker });
+  const setSelectedMode = (nextMode: ScaleType) =>
+    setOverride({ key: proposalKey, tonic: selectedTonic, mode: nextMode, showPicker });
+  const togglePicker = () =>
+    setOverride({ key: proposalKey, tonic: selectedTonic, mode: selectedMode, showPicker: !showPicker });
+
   const activeLabel = formatProjectScaleLabel(selectedTonic, selectedMode, language);
   const tonicIdx = (NOTE_NAMES as readonly string[]).indexOf(selectedTonic);
-  const tonicSolfege = solfegeNames[tonicIdx >= 0 ? tonicIdx : 9] || selectedTonic;
+  const tonicPc = tonicIdx >= 0 ? tonicIdx : 9;
+  const tonicSolfege = formatPitchClassSolfege(tonicPc, language, shouldPreferFlatsForScale(tonicPc, selectedMode)) || selectedTonic;
   const octMatch = proposal.referencePitch.match(/(\d+)$/);
   const oct = octMatch ? octMatch[1] : '3';
   const effectiveRefPitch = `${selectedTonic}${oct}`;
@@ -100,7 +105,7 @@ export const ScaleProposalBanner: React.FC<ScaleProposalBannerProps> = ({
 
         <button
           type="button"
-          onClick={() => setShowPicker((p) => !p)}
+          onClick={togglePicker}
           className="px-2.5 py-1 rounded cordel-btn font-bold flex items-center gap-1 cursor-pointer"
         >
           <RefreshCw className="w-3 h-3 text-[#9a3412] dark:text-amber-400" />
@@ -110,7 +115,10 @@ export const ScaleProposalBanner: React.FC<ScaleProposalBannerProps> = ({
         {showPicker && (
           <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-[var(--cordel-surface)] border border-amber-500/50">
             <select value={selectedTonic} onChange={(e) => setSelectedTonic(e.target.value)} className="cordel-card-sm px-1.5 py-0.5 font-bold rounded cursor-pointer">
-              {NOTE_NAMES.map((n, i) => <option key={n} value={n}>{solfegeNames[i]} ({n})</option>)}
+              {NOTE_NAMES.map((n, i) => {
+                const optFlats = shouldPreferFlatsForScale(i, selectedMode);
+                return <option key={n} value={n}>{formatPitchClassSolfege(i, language, optFlats)} ({formatPitchClassLetter(i, optFlats)})</option>;
+              })}
             </select>
             <select value={selectedMode} onChange={(e) => setSelectedMode(e.target.value as ScaleType)} className="cordel-card-sm px-1.5 py-0.5 font-bold rounded cursor-pointer">
               {modeOptions.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}

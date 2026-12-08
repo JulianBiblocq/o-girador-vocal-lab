@@ -7,10 +7,11 @@ import type { PitchCurvePoint, VocalStepData, MelodyneRegion } from '../../types
 import type { ScaleType } from '../../audio/scaleQuantizer';
 import type { PatternHarmonyGrid } from '../../types/harmony.types';
 import type { EffectiveVocalBounds } from '../../utils/ambitusStorage';
-import { calculateTessitura, midiToNoteName } from '../../utils/noteUtils';
+import { calculateTessitura } from '../../utils/noteUtils';
+import { formatMidiNoteLabel, shouldPreferFlatsForScale } from '../../utils/enharmonicNoteFormatter';
 import { getPatternT1OffsetSec } from '../../utils/anacrusisTimingHelper';
 import { useLanguage } from '../../i18n/LanguageContext';
-import { PianoRollToolbar } from './PianoRollToolbar'; import { KEYBOARD_WIDTH } from './PianoRollKeyboard';
+import { PianoRollToolbar } from './PianoRollToolbar'; import { KEYBOARD_WIDTH } from './pianoRollKeyboardMetrics';
 import { PianoRollStickyKeysCanvas } from './PianoRollStickyKeysCanvas'; import { usePianoRollViewport } from './usePianoRollViewport';
 import { PianoRollCanvas } from './PianoRollCanvas'; import { PianoRollStickyHeader } from './PianoRollStickyHeader';
 import { FloatingSyllableInput } from './FloatingSyllableInput'; import { PianoRollSyllablesRow } from './PianoRollSyllablesRow';
@@ -84,6 +85,8 @@ export const PianoRollEditor: React.FC<PianoRollEditorProps> = (p) => {
   const canvasHeight = isFolded ? FOLDED_RHYTHM_HEIGHT : Math.max(1, maxMidi - minMidi + 1) * ROW_HEIGHT;
   const totalTrackW = KEYBOARD_WIDTH + gridWidth + (isFolded ? 0 : sbGutter);
   const selectedMidi = p.selectedStepIdx !== null && p.selectedStepIdx !== undefined ? (p.allSteps[p.selectedStepIdx]?.midiNumber ?? null) : null;
+  const effScaleType: ScaleType = p.scaleLockEnabled === false ? 'chromatic' : p.scaleType;
+  const preferFlats = useMemo(() => shouldPreferFlatsForScale(p.tonic, effScaleType), [p.tonic, effScaleType]);
 
   useEffect(() => {
     if (isFolded) return;
@@ -111,9 +114,9 @@ export const PianoRollEditor: React.FC<PianoRollEditorProps> = (p) => {
     <div className="flex flex-col gap-2 w-full">
       {!p.readOnly && (<PianoRollToolbar activeTool={activeTool} onSelectTool={setActiveTool} zoomLevel={zoomLevel} onSetZoom={setZoomAnchoredOnPlayhead} foldNotesView={isFolded} onToggleFoldNotes={p.onToggleFoldNotes} onApplyFoldToAllPatterns={p.onApplyFoldToAllPatterns} alignedPatternsCount={p.alignedPatternsCount} totalPatternsCount={p.totalPatternsCount} canUndo={p.canUndo} canRedo={p.canRedo} historyCount={p.historyCount} onUndo={p.onUndo} onRedo={p.onRedo} onSnapToGreenLine={p.onSnapToGreenLine} onAnalyzeFullSongMelody={p.onAnalyzeFullSongMelody} onReExtractNotes={p.onReExtractNotes} globalVariAudioPct={p.globalVariAudioPct} onChangeGlobalVariAudioPct={p.onChangeGlobalVariAudioPct} onPurgeVariAudio={p.onPurgeVariAudio} tonic={p.tonic} scaleType={p.scaleType} scaleLockEnabled={p.scaleLockEnabled} vocalTuningCents={p.vocalTuningCents} scaleBannerOpen={p.scaleBannerOpen} pendingScaleConfirmation={p.pendingScaleConfirmation} onToggleScaleBanner={p.onToggleScaleBanner} onQuickToggleChromatic={p.onQuickToggleChromatic} />)}
       {!p.readOnly && p.scaleBannerSlot}
-      {!p.readOnly && !isFolded && (<UncertainNotesResolverBar allSteps={p.allSteps} hasAnacrusis={p.hasAnacrusis} beatsPerMeasure={p.beatsPerMeasure} resPerBeat={subdivPerBeat} onUpdateSteps={p.onUpdateSteps} onPlayNotePreview={p.onPlayNotePreview} />)}
+      {!p.readOnly && !isFolded && (<UncertainNotesResolverBar allSteps={p.allSteps} hasAnacrusis={p.hasAnacrusis} beatsPerMeasure={p.beatsPerMeasure} resPerBeat={subdivPerBeat} tonic={p.tonic} scaleType={effScaleType} preferFlats={preferFlats} onUpdateSteps={p.onUpdateSteps} onPlayNotePreview={p.onPlayNotePreview} />)}
       <div className="flex items-center justify-between text-[11px] font-mono px-1">
-        <span className="font-bold text-theme-accent flex items-center gap-1.5">{isFolded ? <Drum className="w-3.5 h-3.5" /> : <Piano className="w-3.5 h-3.5" />}<span>{isFolded ? (language === 'br' ? `PISTA RÍTMICA (NOTAS RECOLHIDAS • ${zoomLevel.toFixed(1)}x)` : `PISTE RYTHMIQUE (NOTES REPLIÉES • ${zoomLevel.toFixed(1)}x)`) : `PIANO ROLL • ${midiToNoteName(minMidi)} ➔ ${midiToNoteName(maxMidi)} (${zoomLevel.toFixed(1)}x)`}</span></span>
+        <span className="font-bold text-theme-accent flex items-center gap-1.5">{isFolded ? <Drum className="w-3.5 h-3.5" /> : <Piano className="w-3.5 h-3.5" />}<span>{isFolded ? (language === 'br' ? `PISTA RÍTMICA (NOTAS RECOLHIDAS • ${zoomLevel.toFixed(1)}x)` : `PISTE RYTHMIQUE (NOTES REPLIÉES • ${zoomLevel.toFixed(1)}x)`) : `PIANO ROLL • ${formatMidiNoteLabel(minMidi, preferFlats)} ➔ ${formatMidiNoteLabel(maxMidi, preferFlats)} (${zoomLevel.toFixed(1)}x)`}</span></span>
         <span className="text-[10px] text-theme-ink/70 hidden sm:inline">{p.readOnly ? t('rulerClickSeekHint') : isFolded ? (language === 'br' ? 'Arraste a borda direita para ajustar a duração • Clique nas figuras 1-2-4 abaixo' : 'Étirez le bord droit des briques pour la tenue • Cliquez sur les figures 1-2-4 ci-dessous') : t('pianoRollDirectHelpHint')}</span>
       </div>
       <div ref={scrollContainerRef} onScroll={syncScrolledXAttr} className="w-full cordel-card overflow-x-auto overflow-y-hidden cordel-scrollbar rounded">
@@ -123,11 +126,11 @@ export const PianoRollEditor: React.FC<PianoRollEditorProps> = (p) => {
           <div className={`flex items-stretch relative ${isFolded ? '' : 'min-h-[380px] h-[380px] lg:h-[460px]'}`} style={{ width: `${totalTrackW}px`, ...(isFolded ? { height: `${FOLDED_RHYTHM_HEIGHT}px` } : {}) }}>
             <div onWheel={(e) => { if (!e.ctrlKey && !e.metaKey && notesScrollRef.current) notesScrollRef.current.scrollTop += e.deltaY; }} className="pianoroll-sticky-left sticky left-0 z-20 shrink-0 w-[64px] h-full overflow-hidden bg-[var(--cordel-panel)] border-r-2 border-[var(--cordel-border-panel)]">
               {isFolded ? (<div className="w-full h-full flex flex-col items-center justify-center gap-0.5 text-[8px] font-mono font-bold text-[#9a3412] dark:text-amber-300 uppercase"><span>{language === 'br' ? 'DURAÇÃO' : 'TENUES'}</span><span className="opacity-70">{language === 'br' ? '& VOZ' : '& VOIX'}</span></div>)
-                : (<div ref={keysTranslateRef} className="will-change-transform"><PianoRollStickyKeysCanvas minMidi={minMidi} maxMidi={maxMidi} rowHeight={ROW_HEIGHT} allSteps={p.allSteps} isPlaying={p.isPlaying} seekStartSec={p.seekStartSec} getPlayheadSec={p.getPlayheadSec} hasAnacrusis={hasAnac} t1OffsetSec={t1OffsetSec} bpm={p.bpm} beatsPerMeasure={p.beatsPerMeasure} beatResolutions={p.beatResolutions} selectedMidi={selectedMidi} externalHoveredMidiRef={hoveredMidiRef} redrawRef={redrawKeysRef} allowedPitchClasses={p.allowedPitchClasses} tonic={p.tonic} onPlayNote={p.onPlayNotePreview} /></div>)}
+                : (<div ref={keysTranslateRef} className="will-change-transform"><PianoRollStickyKeysCanvas minMidi={minMidi} maxMidi={maxMidi} rowHeight={ROW_HEIGHT} allSteps={p.allSteps} isPlaying={p.isPlaying} seekStartSec={p.seekStartSec} getPlayheadSec={p.getPlayheadSec} hasAnacrusis={hasAnac} t1OffsetSec={t1OffsetSec} bpm={p.bpm} beatsPerMeasure={p.beatsPerMeasure} beatResolutions={p.beatResolutions} selectedMidi={selectedMidi} externalHoveredMidiRef={hoveredMidiRef} redrawRef={redrawKeysRef} allowedPitchClasses={p.allowedPitchClasses} tonic={p.tonic} scaleType={effScaleType} preferFlats={preferFlats} onPlayNote={p.onPlayNotePreview} /></div>)}
             </div>
             <div ref={notesScrollRef} onScroll={syncKeysVertical} className="relative shrink-0 h-full overflow-y-auto overflow-x-hidden cordel-scrollbar" style={{ width: `${gridWidth + (isFolded ? 0 : sbGutter)}px` }}>
               <div className="relative" style={{ width: `${gridWidth}px`, height: `${canvasHeight}px` }}>
-                <PianoRollCanvas {...p} foldNotesView={isFolded} t1OffsetSec={t1OffsetSec} readOnly={p.readOnly} width={gridWidth} height={canvasHeight} minMidi={minMidi} maxMidi={maxMidi} rowHeight={ROW_HEIGHT} activeTool={activeTool} onHoverMidiChange={(m) => { if (hoveredMidiRef.current !== m) { hoveredMidiRef.current = m; redrawKeysRef.current?.(); } }} onOpenContextMenu={(x, y) => setPalettePos({ x, y })} onOpenTextInput={(idx, rect) => setTextInput({ stepIndex: idx, rect })} />
+                <PianoRollCanvas {...p} scaleType={effScaleType} preferFlats={preferFlats} foldNotesView={isFolded} t1OffsetSec={t1OffsetSec} readOnly={p.readOnly} width={gridWidth} height={canvasHeight} minMidi={minMidi} maxMidi={maxMidi} rowHeight={ROW_HEIGHT} activeTool={activeTool} onHoverMidiChange={(m) => { if (hoveredMidiRef.current !== m) { hoveredMidiRef.current = m; redrawKeysRef.current?.(); } }} onOpenContextMenu={(x, y) => setPalettePos({ x, y })} onOpenTextInput={(idx, rect) => setTextInput({ stepIndex: idx, rect })} />
                 {textInput && (<FloatingSyllableInput initialText={p.allSteps[textInput.stepIndex]?.syllable ?? ''} x={textInput.rect.x} y={textInput.rect.y} width={textInput.rect.w} height={textInput.rect.h} onConfirm={handleConfirmText} onCancel={() => setTextInput(null)} />)}
               </div>
             </div>

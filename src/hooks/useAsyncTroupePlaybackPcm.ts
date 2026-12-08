@@ -5,7 +5,8 @@
  */
 import { useState, useEffect, useMemo, useRef } from 'react';
 import type { PitchCurvePoint, VocalStepData, MelodyneRegion } from '../types/vocalPack.types';
-import { sanitizeVocalTuningCents } from '../utils/projectExtractionOptions';
+import type { VoiceTuningRenderMode } from '../types/toadaProject.types';
+import { DEFAULT_VOICE_TUNING_RENDER_MODE, sanitizeVocalTuningCents } from '../utils/projectExtractionOptions';
 import {
   EMPTY_MELODYNE_REGIONS,
   buildMelodyneRenderSignature,
@@ -23,6 +24,7 @@ export interface TroupePlaybackSinglePassOptions {
   tGridStart?: number;
   gridDur?: number;
   vocalTuningCents?: number;
+  voiceTuningRenderMode?: VoiceTuningRenderMode;
   referencePitchHz?: number;
 }
 
@@ -38,12 +40,13 @@ export function useAsyncTroupePlaybackPcm(
 ): { playbackPCM: Float32Array; isDspBusy: boolean } {
   const [isDspBusy, setIsDspBusy] = useState(false);
   const cents = sanitizeVocalTuningCents(singlePassOpts?.vocalTuningCents);
+  const renderMode = singlePassOpts?.voiceTuningRenderMode ?? DEFAULT_VOICE_TUNING_RENDER_MODE;
   const steps = singlePassOpts?.allSteps ?? EMPTY_STEPS;
   const regions = singlePassOpts?.regions ?? EMPTY_MELODYNE_REGIONS;
   const rawPcmLen = singlePassOpts?.rawPCM?.length ?? 0;
 
   const useSinglePass = Boolean(
-    rawPcmLen > 0 && hasActiveMelodyneRenderWork(cents, regions, steps)
+    rawPcmLen > 0 && hasActiveMelodyneRenderWork(cents, regions, steps, renderMode, 0)
   );
 
   const renderKey = useMemo(() => {
@@ -52,6 +55,7 @@ export function useAsyncTroupePlaybackPcm(
       rawPcmLength: rawPcmLen,
       sampleRate,
       vocalTuningCents: cents,
+      voiceTuningRenderMode: renderMode,
       transpositionSemitones,
       referencePitchHz: singlePassOpts?.referencePitchHz,
       tGridStart: singlePassOpts?.tGridStart,
@@ -66,6 +70,7 @@ export function useAsyncTroupePlaybackPcm(
     rawPcmLen,
     sampleRate,
     cents,
+    renderMode,
     transpositionSemitones,
     singlePassOpts?.referencePitchHz,
     singlePassOpts?.tGridStart,
@@ -118,6 +123,7 @@ export function useAsyncTroupePlaybackPcm(
             gridDur: opts.gridDur,
             shiftSemitones: transpositionSemitones,
             vocalTuningCents: cents,
+            voiceTuningRenderMode: renderMode,
             referencePitchHz: opts.referencePitchHz,
           }
         : {
@@ -125,6 +131,7 @@ export function useAsyncTroupePlaybackPcm(
             pcm: snap.activePCM,
             sampleRate,
             shiftSemitones: transpositionSemitones,
+            voiceTuningRenderMode: renderMode,
           };
 
     renderVoiceDspInWorker(req, { dedupeKey: `troupe_preview_${patternId}` })
@@ -154,7 +161,7 @@ export function useAsyncTroupePlaybackPcm(
         inFlightKeyRef.current = null;
       }
     };
-  }, [renderKey, patternId, sampleRate, listenTarget, transpositionSemitones, useSinglePass, cents]);
+  }, [renderKey, patternId, sampleRate, listenTarget, transpositionSemitones, useSinglePass, cents, renderMode]);
 
   const matchedShifted = shiftedResult?.key === renderKey ? shiftedResult.pcm : null;
   const playbackPCM =

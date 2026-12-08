@@ -7,7 +7,7 @@
 import type { PitchCurvePoint, VocalStepData } from '../../types/vocalPack.types';
 import { midiToNoteName } from '../../utils/noteUtils';
 import { getStepHorizontalBoundsPx, getStepTimeWindowSec } from '../../utils/tripletBeatHelper';
-import { midiToRowY } from './PianoRollKeyboard';
+import { midiToRowY } from './pianoRollKeyboardMetrics';
 import { isOnBrickVariAudioHandle } from './pianoRollBricksDrawer';
 import { findBrickRange, moveBrick } from './pianoRollInteractions';
 

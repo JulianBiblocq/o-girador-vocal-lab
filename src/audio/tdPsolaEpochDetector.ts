@@ -1,7 +1,7 @@
 /**
  * tdPsolaEpochDetector.ts
- * Détection d'époques glottiques (GCI) par filtrage passe-bande de fondamentale à phase nulle (80–900 Hz)
- * et programmation dynamique synchrone à la période T0 (< 130 lignes).
+ * Détection d'époques glottiques (GCI) verrouillées en phase par corrélation croisée normalisée
+ * sur le cycle glottique précédent dans `[T0 * 0.78 .. T0 * 1.22]` (Lot 8d — immunisé contre H2 > H1).
  */
 import type { PitchCurvePoint } from '../types/vocalPack.types';
 import type { NoteBrickSpan } from './melodynePitchDecomposer';
@@ -14,20 +14,28 @@ export interface TdPsolaAnalysis {
 function findNearestCurveMidi(curve: PitchCurvePoint[], timeSec: number): { found: boolean; midi: number } {
   if (!curve || curve.length === 0) return { found: false, midi: 60 };
   const tOf = (p: PitchCurvePoint) => p.audioTimeSec ?? p.timeSec;
-  let left = 0, right = curve.length - 1;
+  let left = 0;
+  let right = curve.length - 1;
   while (left <= right) {
     const mid = (left + right) >> 1;
     if (tOf(curve[mid]) < timeSec) left = mid + 1;
     else right = mid - 1;
   }
-  let bestDiff = Infinity, bestMidi = 60;
-  for (let k = Math.max(0, left - 2); k <= Math.min(curve.length - 1, left + 2); k++) {
-    const pt = curve[k];
-    if (pt.voiced === false || pt.isBridge === true || pt.midi === null || pt.midiFloat < 36) continue;
-    const diff = Math.abs(tOf(pt) - timeSec);
-    if (diff < bestDiff) { bestDiff = diff; bestMidi = pt.midiFloat; }
+  let nearestIdx = -1;
+  let nearestDiff = Infinity;
+  for (let k = Math.max(0, left - 1); k <= Math.min(curve.length - 1, left); k++) {
+    const diff = Math.abs(tOf(curve[k]) - timeSec);
+    if (diff < nearestDiff) {
+      nearestDiff = diff;
+      nearestIdx = k;
+    }
   }
-  return { found: bestDiff <= 0.018, midi: bestMidi };
+  if (nearestIdx < 0 || nearestDiff > 0.018) return { found: false, midi: 60 };
+  const pt = curve[nearestIdx];
+  if (pt.voiced === false || pt.isBridge === true || pt.midi === null || pt.midiFloat < 36) {
+    return { found: false, midi: 60 };
+  }
+  return { found: true, midi: pt.midiFloat };
 }
 
 function isInsideProtectedAttack(bricks: NoteBrickSpan[], timeSec: number): boolean {
@@ -53,6 +61,69 @@ function filterZeroPhaseFundamentalBand(rawAudio: Float32Array, sampleRate: numb
   return buf;
 }
 
+/**
+ * Place l'époque glottique suivante par corrélation croisée normalisée avec le cycle précédent
+ * dans la fenêtre physiologique `[T0 * 0.78 .. T0 * 1.22]`, verrouillant strictement la phase
+ * même lorsque le 2e harmonique dépasse la fondamentale (`H2 > H1`).
+ */
+function findPhaseLockedNextEpoch(
+  rawAudio: Float32Array,
+  prevEpoch: number,
+  period: number,
+  s0: number,
+  s1: number
+): number {
+  const n = rawAudio.length;
+  const expected = prevEpoch + period;
+  const clampedExpected = Math.max(s0, Math.min(s1, Math.round(expected)));
+  const halfWin = Math.max(8, Math.round(period * 0.48));
+  const tol = Math.max(2, period * 0.22);
+
+  const evalScore = (cand: number, stride: number): number => {
+    const dMin = Math.max(-halfWin, -prevEpoch, -cand);
+    const dMax = Math.min(halfWin, n - 1 - prevEpoch, n - 1 - cand);
+    if (dMax - dMin < 6) return -Infinity;
+    let dot = 0;
+    let refE = 0;
+    let candE = 0;
+    for (let d = dMin; d <= dMax; d += stride) {
+      const a = rawAudio[prevEpoch + d];
+      const b = rawAudio[cand + d];
+      dot += a * b;
+      refE += a * a;
+      candE += b * b;
+    }
+    const denom = Math.sqrt(refE * candE);
+    const ncc = denom > 1e-10 ? dot / denom : 0;
+    const phaseErr = (cand - expected) / tol;
+    return ncc - 0.04 * phaseErr * phaseErr;
+  };
+
+  const coarseStride = halfWin > 72 ? 2 : 1;
+  let bestIdx = clampedExpected;
+  let bestScore = -Infinity;
+  for (let s = s0; s <= s1; s += coarseStride) {
+    const sc = evalScore(s, coarseStride);
+    if (sc > bestScore) {
+      bestScore = sc;
+      bestIdx = s;
+    }
+  }
+  if (coarseStride > 1) {
+    const f0 = Math.max(s0, bestIdx - 3);
+    const f1 = Math.min(s1, bestIdx + 3);
+    bestScore = -Infinity;
+    for (let s = f0; s <= f1; s++) {
+      const sc = evalScore(s, 1);
+      if (sc > bestScore) {
+        bestScore = sc;
+        bestIdx = s;
+      }
+    }
+  }
+  return bestIdx;
+}
+
 export function analyzeVoicingAndEpochs(
   rawAudio: Float32Array, sampleRate: number, rawPitchCurve: PitchCurvePoint[], bricks: NoteBrickSpan[] = [], referencePitchHz?: number
 ): TdPsolaAnalysis {
@@ -75,7 +146,8 @@ export function analyzeVoicingAndEpochs(
       sumSq += s0 * s0;
     }
     const count = Math.max(1, w1 - w0);
-    frameVoiced[f] = (crossings / count < 0.28 && Math.sqrt(sumSq / count) > 0.0015) ? 1 : 0;
+    const zcrHz = (crossings / count) * (sampleRate * 0.5);
+    frameVoiced[f] = (zcrHz < 2800 && Math.sqrt(sumSq / count) > 0.0015) ? 1 : 0;
   }
 
   const voicedMask = new Uint8Array(n), voicedWeight = new Float32Array(n);
@@ -101,18 +173,23 @@ export function analyzeVoicingAndEpochs(
       const val = f0Wave[s] + 0.35 * rawAudio[s];
       if (val > bestVal) { bestVal = val; bestIdx = s; }
     }
-    let mk = bestIdx; marks.push(mk);
+    let mk = bestIdx;
+    marks.push(mk);
     while (mk < n) {
-      const period = framePeriods[Math.min(numFrames - 1, Math.floor(mk / hopSamples))], expected = mk + period;
-      if (expected >= n || voicedMask[Math.min(n - 1, Math.round(expected))] === 0) { cursor = Math.round(expected + period * 0.5); break; }
-      const tol = Math.max(2, Math.round(period * 0.22));
-      const s0 = Math.max(mk + Math.round(period * 0.62), Math.round(expected - tol)), s1 = Math.min(n - 1, Math.round(expected + tol));
-      let peakIdx = Math.min(n - 1, Math.round(expected)), peakScore = -Infinity;
-      for (let s = s0; s <= s1; s++) {
-        const phaseCost = (s - expected) / tol, score = (f0Wave[s] + 0.35 * rawAudio[s]) - 0.12 * phaseCost * phaseCost;
-        if (score > peakScore) { peakScore = score; peakIdx = s; }
+      const period = framePeriods[Math.min(numFrames - 1, Math.floor(mk / hopSamples))];
+      const expected = mk + period;
+      if (expected >= n || voicedMask[Math.min(n - 1, Math.round(expected))] === 0) {
+        cursor = Math.round(expected + period * 0.5);
+        break;
       }
-      mk = peakIdx; marks.push(mk);
+      const s0 = Math.max(mk + Math.round(period * 0.78), 0);
+      const s1 = Math.min(n - 1, Math.round(mk + period * 1.22));
+      if (s1 < s0) {
+        cursor = Math.round(expected + period * 0.5);
+        break;
+      }
+      mk = findPhaseLockedNextEpoch(rawAudio, mk, period, s0, s1);
+      marks.push(mk);
     }
   }
   return { voicedMask, voicedWeight, framePeriods, hopSamples, epochs: Int32Array.from(marks) };

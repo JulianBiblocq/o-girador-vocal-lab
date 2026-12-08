@@ -4,6 +4,11 @@
  */
 import type { ToadaProject } from '../types/toadaProject.types';
 import { getTonicSemitone, type ScaleType } from './scaleQuantizer';
+import {
+  formatPitchClassSolfege,
+  formatStoredNoteSolfege,
+  shouldPreferFlatsForScale,
+} from '../utils/enharmonicNoteFormatter';
 
 export const SOLFEGE_NOTE_NAMES = ['Do', 'Do#', 'Ré', 'Ré#', 'Mi', 'Fa', 'Fa#', 'Sol', 'Sol#', 'La', 'Sib', 'Si'];
 export const SOLFEGE_NOTE_NAMES_BR = ['Dó', 'Dó#', 'Ré', 'Ré#', 'Mi', 'Fá', 'Fá#', 'Sol', 'Sol#', 'Lá', 'Sib', 'Si'];
@@ -11,8 +16,8 @@ export const SOLFEGE_NOTE_NAMES_BR = ['Dó', 'Dó#', 'Ré', 'Ré#', 'Mi', 'Fá',
 export function formatProjectScaleLabel(tonic: string, scaleType: ScaleType, lang: 'fr' | 'br' = 'fr'): string {
   if (scaleType === 'chromatic') return lang === 'br' ? 'Escala livre (Desativada)' : 'Mode libre (Chromatique)';
   const pc = getTonicSemitone(tonic);
-  const names = lang === 'br' ? SOLFEGE_NOTE_NAMES_BR : SOLFEGE_NOTE_NAMES;
-  const rootLbl = names[pc] || tonic;
+  const preferFlats = shouldPreferFlatsForScale(pc, scaleType);
+  const rootLbl = formatPitchClassSolfege(pc, lang, preferFlats) || tonic;
   const modeMapFr: Partial<Record<ScaleType, string>> = {
     natural_minor: 'Mineur', minor: 'Mineur', major: 'Majeur',
     mixolydian: 'Mixolydien', dorian: 'Dorien', harmonic_minor: 'Mineur Harm.',
@@ -27,7 +32,14 @@ export function formatProjectScaleLabel(tonic: string, scaleType: ScaleType, lan
   return `${rootLbl} ${map[scaleType] || (lang === 'br' ? 'Menor' : 'Mineur')}`;
 }
 
-export function formatReferencePitchSolfege(referencePitch: string, lang: 'fr' | 'br' = 'fr'): string {
+export function formatReferencePitchSolfege(
+  referencePitch: string,
+  lang: 'fr' | 'br' = 'fr',
+  preferFlats?: boolean
+): string {
+  if (preferFlats !== undefined) {
+    return formatStoredNoteSolfege(referencePitch || 'A3', lang, preferFlats);
+  }
   const m = (referencePitch || 'A3').match(/^([A-Ga-g][#b]?)(\d+)$/);
   const note = m ? m[1].toUpperCase() : 'A', oct = m ? m[2] : '3';
   const pc = getTonicSemitone(note);
@@ -40,8 +52,10 @@ export function parseStoredScaleString(raw?: string): { tonic: string; scaleType
   const s = raw.trim().toLowerCase();
   if (s.includes('libre') || s.includes('chromati') || s.includes('desativad')) return { tonic: 'A', scaleType: 'chromatic' };
   const rootPairs: Array<[string, string]> = [
-    ['do#', 'C#'], ['dó#', 'C#'], ['do', 'C'], ['dó', 'C'], ['ré#', 'D#'], ['re#', 'D#'], ['ré', 'D'], ['re', 'D'],
-    ['mi', 'E'], ['fa#', 'F#'], ['fá#', 'F#'], ['fa', 'F'], ['fá', 'F'], ['sol#', 'G#'], ['sol', 'G'],
+    ['do#', 'C#'], ['dó#', 'C#'], ['réb', 'C#'], ['reb', 'C#'], ['do', 'C'], ['dó', 'C'],
+    ['ré#', 'D#'], ['re#', 'D#'], ['mib', 'D#'], ['ré', 'D'], ['re', 'D'],
+    ['mi', 'E'], ['fa#', 'F#'], ['fá#', 'F#'], ['solb', 'F#'], ['fa', 'F'], ['fá', 'F'],
+    ['sol#', 'G#'], ['lab', 'G#'], ['láb', 'G#'], ['sol', 'G'],
     ['la#', 'A#'], ['lá#', 'A#'], ['sib', 'A#'], ['la', 'A'], ['lá', 'A'], ['si', 'B'],
   ];
   let tonic = 'A';

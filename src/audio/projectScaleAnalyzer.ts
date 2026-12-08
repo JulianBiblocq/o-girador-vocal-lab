@@ -19,10 +19,11 @@ import { getPatternT1OffsetSec } from '../utils/anacrusisTimingHelper';
 import { getBeatsPerMeasure } from '../utils/musicalMath';
 import { sanitizePitchHz } from '../utils/pitchHzContract';
 import {
-  resolveEffectivePatternTuningCents,
+  resolveVoiceTuningRenderMode,
   sanitizeVocalTuningCents,
 } from '../utils/projectExtractionOptions';
 import { NOTE_NAMES } from '../utils/noteUtils';
+import { formatPitchClassSolfege, shouldPreferFlatsForScale } from '../utils/enharmonicNoteFormatter';
 import {
   SOLFEGE_NOTE_NAMES, SOLFEGE_NOTE_NAMES_BR,
   formatProjectScaleLabel, formatReferencePitchSolfege,
@@ -77,7 +78,8 @@ export function analyzeFullProjectScale(
   referencePitchHz?: number
 ): ProjectScaleAnalysisResult {
   const res = analyzeProjectACappellaKeyAndTuning(patterns, { lang, referencePitchHz });
-  const solfegeArr = lang === 'br' ? SOLFEGE_NOTE_NAMES_BR : SOLFEGE_NOTE_NAMES;
+  const preferFlats = shouldPreferFlatsForScale(res.rootPitchClass, res.mode);
+  const tonicSolfege = formatPitchClassSolfege(res.rootPitchClass, lang, preferFlats) || res.root;
   const octMatch = res.referencePitch.match(/(\d+)$/);
   const bestOctave = octMatch ? octMatch[1] : '3';
   const totalVoicedFrames = res.updatedPatterns.reduce(
@@ -91,9 +93,9 @@ export function analyzeFullProjectScale(
     scaleType: res.mode,
     modeShortLabel: res.label.split(' ').slice(1).join(' '),
     label: res.label,
-    tonicSolfege: solfegeArr[res.rootPitchClass] ?? res.root,
+    tonicSolfege,
     referencePitch: res.referencePitch,
-    referencePitchSolfege: `${solfegeArr[res.rootPitchClass] ?? res.root}${bestOctave}`,
+    referencePitchSolfege: `${tonicSolfege}${bestOctave}`,
     tuningOffset: Math.round((-res.vocalTuningCents / 100) * 1000) / 1000,
     vocalTuningCents: res.vocalTuningCents,
     confidence: res.confidence,
@@ -138,36 +140,19 @@ export function applyDetectedScaleToProject(
     : (typeof options?.tuningDeltaCents === 'number' && Number.isFinite(options.tuningDeltaCents)
       ? sanitizeVocalTuningCents(prevGlobalCents + options.tuningDeltaCents)
       : sanitizeVocalTuningCents(options?.vocalTuningCents ?? project.vocalTuningCents));
-  const deltaCents = typeof options?.tuningDeltaCents === 'number' && Number.isFinite(options.tuningDeltaCents)
-    ? Math.round(options.tuningDeltaCents)
-    : (effTuningCents - prevGlobalCents);
   const beatsPerMeasure = getBeatsPerMeasure(project.timeSignature);
   const refPitchHz = sanitizePitchHz(project.referencePitchHz ?? project.toadaMeta?.referencePitchHz);
 
   const patterns = project.patterns.map((pat) => {
-    const prevPatCents = resolveEffectivePatternTuningCents(project, pat);
-    const hasFinitePhrase = typeof pat.phraseTuningCents === 'number' && Number.isFinite(pat.phraseTuningCents);
-    let nextPhraseTuning: number | undefined;
-    if (phraseMode === 'reset_zero') {
-      nextPhraseTuning = hasFinitePhrase ? 0 : undefined;
-    } else if (phraseMode === 'shift_delta') {
-      nextPhraseTuning = hasFinitePhrase ? sanitizeVocalTuningCents(pat.phraseTuningCents! + deltaCents) : undefined;
-    } else if (phraseMode === 'recompute') {
-      nextPhraseTuning = estimatePatternPhraseTuningCents(pat, pc, effScaleType, effTuningCents, refPitchHz);
-    } else {
-      nextPhraseTuning = hasFinitePhrase ? sanitizeVocalTuningCents(pat.phraseTuningCents!) : undefined;
-    }
-    const effPatCents = nextPhraseTuning ?? effTuningCents;
-    const patTuningChanged = effPatCents !== prevPatCents;
+    const hadResidualPhraseTuning = typeof pat.phraseTuningCents === 'number' && Number.isFinite(pat.phraseTuningCents);
+    const patTuningChanged = effTuningCents !== prevGlobalCents || hadResidualPhraseTuning;
     const { phraseTuningCents: _dropPhraseTuning, ...patWithoutPhraseTuning } = pat;
-    const phraseField = nextPhraseTuning !== undefined ? { phraseTuningCents: nextPhraseTuning } : {};
 
     const hasAnac = pat.hasAnacrusis !== false;
     const all = hasAnac ? [...(pat.anacrusisSteps || []), ...(pat.mainSteps || [])] : (pat.mainSteps || []);
     if (all.length === 0) {
       return {
         ...patWithoutPhraseTuning,
-        ...phraseField,
         referencePitch: refPitch,
         ...(patTuningChanged ? { correctedAudioSamples: null } : {}),
       };
@@ -185,19 +170,22 @@ export function applyDetectedScaleToProject(
     if (rawCurve.length === 0 && pcm) {
       rawCurve = extractContinuousPitchCurve(pcm, { sampleRate: sr, totalDurationSec: pcm.length / sr, vocalBounds, referencePitchHz: refPitchHz });
     }
+    const decodingTuningCents =
+      effScaleType !== 'chromatic' && phraseMode !== 'reset_zero' && rawCurve.length > 0
+        ? (estimatePatternPhraseTuningCents(patWithoutPhraseTuning, pc, effScaleType, effTuningCents, refPitchHz) ?? effTuningCents)
+        : effTuningCents;
     const req = rawCurve.length > 0
       ? reanalyzeNotesOnAlignedSyllables({
           steps: all, pitchCurve: rawCurve, gridStartSec, stepDurationSec: beatDurationSec / resPerBeat, beatDurationSec,
           tonic: cleanTonic, scaleType: effScaleType, allowedPitchClasses: allowed, vocalBounds,
           referenceMidiNotes: pat.referenceMidiNotes, pcm, sampleRate: sr, t1Sec: t1Off,
-          grooveOffsetSec: pat.grooveOffsetSec ?? 0, alphaRubato: pat.alphaRubato ?? 1, vocalTuningCents: effPatCents,
+          grooveOffsetSec: pat.grooveOffsetSec ?? 0, alphaRubato: pat.alphaRubato ?? 1, vocalTuningCents: decodingTuningCents,
         })
       : applyScaleToSteps(all, cleanTonic, effScaleType);
-    const tunedCurve = shiftPitchCurveBySemitones(rawCurve, effPatCents / 100);
+    const tunedCurve = shiftPitchCurveBySemitones(rawCurve, effTuningCents / 100);
     const anacLen = hasAnac ? (pat.anacrusisSteps?.length ?? 0) : 0;
     return {
       ...patWithoutPhraseTuning,
-      ...phraseField,
       referencePitch: refPitch,
       rawPitchCurve: rawCurve,
       pitchCurve: tunedCurve,
@@ -213,6 +201,7 @@ export function applyDetectedScaleToProject(
     sungScaleMode: memorizedMode,
     scaleLockEnabled: effLock,
     vocalTuningCents: effTuningCents,
+    voiceTuningRenderMode: resolveVoiceTuningRenderMode(project),
     ...(options?.pendingScaleConfirmation !== undefined ? { pendingScaleConfirmation: options.pendingScaleConfirmation } : {}),
     ...(options?.pendingScaleSuggestion !== undefined ? { pendingScaleSuggestion: options.pendingScaleSuggestion } : {}),
     transpositionSemitones: shiftSt,

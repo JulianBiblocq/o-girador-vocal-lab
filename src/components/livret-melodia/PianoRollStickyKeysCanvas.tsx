@@ -2,12 +2,11 @@
  * PianoRollStickyKeysCanvas.tsx — Clavier gauche 64px épinglé (`sticky left-0 z-20`) avec alignement Y 1:1,
  * surbrillance temps réel de la note jouée (`playheadSec`), halo de survol/sélection et aperçu synthé (< 115 lignes).
  */
-import React, { useRef, useEffect, useCallback } from 'react';
+import React, { useRef, useEffect, useCallback, useImperativeHandle } from 'react';
 import type { VocalStepData } from '../../types/vocalPack.types';
-import { midiToNoteName } from '../../utils/noteUtils';
-import { getTonicSemitone } from '../../audio/scaleQuantizer';
-import { resolveStepIndexAtXPx } from '../../utils/tripletBeatHelper';
-import { KEYBOARD_WIDTH, midiToRowY } from './PianoRollKeyboard';
+import { formatMidiNoteLabel, shouldPreferFlatsForScale } from '../../utils/enharmonicNoteFormatter';
+import { getTonicSemitone, type ScaleType } from '../../audio/scaleQuantizer';
+import { KEYBOARD_WIDTH, midiToRowY, resolveActiveMidiAtSec } from './pianoRollKeyboardMetrics';
 import { useLanguage } from '../../i18n/LanguageContext';
 
 const BLACK_SEMITONES = new Set([1, 3, 6, 8, 10]);
@@ -18,21 +17,9 @@ export interface PianoRollStickyKeysCanvasProps {
   hasAnacrusis?: boolean; t1OffsetSec?: number; bpm?: number; beatsPerMeasure?: number; beatResolutions?: number[];
   selectedMidi?: number | null; externalHoveredMidiRef?: React.RefObject<number | null>;
   redrawRef?: React.MutableRefObject<(() => void) | null>;
-  allowedPitchClasses?: Set<number> | number[] | null; tonic?: string; rootPitchClass?: number | null;
+  allowedPitchClasses?: Set<number> | number[] | null; tonic?: string; scaleType?: ScaleType;
+  rootPitchClass?: number | null; preferFlats?: boolean;
   onPlayNote: (midi: number, durationSec?: number) => void;
-}
-
-export function resolveActiveMidiAtSec(
-  allSteps: VocalStepData[], sec: number, hasAnacrusis = true, t1OffsetSec?: number, bpm = 88, beatsPerMeasure = 4, subdivPerBeat = 4
-): number | null {
-  if (sec < 0 || !allSteps.length) return null;
-  const beatDur = 60 / Math.max(20, bpm), stepDur = beatDur / subdivPerBeat;
-  const effT1 = t1OffsetSec ?? (hasAnacrusis ? beatsPerMeasure * beatDur : 0.15);
-  const tGridStart = hasAnacrusis ? effT1 - beatsPerMeasure * beatDur : effT1;
-  const ratio = (sec - tGridStart) / Math.max(0.001, allSteps.length * stepDur);
-  if (ratio < 0 || ratio >= 1) return null;
-  const st = allSteps[resolveStepIndexAtXPx(allSteps, ratio * 1000, 1000, subdivPerBeat)];
-  return st?.active && (st.midiNumber ?? 0) > 0 ? (st.midiNumber as number) : null;
 }
 
 export const PianoRollStickyKeysCanvas: React.FC<PianoRollStickyKeysCanvasProps> = (p) => {
@@ -51,6 +38,7 @@ export const PianoRollStickyKeysCanvas: React.FC<PianoRollStickyKeysCanvasProps>
     const allowedArr = p.allowedPitchClasses instanceof Set ? Array.from(p.allowedPitchClasses) : (Array.isArray(p.allowedPitchClasses) ? p.allowedPitchClasses : []);
     const hasScaleLock = allowedArr.length > 0 && allowedArr.length < 12;
     const scaleRootPc = p.rootPitchClass !== undefined && p.rootPitchClass !== null ? ((p.rootPitchClass % 12) + 12) % 12 : (p.tonic ? getTonicSemitone(p.tonic) : null);
+    const preferFlats = p.preferFlats ?? shouldPreferFlatsForScale(scaleRootPc ?? p.tonic, p.scaleType);
     const playSec = p.isPlaying && p.getPlayheadSec ? p.getPlayheadSec() : (p.seekStartSec > 0.001 ? p.seekStartSec : -1);
     const activePlayheadMidi = resolveActiveMidiAtSec(p.allSteps, playSec, p.hasAnacrusis, p.t1OffsetSec, p.bpm, p.beatsPerMeasure, p.beatResolutions?.[0] || 4);
     const hoverMidi = localHoverRef.current ?? p.externalHoveredMidiRef?.current ?? null;
@@ -81,12 +69,13 @@ export const PianoRollStickyKeysCanvas: React.FC<PianoRollStickyKeysCanvasProps>
       ctx.font = isPlayhead || isSelected || isTonic || pc === 0 ? 'bold 10.5px monospace' : '600 10px monospace';
       ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
       ctx.fillStyle = isPlayhead ? '#ffffff' : !inScale ? (isLight ? '#b91c1c' : '#fca5a5') : isBlack ? '#f4ecd8' : isTonic ? '#065f46' : pc === 0 ? '#9a3412' : '#1a1a1a';
-      ctx.fillText(midiToNoteName(midi), KEYBOARD_WIDTH - 6, y + p.rowHeight * 0.5 + 0.5);
+      ctx.fillText(formatMidiNoteLabel(midi, preferFlats), KEYBOARD_WIDTH - 6, y + p.rowHeight * 0.5 + 0.5);
     }
     ctx.restore();
   }, [p, totalHeight]);
 
-  useEffect(() => { if (p.redrawRef) p.redrawRef.current = draw; draw(); }, [draw, p.redrawRef]);
+  useImperativeHandle(p.redrawRef, () => draw, [draw]);
+  useEffect(() => { draw(); }, [draw]);
   useEffect(() => { const obs = new MutationObserver(() => draw()); obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] }); return () => obs.disconnect(); }, [draw]);
   useEffect(() => { if (!p.isPlaying) return; let raf = requestAnimationFrame(function loop() { draw(); raf = requestAnimationFrame(loop); }); return () => cancelAnimationFrame(raf); }, [p.isPlaying, draw]);
 

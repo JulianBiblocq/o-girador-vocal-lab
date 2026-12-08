@@ -8,7 +8,8 @@ import { useToadaProject } from '../../context/ToadaProjectContext';
 import { useAudioHardware } from '../../context/AudioHardwareContext';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { buildAllowedPitchClasses, type ScaleType } from '../../audio/scaleQuantizer';
-import { SOLFEGE_NOTE_NAMES, SOLFEGE_NOTE_NAMES_BR, analyzeFullProjectScale } from '../../audio/projectScaleAnalyzer';
+import { analyzeFullProjectScale } from '../../audio/projectScaleAnalyzer';
+import { formatPitchClassLetter, formatPitchClassSolfege, shouldPreferFlatsForScale } from '../../utils/enharmonicNoteFormatter';
 import { resolveProjectDualScale, applyDualScaleToProject, clampTranspositionSemitones, computeSemitoneDistance } from '../../utils/scaleTranspositionHelper';
 import { syncTonaliteToOrganizadorFirestore } from '../../services/organizadorToadaPublisher';
 import { NOTE_NAMES } from '../../utils/noteUtils';
@@ -37,10 +38,11 @@ export const TonalityStampPopover: React.FC = () => {
   }, []);
 
   const dual = useMemo(() => resolveProjectDualScale(project, language), [project, language]);
-  const solfege = isBr ? SOLFEGE_NOTE_NAMES_BR : SOLFEGE_NOTE_NAMES;
   const { sungScaleRoot: sungRoot, sungScaleMode: sungMode, transpositionSemitones: shiftSt } = dual;
   const isLocked = sungMode !== 'chromatic';
   const fallbackMode: ScaleType = (project.sungScaleMode && project.sungScaleMode !== 'chromatic') ? (project.sungScaleMode as ScaleType) : lastMode;
+  const preferFlats = shouldPreferFlatsForScale(sungRoot, isLocked ? sungMode : fallbackMode);
+  const degreeLabels = NOTE_NAMES.map((_, pc) => formatPitchClassSolfege(pc, language, preferFlats));
 
   const allowedSet = buildAllowedPitchClasses(sungRoot, sungMode, project.customPitchClasses ?? null);
   const pitchHz = sanitizePitchHz(project.referencePitchHz ?? project.toadaMeta?.referencePitchHz ?? DEFAULT_REFERENCE_PITCH_HZ);
@@ -92,7 +94,11 @@ export const TonalityStampPopover: React.FC = () => {
               {isLocked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}<span>{t('stampSungKeyLabel')}</span>
             </button>
             <select value={sungRoot} onChange={(e) => applyDual(e.target.value, isLocked ? sungMode : fallbackMode)} className="cordel-card-sm px-1.5 py-1 font-bold text-[#9a3412] dark:text-amber-300 rounded cursor-pointer">
-              {NOTE_NAMES.map((n, i) => <option key={n} value={n}>{solfege[i]} ({n})</option>)}
+              {NOTE_NAMES.map((n, i) => {
+                const modeForOpt = isLocked ? sungMode : fallbackMode;
+                const optFlats = shouldPreferFlatsForScale(i, modeForOpt);
+                return <option key={n} value={n}>{formatPitchClassSolfege(i, language, optFlats)} ({formatPitchClassLetter(i, optFlats)})</option>;
+              })}
             </select>
             <select value={sungMode} onChange={(e) => applyDual(sungRoot, e.target.value as ScaleType)} className="cordel-card-sm px-1.5 py-1 font-bold text-[#9a3412] dark:text-amber-300 rounded cursor-pointer">
               {MODES.map((m) => <option key={m.key} value={m.key}>{isBr ? m.br : m.fr}</option>)}
@@ -110,7 +116,7 @@ export const TonalityStampPopover: React.FC = () => {
 
           {isLocked && (
             <div className="flex items-center gap-1 flex-wrap pt-1 border-t border-[var(--cordel-border-sub)]">
-              {solfege.map((lbl, pc) => (
+              {degreeLabels.map((lbl, pc) => (
                 <button key={pc} type="button" onClick={() => { const next = new Set(allowedSet); if (next.has(pc) && next.size > 1) next.delete(pc); else next.add(pc); loadProject({ ...project, customPitchClasses: Array.from(next).sort((a, b) => a - b) }); }} className={`px-1.5 py-0.5 rounded text-[10px] font-bold cursor-pointer border ${allowedSet.has(pc) ? 'bg-emerald-700 text-white border-emerald-500' : 'bg-stone-500/10 text-theme-ink/45 border-transparent'}`}>{lbl}</button>
               ))}
             </div>
@@ -121,7 +127,10 @@ export const TonalityStampPopover: React.FC = () => {
             <div className="inline-flex items-center gap-1">
               <button type="button" onClick={() => applyDual(sungRoot, sungMode, clampTranspositionSemitones(shiftSt - 1))} className="px-1.5 py-0.5 cordel-btn rounded font-bold flex items-center cursor-pointer"><ChevronLeft className="w-3 h-3" />-1</button>
               <select value={dual.troupeScaleRoot} onChange={(e) => applyDual(sungRoot, sungMode, computeSemitoneDistance(sungRoot, e.target.value))} className="cordel-card-sm px-1.5 py-0.5 font-bold text-[#9a3412] dark:text-amber-300 rounded cursor-pointer">
-                {NOTE_NAMES.map((n, i) => <option key={n} value={n}>{solfege[i]} ({n})</option>)}
+                {NOTE_NAMES.map((n, i) => {
+                  const optFlats = shouldPreferFlatsForScale(i, sungMode);
+                  return <option key={n} value={n}>{formatPitchClassSolfege(i, language, optFlats)} ({formatPitchClassLetter(i, optFlats)})</option>;
+                })}
               </select>
               <button type="button" onClick={() => applyDual(sungRoot, sungMode, clampTranspositionSemitones(shiftSt + 1))} className="px-1.5 py-0.5 cordel-btn rounded font-bold flex items-center cursor-pointer">+1<ChevronRight className="w-3 h-3" /></button>
             </div>

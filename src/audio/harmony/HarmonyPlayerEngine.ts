@@ -4,6 +4,8 @@
  * Supporte le chaînage lookahead sans coupure prématurée (append: true).
  */
 import type { HarmonyProfileId, PatternHarmonyGrid } from '../../types/harmony.types';
+import type { VoiceTuningRenderMode } from '../../types/toadaProject.types';
+import { resolveSynthDetuneCents } from '../../utils/projectExtractionOptions';
 import { parseChordSymbol } from '../../utils/chordParser';
 import { scheduleHarmonyProfileMeasure } from './harmonyProfiles';
 import type { ScheduledVoiceNode } from './harmonySynthVoice';
@@ -18,6 +20,10 @@ export interface HarmonyPlaybackOptions {
   hasAnacrusis?: boolean;
   t1OffsetSec?: number;
   pitchShiftSemitones?: number;
+  referencePitchHz?: number;
+  vocalTuningCents?: number;
+  voiceTuningRenderMode?: VoiceTuningRenderMode;
+  detuneCents?: number;
   profile?: HarmonyProfileId;
   volume?: number;
   muteBass?: boolean;
@@ -46,7 +52,9 @@ export class HarmonyPlayerEngine {
     const {
       bpm, beatsPerMeasure, measuresCount, startTime,
       hasAnacrusis = true, pitchShiftSemitones = 0, profile = 'maracatu', muteBass = false,
+      referencePitchHz,
     } = options;
+    const detuneCents = options.detuneCents ?? resolveSynthDetuneCents(options.vocalTuningCents, options.voiceTuningRenderMode);
     const beatDurationSec = 60 / bpm;
     const measureDurationSec = beatsPerMeasure * beatDurationSec;
     const t1OffsetSec = options.t1OffsetSec ?? (hasAnacrusis ? measureDurationSec : 0);
@@ -61,7 +69,7 @@ export class HarmonyPlayerEngine {
           scheduleHarmonyProfileMeasure(profile, {
             ctx, dest: slotGain, chord: firstChord, measureStartTime: mStart,
             measureDurationSec, beatsPerMeasure, beatDurationSec, volume: vol * 0.7,
-            muteBass, nodesList: this.activeNodes,
+            muteBass, referencePitchHz, detuneCents, nodesList: this.activeNodes,
           });
         }
       }
@@ -82,7 +90,7 @@ export class HarmonyPlayerEngine {
       scheduleHarmonyProfileMeasure(profile, {
         ctx, dest: slotGain, chord: chordDef, measureStartTime: mStart,
         measureDurationSec, beatsPerMeasure, beatDurationSec, volume: vol,
-        muteBass, nodesList: this.activeNodes,
+        muteBass, referencePitchHz, detuneCents, nodesList: this.activeNodes,
       });
     }
   }

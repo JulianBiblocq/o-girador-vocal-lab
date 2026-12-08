@@ -150,8 +150,8 @@ export function estimatePatternPhraseTuningCents(
 }
 
 /**
- * Analyse conjointement la tonalité la plus lisible, l'accordage vocal global (en cents)
- * et la compensation par phrase (`phraseTuningCents`) ancrée sur cette tonalité globale.
+ * Analyse conjointement la tonalité la plus lisible et l'accordage vocal global unique (`vocalTuningCents`),
+ * en nettoyant tout éventuel `phraseTuningCents` résiduel afin d'interdire tout saut audio inter-phrases.
  */
 export function analyzeProjectACappellaKeyAndTuning(
   patterns: VocalPatternItem[],
@@ -161,20 +161,19 @@ export function analyzeProjectACappellaKeyAndTuning(
   const refPitchHz = sanitizePitchHz(options.referencePitchHz);
   const allNuclei: AcousticNucleus[] = [];
   const cadences: AcousticNucleus[] = [];
-  const nucleiPerPattern: AcousticNucleus[][] = [];
   let analyzedPatternsCount = 0;
 
   const baseUpdatedPatterns = patterns.map((pat) => {
-    const { pcm, sampleRate, curve } = resolvePatternAudioAndCurve(pat, refPitchHz);
+    const { phraseTuningCents: _dropPhraseTuning, ...cleanPat } = pat;
+    const { pcm, sampleRate, curve } = resolvePatternAudioAndCurve(cleanPat, refPitchHz);
     const { nuclei, cadence } = extractPhraseNuclei(curve, pcm, sampleRate);
-    nucleiPerPattern.push(nuclei);
     if (nuclei.length > 0) {
       analyzedPatternsCount++;
       allNuclei.push(...nuclei);
       if (cadence) cadences.push(cadence);
-      if (!pat.rawPitchCurve?.length) return { ...pat, rawPitchCurve: curve, pitchCurve: curve };
+      if (!cleanPat.rawPitchCurve?.length) return { ...cleanPat, rawPitchCurve: curve, pitchCurve: curve };
     }
-    return pat;
+    return cleanPat;
   });
 
   if (allNuclei.length === 0) {
@@ -221,17 +220,7 @@ export function analyzeProjectACappellaKeyAndTuning(
     confidence: Math.round(Math.max(0.12, Math.min(0.95, conf - Math.max(0.05, (best.score - c.score) * 1.4))) * 100) / 100,
   }));
 
-  const updatedPatterns = baseUpdatedPatterns.map((pat, idx) => {
-    const patNuclei = nucleiPerPattern[idx];
-    if (!patNuclei || patNuclei.length === 0) return pat;
-    const phraseTuningCents = estimatePhraseScaleAnchoredTuningCents(
-      patNuclei,
-      best.rootPitchClass,
-      best.mode,
-      best.vocalTuningCents
-    );
-    return { ...pat, phraseTuningCents };
-  });
+  const updatedPatterns = baseUpdatedPatterns;
 
   const shiftSt = best.vocalTuningCents / 100;
   const tonicMidis = allNuclei

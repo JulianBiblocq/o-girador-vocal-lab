@@ -5,7 +5,7 @@
  */
 import type { VocalStepData } from '../../types/vocalPack.types';
 import { getStepHorizontalBoundsPx, findLastTiedStepIndex } from '../../utils/tripletBeatHelper';
-import { midiToRowY } from './PianoRollKeyboard';
+import { midiToRowY } from './pianoRollKeyboardMetrics';
 
 export function isMelismaBrickStep(step?: VocalStepData): boolean {
   if (!step || !step.active || step.note === '───' || step.isTie) return false;

@@ -3,11 +3,14 @@
  * Résolution canonique et centralisée des options d'extraction DSP v3.0
  * (bornes d'ambitus effectives, diapason `referencePitchHz`, gamme active et empreinte de cache F0).
  */
-import type { ToadaProject, VocalPatternItem } from '../types/toadaProject.types';
+import type { ToadaProject, VocalPatternItem, VoiceTuningRenderMode } from '../types/toadaProject.types';
 import { getEffectiveVocalBounds, type EffectiveVocalBounds } from './ambitusStorage';
 import { sanitizePitchHz } from './pitchHzContract';
+import { midiToFrequency } from './noteUtils';
 import { buildAllowedPitchClasses, type ScaleType } from '../audio/scaleQuantizer';
 import { resolveProjectDualScale } from './scaleTranspositionHelper';
+
+export const DEFAULT_VOICE_TUNING_RENDER_MODE: VoiceTuningRenderMode = 'natural_synth_match';
 
 export interface ProjectExtractionOptions {
   vocalBounds: EffectiveVocalBounds;
@@ -28,18 +31,58 @@ export function sanitizeVocalTuningCents(cents?: number | null): number {
 }
 
 /**
- * Résout l'accordage vocal effectif (en cents) d'une phrase vocale :
- * priorité à `pattern.phraseTuningCents` (accordage ancré sur la gamme globale),
- * avec repli sur `project.vocalTuningCents`, puis `0`.
+ * Résout l'accordage vocal continu unique (en cents) du chant :
+ * utilise exclusivement `project.vocalTuningCents` (zéro saut audio inter-phrases `phraseTuningCents`).
  */
 export function resolveEffectivePatternTuningCents(
   project?: Partial<ToadaProject> | null,
-  pattern?: Partial<VocalPatternItem> | null
+  _pattern?: Partial<VocalPatternItem> | null
 ): number {
-  if (typeof pattern?.phraseTuningCents === 'number' && Number.isFinite(pattern.phraseTuningCents)) {
-    return sanitizeVocalTuningCents(pattern.phraseTuningCents);
-  }
   return sanitizeVocalTuningCents(project?.vocalTuningCents);
+}
+
+/**
+ * Résout le mode de rendu d'accordage vocal (`'natural_synth_match'` par défaut :
+ * voix brute 100 % bit-exacte intacte et synthé témoin / accords accordés au chant).
+ */
+export function resolveVoiceTuningRenderMode(
+  project?: Partial<ToadaProject> | null
+): VoiceTuningRenderMode {
+  return project?.voiceTuningRenderMode === 'tune_voice_to_ref'
+    ? 'tune_voice_to_ref'
+    : DEFAULT_VOICE_TUNING_RENDER_MODE;
+}
+
+/**
+ * Retourne le décalage (en cents) appliqué aux fréquences synthétisées (piano témoin et accords) :
+ * `-vocalTuningCents` en mode `'natural_synth_match'`, ou `0` en mode `'tune_voice_to_ref'`.
+ */
+export function resolveSynthDetuneCents(
+  vocalTuningCents?: number | null,
+  renderMode: VoiceTuningRenderMode = DEFAULT_VOICE_TUNING_RENDER_MODE
+): number {
+  if (renderMode === 'tune_voice_to_ref') {
+    return 0;
+  }
+  return -sanitizeVocalTuningCents(vocalTuningCents);
+}
+
+/**
+ * Calcule la fréquence synthétisée (Hz) d'une note MIDI accordée sur le diapason naturel du chant :
+ * `f_synth = f_ref * 2^(-vocalTuningCents / 1200)`, sans jamais modifier `project.referencePitchHz`.
+ */
+export function computeMatchedSynthNoteFrequencyHz(
+  midi: number,
+  referencePitchHz?: unknown,
+  vocalTuningCents?: number | null,
+  renderMode: VoiceTuningRenderMode = DEFAULT_VOICE_TUNING_RENDER_MODE
+): number {
+  const baseHz = midiToFrequency(midi, referencePitchHz);
+  const detuneCents = resolveSynthDetuneCents(vocalTuningCents, renderMode);
+  if (detuneCents === 0) {
+    return baseHz;
+  }
+  return baseHz * Math.pow(2, detuneCents / 1200);
 }
 
 /**

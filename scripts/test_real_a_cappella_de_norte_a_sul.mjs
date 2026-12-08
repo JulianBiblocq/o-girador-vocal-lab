@@ -110,11 +110,12 @@ const { normalizeToadaDoc } = await tsImport('../src/utils/toadaDocNormalizer.ts
 const { detectVocalPhrases } = await tsImport('../src/audio/silenceDetector.ts');
 const { buildOrganizadorSlices, calculateInitialMasterGridOffsetSec } = await tsImport('../src/utils/slicerAlignmentHelper.ts');
 const { executeBatchAssign } = await tsImport('../src/utils/slicerBatchAssigner.ts');
-const { analyzeProjectACappellaKeyAndTuning } = await tsImport('../src/audio/aCappellaKeyAndTuningAnalyzer.ts');
+const { analyzeProjectACappellaKeyAndTuning, estimatePatternPhraseTuningCents } = await tsImport('../src/audio/aCappellaKeyAndTuningAnalyzer.ts');
 const { reanalyzeNotesOnAlignedSyllables } = await tsImport('../src/audio/syllableGuidedPitchReanalyzer.ts');
 const { buildAllowedPitchClasses } = await tsImport('../src/audio/scaleQuantizer.ts');
 const { computeExpectedVocalEntryOffsetSec } = await tsImport('../src/audio/vocalOnsetDetector.ts');
 const { resolveEffectivePatternTuningCents } = await tsImport('../src/utils/projectExtractionOptions.ts');
+const { formatStoredNoteLabel, shouldPreferFlatsForScale } = await tsImport('../src/utils/enharmonicNoteFormatter.ts');
 const { isBeatTriplet } = await tsImport('../src/utils/tripletBeatHelper.ts');
 const { analyzeBeatRhythmCell } = await tsImport('../src/components/livret-melodia/beatRhythmHelpers.ts');
 
@@ -131,7 +132,7 @@ const doc = normalizeToadaDoc('de-norte-a-sul', {
   grammarVersion: 2,
   rawTxtCode: `*[3]0 Negro [4]vem de Lu[1]anda [2]Trazen[3]_ do [4]o baque vir[1]ado [2]nação*
 [3]0 Negro [4]vem de Lu[1]anda [2]Trazen[3]_ do o [4]baque vir[1]ado [2]nação [3]0 [4]0
-*[1]0 [2]0 Trouxe a [3]caixa, Trouxe o [4]gonguê*
+*[1]0 [2]0 Trouxe a [3]caixa, [4]Trouxe o gon[1]guê*
 *[1]0 [2]0 A ma[3]raca e o [4]tambor [1]_ [2]_ [3]_ [4]_*
 *[1]0 Mais [2]é no [3]baque do [4]maracatu*
 *[1]0 Es[2]trela Bri[3]lhante Brilha [4]de norte a sul*
@@ -173,17 +174,47 @@ console.log(`   -> Confiance          : ${Math.round(analysis.confidence * 100)}
 console.log('   -> Alternatives       :', analysis.alternatives.map((a) => `${a.label} (${a.keySignatureBadge}, ${a.vocalTuningCents >= 0 ? '+' : ''}${a.vocalTuningCents}c)`));
 
 const puxadorPatterns = tunedProject.patterns.filter((p) => p.role === 'puxador');
-console.log('\n🎚️  ACCORDAGE ANCRÉ PAR PHRASE (`phraseTuningCents` — 7 phrases Puxador) :');
+console.log('\n🎚️  DIAPASON CONTINU & MICRO-AJUSTEMENT ANALYTIQUE MIDI (7 phrases Puxador — Lot 8d) :');
 console.table(
-  puxadorPatterns.map((p, idx) => ({
-    phrase: `#${idx + 1} ${p.name}`,
-    measures: p.measuresCount,
-    phraseTuningCents: typeof p.phraseTuningCents === 'number'
-      ? `${p.phraseTuningCents >= 0 ? '+' : ''}${p.phraseTuningCents}c`
-      : 'fallback',
-    effectiveCents: `${resolveEffectivePatternTuningCents(tunedProject, p) >= 0 ? '+' : ''}${resolveEffectivePatternTuningCents(tunedProject, p)}c`,
-  }))
+  puxadorPatterns.map((p, idx) => {
+    const analytical = estimatePatternPhraseTuningCents(
+      p,
+      analysis.rootPitchClass,
+      analysis.mode,
+      analysis.vocalTuningCents,
+      440
+    );
+    return {
+      phrase: `#${idx + 1} ${p.name}`,
+      measures: p.measuresCount,
+      phraseTuningCents: p.phraseTuningCents === undefined ? 'none (0 saut)' : `${p.phraseTuningCents}c`,
+      audioCents: `${resolveEffectivePatternTuningCents(tunedProject, p) >= 0 ? '+' : ''}${resolveEffectivePatternTuningCents(tunedProject, p)}c`,
+      midiAnalyticalCents: typeof analytical === 'number' ? `${analytical >= 0 ? '+' : ''}${analytical}c` : 'n/a',
+    };
+  })
 );
+
+for (const pat of puxadorPatterns) {
+  assert.equal(pat.phraseTuningCents, undefined, `Zéro phraseTuningCents audio sur ${pat.name}`);
+  assert.equal(
+    resolveEffectivePatternTuningCents(tunedProject, pat),
+    tunedProject.vocalTuningCents,
+    `Diapason audio continu unique sur ${pat.name}`
+  );
+  const analytical = estimatePatternPhraseTuningCents(
+    pat,
+    analysis.rootPitchClass,
+    analysis.mode,
+    analysis.vocalTuningCents,
+    440
+  );
+  if (typeof analytical === 'number') {
+    assert.ok(
+      Math.abs(analytical - analysis.vocalTuningCents) <= 20,
+      `Micro-ajustement analytique sur ${pat.name} (${analytical}c) doit rester dans ±20c du global (${analysis.vocalTuningCents}c)`
+    );
+  }
+}
 
 assert.ok(!(analysis.root === 'C#' && analysis.mode === 'major'), 'Ne doit JAMAIS élire Do# Majeur');
 assert.equal(analysis.root, 'D', `Attendu Ré (D) lisible, reçu ${analysis.root} ${analysis.mode}`);
@@ -210,7 +241,7 @@ const trouxePat = tunedProject.patterns.find((p) => p.name === 'Trouxe');
 const maracaPat = tunedProject.patterns.find((p) => p.name === 'A');
 
 const negroBricks = formatBricks(negroPat);
-console.log(`\n📋 PHRASE 1 — Negro vem de Luanda... (T1 = ${gridOffset.toFixed(2)} s, phraseTuning = ${negroPat.phraseTuningCents >= 0 ? '+' : ''}${negroPat.phraseTuningCents}c) :`);
+console.log(`\n📋 PHRASE 1 — Negro vem de Luanda... (T1 = ${gridOffset.toFixed(2)} s, vocalTuning = +${tunedProject.vocalTuningCents}c) :`);
 console.table(negroBricks);
 
 const anBrick = negroBricks.find((b) => b.stepIndex === 0 && b.syllable === 'an');
@@ -247,10 +278,10 @@ assert.ok((viRow.audioStartSec ?? 0) > (queRow.audioEndSec ?? 0), 'vi ne retombe
 assert.equal(viManualCadrer[32].midiNumber, 57, 'ra après retouche manuelle doit rester sur A3 (57)');
 console.log(`\n🎯 Retouche manuelle M1•T4 (que -> vi -> ra) après ◎ Cadrer : que=${queRow.note}(${queRow.originalVoiceMidi}) | vi=${viRow.note}(${viRow.originalVoiceMidi}) | ra=${viManualCadrer[32].note}(${viManualCadrer[32].originalVoiceMidi})`);
 
-console.log(`\n📋 PHRASE 3 — Trouxe a caixa, Trouxe o gonguê (phraseTuning = ${trouxePat.phraseTuningCents >= 0 ? '+' : ''}${trouxePat.phraseTuningCents}c) :`);
+console.log(`\n📋 PHRASE 3 — Trouxe a caixa, Trouxe o gonguê (vocalTuning = +${tunedProject.vocalTuningCents}c) :`);
 console.table(formatBricks(trouxePat));
 
-console.log(`\n📋 PHRASE 4 — A maraca e o tambor (phraseTuning = ${maracaPat.phraseTuningCents >= 0 ? '+' : ''}${maracaPat.phraseTuningCents}c) :`);
+console.log(`\n📋 PHRASE 4 — A maraca e o tambor (vocalTuning = +${tunedProject.vocalTuningCents}c) :`);
 const maracaBricks = formatBricks(maracaPat);
 console.table(maracaBricks);
 
@@ -297,7 +328,10 @@ assert.equal(negroPat.mainSteps[11]?.syllable?.trim(), "do'o", '#1 Negro M1•T3
 assert.equal(beatBadge(negroPat, 7), '1 - 3 - 4', '#1 Negro M1•T4 ba-que-vi doit être en 1 - 3 - 4');
 assert.equal(beatBadge(negroPat, 9), '1 - 3', '#1 Negro M2•T2 na-ção doit être en 1 - 3');
 
-assert.equal(beatBadge(trouxePat, 1), '³(_-2-3)', '#3 Trouxe M1•T2 _ Trou-xe\'a doit être en ³(_-2-3)');
+assert.ok(['2 - 4', '³(_-2-3)'].includes(beatBadge(trouxePat, 1)), `#3 Trouxe M1•T2 Trou-xe'a attendu en 2 - 4 ou ³(_-2-3), reçu ${beatBadge(trouxePat, 1)}`);
+assert.ok(['1 - 3', '³(1-_-3)'].includes(beatBadge(trouxePat, 2)), `#3 Trouxe M1•T3 cai-xa, attendu en 1 - 3 ou ³(1-_-3), reçu ${beatBadge(trouxePat, 2)}`);
+assert.equal(beatBadge(trouxePat, 3), '³(1-2-3)', '#3 Trouxe M1•T4 Trou-xe\'o-gon doit être en ³(1-2-3)');
+assert.equal(trouxePat.mainSteps[16]?.syllable?.trim(), 'guê', '#3 Trouxe +T1 doit porter guê');
 assert.equal(beatBadge(maracaPat, 2), '1 - 2 - 4', '#4 A M1•T3 ra-ca-e\'o doit être en 1 - 2 - 4');
 assert.equal(beatBadge(maisPat, 0), '_ 3', '#5 Mais M1•T1 Mais doit être en _ 3');
 assert.equal(beatBadge(maisPat, 1), '1 - 3', '#5 Mais M1•T2 é-no doit être en 1 - 3');
@@ -318,7 +352,39 @@ assert.deepEqual(
 );
 assert.equal(souPat.mainSteps[16]?.syllable?.trim(), 'su', '#8 Sou +T1 doit porter su');
 
-console.log('\n📋 SYNTHÈSE RYTHMES & NOTES LOT 8c (7 PHRASES PUXADOR — DE NORTE A SUL) :');
+// Assertions Lot 8d — Garde chromatique stricte, 0 saut -20c/-32c & affichage enharmonique bémols
+const dMinorSet = buildAllowedPitchClasses('D', 'natural_minor');
+const preferFlats = shouldPreferFlatsForScale('D', 'natural_minor');
+assert.equal(preferFlats, true, 'Ré Mineur (1♭) doit activer preferFlats');
+
+const maisBricks = formatBricks(maisPat);
+const maisRa = maisBricks.find((b) => b.syllable === 'ra');
+const maisBaque = maisBricks.find((b) => b.syllable === 'baque');
+assert.equal(maisRa?.note, 'C4', `#5 Mais "ra" attendu sur C4 (0 C#4), reçu ${maisRa?.note}`);
+assert.equal(maisBricks.some((b) => b.note === 'C#4'), false, '#5 Mais ne doit contenir aucun C#4');
+assert.equal(maisBaque?.note, 'A#3', `#5 Mais "baque" stocké en ASCII canonique A#3, reçu ${maisBaque?.note}`);
+assert.equal(formatStoredNoteLabel(maisBaque?.note, preferFlats), 'Bb3', '#5 Mais "baque" affiché Bb3 en Ré Mineur');
+
+const estrelaBricks = formatBricks(estrelaPat);
+const estrelaEs = estrelaBricks.find((b) => b.syllable === 'Es');
+assert.ok(
+  estrelaEs && dMinorSet.has(((estrelaEs.midiNumber % 12) + 12) % 12),
+  `#6 Estrela "Es" doit appartenir à Ré Mineur (0 D#3), reçu ${estrelaEs?.note}`
+);
+assert.equal(estrelaBricks.some((b) => b.note === 'D#3'), false, '#6 Estrela ne doit contenir aucun D#3');
+
+const eBricks = formatBricks(ePat);
+for (const b of eBricks) {
+  assert.ok(
+    dMinorSet.has(((b.midiNumber % 12) + 12) % 12),
+    `#7 É "${b.syllable}" doit appartenir à Ré Mineur (0 G#3), reçu ${b.note}`
+  );
+}
+assert.equal(eBricks.some((b) => b.note === 'G#3'), false, '#7 É ne doit contenir aucun G#3');
+const eTu = eBricks.find((b) => b.syllable === 'tu');
+assert.equal(eTu?.note, 'A3', `#7 É "tu" attendu sur A3, reçu ${eTu?.note}`);
+
+console.log('\n📋 SYNTHÈSE RYTHMES & NOTES LOT 8d (7 PHRASES PUXADOR — DE NORTE A SUL) :');
 for (const pat of puxadorPatterns) {
   const all = [...(pat.anacrusisSteps || []), ...(pat.mainSteps || [])];
   const totalBeats = Math.floor(all.length / 4);
@@ -330,7 +396,7 @@ for (const pat of puxadorPatterns) {
     const notes = all
       .slice(b * 4, b * 4 + (isTrip ? 3 : 4))
       .filter((s) => s.active && !s.isTie && s.note !== '───')
-      .map((s) => `${(s.syllable || '').trim()}=${s.note}`)
+      .map((s) => `${(s.syllable || '').trim()}=${formatStoredNoteLabel(s.note, preferFlats)}`)
       .join(' ');
     parts.push(`${cell.badgeLabel}${notes ? `[${notes}]` : ''}`);
   }

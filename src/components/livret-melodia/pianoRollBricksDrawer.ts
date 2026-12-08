@@ -4,6 +4,7 @@
  */
 import type { PitchCurvePoint, VocalStepData } from '../../types/vocalPack.types';
 import { getStepHorizontalBoundsPx, findLastTiedStepIndex } from '../../utils/tripletBeatHelper';
+import { formatMidiNoteLabel, formatStoredNoteLabel } from '../../utils/enharmonicNoteFormatter';
 import { drawMelismaLegatoSlurs } from './pianoRollMelismaSlur';
 import { drawBrickConsonantAndWaveOverlay } from './pianoRollBrickWaveDrawer';
 import { getBrickVerticalBounds } from './pianoRollCurveDrawer';
@@ -16,12 +17,14 @@ export interface DrawBricksParams {
   minMidi: number; maxMidi: number; rowHeight: number;
   selectedStepIdx?: number | null; hoveredBrickRootIdx?: number | null;
   isTopHandleHovered?: boolean; activePullDragRootIdx?: number | null;
+  preferFlats?: boolean;
 }
 
 export function drawPianoRollBricks(params: DrawBricksParams): void {
   const {
     ctx, allSteps, stepW, minMidi, maxMidi, rowHeight,
     selectedStepIdx, hoveredBrickRootIdx, isTopHandleHovered = false, activePullDragRootIdx = null,
+    preferFlats = false,
   } = params;
   const gridWidth = stepW * allSteps.length;
   for (let i = 0; i < allSteps.length; i++) {
@@ -53,7 +56,9 @@ export function drawPianoRollBricks(params: DrawBricksParams): void {
     }
     if (w > 12) { ctx.fillStyle = '#fde68a'; ctx.fillRect(x + w - 3, y + 2, 1.5, h - 4); }
     ctx.fillStyle = isUncertain ? '#fef08a' : '#ffffff'; ctx.font = 'bold 9.5px sans-serif';
-    const noteHead = isUncertain ? (w >= 64 && step.alternativeNote ? `? ${step.note}/${step.alternativeNote}` : `? ${step.note}`) : step.note;
+    const noteDisplay = midiNum > 0 ? formatMidiNoteLabel(midiNum, preferFlats) : formatStoredNoteLabel(step.note, preferFlats);
+    const altDisplay = step.alternativeNote ? formatStoredNoteLabel(step.alternativeNote, preferFlats) : '';
+    const noteHead = isUncertain ? (w >= 64 && altDisplay ? `? ${noteDisplay}/${altDisplay}` : `? ${noteDisplay}`) : noteDisplay;
     const sylLabel = isMelisma ? '↷' : (step.syllable?.trim() || '');
     ctx.fillText(sylLabel ? `${noteHead} · ${sylLabel}` : noteHead, x + 4, centerY + 3.5);
 

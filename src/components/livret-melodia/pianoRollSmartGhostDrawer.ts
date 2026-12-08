@@ -5,7 +5,7 @@
  */
 import type { VocalStepData } from '../../types/vocalPack.types';
 import { getStepHorizontalBoundsPx } from '../../utils/tripletBeatHelper';
-import { midiToRowY } from './PianoRollKeyboard';
+import { midiToRowY } from './pianoRollKeyboardMetrics';
 import { findAdjacentBrickLinkCandidates, type SmartToolHoverState } from './pianoRollSmartTool';
 
 function drawVectorChainPill(ctx: CanvasRenderingContext2D, cx: number, cy: number, active: boolean, isMelisma: boolean): void {

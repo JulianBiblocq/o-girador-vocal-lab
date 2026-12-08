@@ -6,7 +6,7 @@
 import type { PatternHarmonyGrid } from '../../types/harmony.types';
 import { getChordAtTime } from '../../utils/chordParser';
 import { getTonicSemitone } from '../../audio/scaleQuantizer';
-import { midiToRowY } from './PianoRollKeyboard';
+import { midiToRowY } from './pianoRollKeyboardMetrics';
 
 const BLACK_KEYS = new Set([1, 3, 6, 8, 10]);
 

@@ -5,7 +5,9 @@
 import React from 'react';
 import { HelpCircle, Check, CheckCircle2 } from 'lucide-react';
 import type { VocalStepData } from '../../types/vocalPack.types';
+import type { ScaleType } from '../../audio/scaleQuantizer';
 import { noteNameToMidi, midiToNoteName } from '../../utils/noteUtils';
+import { shouldPreferFlatsForScale } from '../../utils/enharmonicNoteFormatter';
 import { formatReferencePitchSolfege } from '../../audio/projectScaleAnalyzer';
 import { moveBrick } from './pianoRollInteractions';
 import { useLanguage } from '../../i18n/LanguageContext';
@@ -15,6 +17,9 @@ export interface UncertainNotesResolverBarProps {
   hasAnacrusis?: boolean;
   beatsPerMeasure?: number;
   resPerBeat?: number;
+  tonic?: string;
+  scaleType?: ScaleType;
+  preferFlats?: boolean;
   onUpdateSteps: (newSteps: VocalStepData[], commit?: boolean) => void;
   onPlayNotePreview?: (midi: number) => void;
 }
@@ -27,9 +32,11 @@ function formatStepMeasureBeatLabel(stepIdx: number, hasAnac: boolean, beatsPerM
 }
 
 export const UncertainNotesResolverBar: React.FC<UncertainNotesResolverBarProps> = ({
-  allSteps, hasAnacrusis = true, beatsPerMeasure = 4, resPerBeat = 4, onUpdateSteps, onPlayNotePreview,
+  allSteps, hasAnacrusis = true, beatsPerMeasure = 4, resPerBeat = 4,
+  tonic, scaleType, preferFlats, onUpdateSteps, onPlayNotePreview,
 }) => {
   const { language } = useLanguage(), isBr = language === 'br';
+  const useFlats = preferFlats ?? shouldPreferFlatsForScale(tonic, scaleType);
   const activeRoots = allSteps.map((step, idx) => ({ step, idx })).filter(({ step }) => step.active && !step.isTie && step.note !== '───');
   const uncertainBricks = activeRoots.filter(({ step }) => Boolean(step.isUncertain));
 
@@ -75,7 +82,8 @@ export const UncertainNotesResolverBar: React.FC<UncertainNotesResolverBarProps>
           const safeDir = (step.originalVoiceMidi ?? mainMidi) >= mainMidi ? 1 : -1;
           const safeAltMidi = rawAltMidi && rawAltMidi !== mainMidi && Math.abs(rawAltMidi - mainMidi) <= 2 ? rawAltMidi : mainMidi + safeDir;
           const altNote = midiToNoteName(safeAltMidi);
-          const mainSolfege = formatReferencePitchSolfege(mainNote, language), altSolfege = formatReferencePitchSolfege(altNote, language);
+          const mainSolfege = formatReferencePitchSolfege(mainNote, language, useFlats);
+          const altSolfege = formatReferencePitchSolfege(altNote, language, useFlats);
           return (
             <div key={idx} className="px-2 py-1 rounded bg-[var(--cordel-surface)] border border-amber-500/50 inline-flex items-center gap-1.5 text-[11px]">
               <span className="font-bold text-[#9a3412] dark:text-amber-300">?</span>

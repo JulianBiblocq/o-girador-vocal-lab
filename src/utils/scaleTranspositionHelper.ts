@@ -7,10 +7,10 @@ import type { ProjectScaleSuggestion, ToadaProject } from '../types/toadaProject
 import type { VocalStepData } from '../types/vocalPack.types';
 import { getTonicSemitone, type ScaleType } from '../audio/scaleQuantizer';
 import {
-  SOLFEGE_NOTE_NAMES, SOLFEGE_NOTE_NAMES_BR,
   formatProjectScaleLabel, parseStoredScaleString, applyDetectedScaleToProject,
   type PhraseTuningUpdateMode,
 } from '../audio/projectScaleAnalyzer';
+import { formatPitchClassSolfege, shouldPreferFlatsForScale } from './enharmonicNoteFormatter';
 import { NOTE_NAMES, midiToNoteName } from './noteUtils';
 import { transposePitchNote } from './musicalMath';
 
@@ -56,7 +56,6 @@ export function resolveProjectDualScale(
   lang: 'fr' | 'br' = 'fr',
   fallbackAnalysis?: { tonic: string; scaleType: ScaleType; analyzedPatternsCount: number; referencePitch: string }
 ): DualScaleResolution {
-  const solfege = lang === 'br' ? SOLFEGE_NOTE_NAMES_BR : SOLFEGE_NOTE_NAMES;
   const transpositionSemitones = clampTranspositionSemitones(
     project.transpositionSemitones ?? project.toadaMeta?.transpositionSemitones ?? 0
   );
@@ -83,8 +82,10 @@ export function resolveProjectDualScale(
   const troupeScaleMode: ScaleType = sungScaleMode;
   const sungScaleLabel = formatProjectScaleLabel(cleanSungRoot, sungScaleMode, lang);
   const troupeScaleLabel = formatProjectScaleLabel(troupeScaleRoot, troupeScaleMode, lang);
-  const sungSolfegeRoot = solfege[getTonicSemitone(cleanSungRoot)] || cleanSungRoot;
-  const troupeSolfegeRoot = solfege[getTonicSemitone(troupeScaleRoot)] || troupeScaleRoot;
+  const sungPc = getTonicSemitone(cleanSungRoot);
+  const troupePc = getTonicSemitone(troupeScaleRoot);
+  const sungSolfegeRoot = formatPitchClassSolfege(sungPc, lang, shouldPreferFlatsForScale(sungPc, sungScaleMode)) || cleanSungRoot;
+  const troupeSolfegeRoot = formatPitchClassSolfege(troupePc, lang, shouldPreferFlatsForScale(troupePc, troupeScaleMode)) || troupeScaleRoot;
 
   const patRef = project.patterns.find((p) => p.referencePitch && p.referencePitch !== 'C4')?.referencePitch
     || (hasAnalysis ? fallbackAnalysis!.referencePitch : `${cleanSungRoot}3`);

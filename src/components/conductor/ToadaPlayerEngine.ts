@@ -5,6 +5,7 @@
 import { type ToadaProject, DEFAULT_TOADA_BPM } from '../../types/toadaProject.types';
 import { getSharedAudioContext, setSharedSinkId, registerAudioKillSwitch, stopAllActiveAudioEngines } from '../../audio/sharedAudioContext';
 import { getBeatsPerMeasure } from '../../utils/musicalMath';
+import { resolveVoiceTuningRenderMode } from '../../utils/projectExtractionOptions';
 import { HarmonyPlayerEngine } from '../../audio/harmony/HarmonyPlayerEngine';
 import { ToadaTimelineClock, computeSlotsMeasureLayout, type SlotMeasureLayout } from './toadaTimingScheduler';
 import { schedulePatternVoice, type ScheduledVoiceResult } from './toadaVoiceScheduler';
@@ -110,6 +111,9 @@ export class ToadaPlayerEngine {
             grid: patHarmony, bpm, beatsPerMeasure, measuresCount: layout.measuresInSlot,
             startTime: slotT1Time, totalDurationSec: layout.measuresInSlot * beatsPerMeasure * (60 / bpm),
             hasAnacrusis: false, t1OffsetSec: 0, append: true, pitchShiftSemitones: shiftSt,
+            referencePitchHz: project.referencePitchHz ?? project.toadaMeta?.referencePitchHz,
+            vocalTuningCents: project.vocalTuningCents,
+            voiceTuningRenderMode: resolveVoiceTuningRenderMode(project),
             profile: project.harmonyConfig.profile, volume: project.harmonyConfig.volume, muteBass: project.harmonyConfig.muteBass,
           });
         }

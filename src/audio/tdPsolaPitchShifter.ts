@@ -1,8 +1,8 @@
 /**
  * tdPsolaPitchShifter.ts
- * Moteur Vocal Melodyne TD-PSOLA 3.0 à Phase Glottique Pure :
- * Interpolation linéaire temporelle de grains glottiques 1:1 (formants intacts),
- * fenêtre de Hann asymétrique et normalisation douce pour r > 1.15 (< 130 lignes).
+ * Moteur Vocal Melodyne TD-PSOLA 3.0 à Phase Glottique Pure (Lot 8d) :
+ * Sélection mono-grain aligné en phase (`mNearest`, zéro filtrage en peigne inter-grains),
+ * fenêtre de Hann asymétrique et normalisation exacte par `winDensity[i]` (< 130 lignes).
  */
 import type { TdPsolaAnalysis } from './tdPsolaEpochDetector';
 
@@ -94,17 +94,23 @@ export function applyTdPsolaPitchCorrection(
   while (tauS < epochs[epochs.length - 1]) {
     while (k + 1 < epochs.length - 1 && epochs[k + 1] <= tauS) k++;
     const m0 = epochs[k], m1 = epochs[k + 1], T0 = Math.max(16, m1 - m0), alpha = Math.max(0, Math.min(1, (tauS - m0) / T0));
+    const useNext = alpha >= 0.5;
+    const mNearest = useNext ? m1 : m0;
+    const srcIdx = useNext ? k + 1 : k;
     const cS = Math.round(tauS), fIdx = Math.max(0, Math.min(numFrames - 1, Math.round((cS - startIdx) / hopSize))), shiftSt = shifts[fIdx];
     const vw = analysis.voicedWeight ? analysis.voicedWeight[Math.max(0, Math.min(n - 1, cS))] : 1;
     const r = vw > 0 && Math.abs(shiftSt) >= 0.008 ? Math.pow(2, shiftSt / 12) : 1.0, synthStep = T0 / r;
-    const L = Math.max(16, Math.round(r < 1 ? synthStep : (k > 0 ? (1 - alpha) * (m0 - epochs[k - 1]) + alpha * T0 : T0)));
-    const R = Math.max(16, Math.round(r < 1 ? synthStep : T0));
+    const leftSpan = srcIdx > 0 ? Math.max(16, epochs[srcIdx] - epochs[srcIdx - 1]) : T0;
+    const rightSpan = srcIdx + 1 < epochs.length ? Math.max(16, epochs[srcIdx + 1] - epochs[srcIdx]) : T0;
+    const L = Math.max(16, Math.round(r < 1 ? synthStep : leftSpan));
+    const R = Math.max(16, Math.round(r < 1 ? synthStep : rightSpan));
 
     for (let d = -L; d <= R; d++) {
-      const localOut = cS + d - startIdx, p0 = m0 + d, p1 = m1 + d;
-      if (localOut < 0 || localOut >= segLen || p0 < 0 || p1 >= n) continue;
+      const localOut = cS + d - startIdx;
+      const srcPos = mNearest + d;
+      if (localOut < 0 || localOut >= segLen || srcPos < 0 || srcPos >= n) continue;
       const w = d < 0 ? 0.5 * (1 + Math.cos((Math.PI * d) / L)) : 0.5 * (1 + Math.cos((Math.PI * d) / R));
-      synthAcc[localOut] += ((1 - alpha) * rawAudio[p0] + alpha * rawAudio[p1]) * w;
+      synthAcc[localOut] += rawAudio[srcPos] * w;
       winDensity[localOut] += w;
     }
     tauS += Math.max(8, synthStep);
@@ -113,8 +119,7 @@ export function applyTdPsolaPitchCorrection(
   for (let i = 0; i < segLen; i++) {
     const globalIdx = startIdx + i, vw = analysis.voicedWeight ? analysis.voicedWeight[globalIdx] : 1;
     if (vw <= 0 || winDensity[i] <= 1e-4) { out[globalIdx] = rawAudio[globalIdx]; continue; }
-    const norm = winDensity[i] > 1.15 ? 1 + 0.85 * (winDensity[i] - 1.15) : Math.max(0.85, winDensity[i]);
-    const mixed = (1 - vw) * rawAudio[globalIdx] + vw * (synthAcc[i] / norm);
+    const mixed = (1 - vw) * rawAudio[globalIdx] + vw * (synthAcc[i] / winDensity[i]);
     out[globalIdx] = Number.isFinite(mixed) ? Math.max(-1, Math.min(1, mixed)) : rawAudio[globalIdx];
   }
   return out;

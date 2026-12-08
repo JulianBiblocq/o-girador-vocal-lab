@@ -7,8 +7,13 @@ export interface ScaleTuningTranslations {
   scaleBannerActiveTitle: string;
   scaleBannerChromaticTitle: string;
   scaleBannerTunedCentsInfo: string;
+  scaleBannerNaturalMatchInfo: string;
   scaleBannerPhraseTunedInfo: string;
   scaleBannerRawVoiceInfo: string;
+  scaleBannerRenderModeNaturalBtn: string;
+  scaleBannerRenderModeTuneVoiceBtn: string;
+  scaleBannerRenderModeNaturalTitle: string;
+  scaleBannerRenderModeTuneVoiceTitle: string;
   scaleBannerValidateBtn: string;
   scaleBannerChromaticBtn: string;
   scaleBannerReLockBtn: string;

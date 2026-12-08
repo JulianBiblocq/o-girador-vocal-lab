@@ -151,23 +151,30 @@ function executeRenderVoice(payload: RenderVoiceTaskPayload): RenderVoiceTaskRes
   const curve = payload.rawPitchCurve || [], steps = payload.allSteps || [], regions = payload.regions || [];
   const shift = payload.shiftSemitones ?? 0;
   const cents = sanitizeVocalTuningCents(payload.vocalTuningCents);
+  const renderMode = payload.voiceTuningRenderMode ?? 'tune_voice_to_ref';
   const tuningSt = Math.abs(cents) >= 3 ? cents / 100 : 0;
+  const audioTuningSt = renderMode === 'natural_synth_match' ? 0 : tuningSt;
 
   if (mode === 'formant_shift') {
-    const shifted = shiftVocalPitchFormantPreserved(pcm, sampleRate, shift + tuningSt);
+    const shifted = shiftVocalPitchFormantPreserved(pcm, sampleRate, shift + audioTuningSt);
     return { processedPCM: ensureOwnedFloat32(shifted, pcm) };
   }
 
   const transpoSt = mode === 'melodyne_and_shift' ? shift : 0;
   const correctedCurve = computeCorrectedPitchCurve(curve, steps, totalDur, regions, payload.tGridStart, payload.gridDur, { vocalTuningCents: cents });
-  if (curve.length === 0 && Math.abs(tuningSt + transpoSt) >= 0.025) {
-    const shifted = shiftVocalPitchFormantPreserved(pcm, sampleRate, tuningSt + transpoSt);
+  if (curve.length === 0 && Math.abs(audioTuningSt + transpoSt) >= 0.025) {
+    const shifted = shiftVocalPitchFormantPreserved(pcm, sampleRate, audioTuningSt + transpoSt);
     return { processedPCM: ensureOwnedFloat32(shifted, pcm), correctedCurve };
   }
 
   const melodyned = correctAudioPitchWithMelodyne(
     pcm, sampleRate, totalDur, curve, steps, regions, payload.tGridStart, payload.gridDur, undefined, undefined,
-    { vocalTuningCents: cents, transpositionSemitones: transpoSt, referencePitchHz: payload.referencePitchHz }
+    {
+      vocalTuningCents: cents,
+      voiceTuningRenderMode: renderMode,
+      transpositionSemitones: transpoSt,
+      referencePitchHz: payload.referencePitchHz,
+    }
   );
   return { processedPCM: ensureOwnedFloat32(melodyned, pcm), correctedCurve };
 }

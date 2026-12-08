@@ -9,7 +9,7 @@ import { type ToadaProject, DEFAULT_TOADA_BPM } from '../types/toadaProject.type
 import { resolveProjectDualScale, transposeVocalSteps } from '../utils/scaleTranspositionHelper';
 import { transposePitchNote } from '../utils/musicalMath';
 import { sanitizePitchHz } from '../utils/pitchHzContract';
-import { sanitizeVocalTuningCents } from '../utils/projectExtractionOptions';
+import { resolveVoiceTuningRenderMode, sanitizeVocalTuningCents } from '../utils/projectExtractionOptions';
 import { VOCAL_GRAMMAR_VERSION } from '../utils/vocalGrammarV2';
 import { getPatternUsageCount } from '../utils/unusedPatternsPurger';
 import { resolveCanonicalToadaPackId } from '../utils/toadaPackIdResolver';
@@ -57,9 +57,6 @@ export function buildLightweightToadaScorePack(
       foldNotesView: Boolean(p.foldNotesView),
       referencePitch: transposePitchNote(p.referencePitch || 'A3', shiftSt),
       sungReferencePitch: p.referencePitch || 'A3', transpositionSemitones: shiftSt,
-      ...(typeof p.phraseTuningCents === 'number' && Number.isFinite(p.phraseTuningCents)
-        ? { phraseTuningCents: sanitizeVocalTuningCents(p.phraseTuningCents) }
-        : {}),
       stepsInTroupeKey: true, referenceMidiNotes: p.referenceMidiNotes || [],
       assignedLyricsText: p.assignedLyricsText || '', assignedPhoneticText: p.assignedPhoneticText || '',
       rawLineCode: p.rawLineCode || '', harmonyGrid: p.harmonyGrid || null,
@@ -75,6 +72,8 @@ export function buildLightweightToadaScorePack(
     sungKey: dual.sungScaleLabel, troupeKey: dual.troupeScaleLabel,
     sungScaleRoot: dual.sungScaleRoot, sungScaleMode: dual.sungScaleMode,
     troupeScaleRoot: dual.troupeScaleRoot, transpositionSemitones: shiftSt,
+    vocalTuningCents: sanitizeVocalTuningCents(project.vocalTuningCents),
+    voiceTuningRenderMode: resolveVoiceTuningRenderMode(project),
     harmonyGrid, globalHarmonyGrid: harmonyGrid,
     slots: project.slots || [], arrangementSlots: project.slots || [],
     patterns: lightPatterns, updatedAt: Date.now(),

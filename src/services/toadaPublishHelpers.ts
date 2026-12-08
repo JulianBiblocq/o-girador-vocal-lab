@@ -7,7 +7,6 @@ import type { VocalPatternItem } from '../types/toadaProject.types';
 import { transposeVocalSteps } from '../utils/scaleTranspositionHelper';
 import { transposePitchNote } from '../utils/musicalMath';
 import { isPatternReadyForSequenciador } from '../utils/toadaPackExporter';
-import { sanitizeVocalTuningCents } from '../utils/projectExtractionOptions';
 
 export const EXPORT_WAV_SAMPLE_RATE = 48000;
 
@@ -123,16 +122,11 @@ export function sanitizePatternForFirestore(
     pack: _pack, rawAudioSamples: _raw, correctedAudioSamples: _corr, troupeTransposedPCM: _troupePcm,
     recordingResult: _recRes, rawPitchCurve: _rawCurve, pitchCurve: _curve,
     variants: _variants, speedVariants: _speedVars, variantSpeedsConfig: _varSpeedsCfg,
-    phraseTuningCents: rawPhraseTuning, ...patternRest
+    phraseTuningCents: _dropPhraseTuning, ...patternRest
   } = p as any;
-  const cleanPhraseTuning =
-    typeof rawPhraseTuning === 'number' && Number.isFinite(rawPhraseTuning)
-      ? { phraseTuningCents: sanitizeVocalTuningCents(rawPhraseTuning) }
-      : {};
 
   return {
     ...patternRest,
-    ...cleanPhraseTuning,
     isReady: Boolean(resolvedAudioUrl || isPatternReadyForSequenciador(p)),
     bpm: recBpm, baseBpm: recBpm, recordedBpm: recBpm, sampleRate: EXPORT_WAV_SAMPLE_RATE,
     sungKey: meta?.sungKey ?? (p as any).sungKey, troupeKey: meta?.troupeKey ?? (p as any).troupeKey,

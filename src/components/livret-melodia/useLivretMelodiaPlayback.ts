@@ -6,6 +6,7 @@ import { useState, useMemo, useEffect, useCallback } from 'react';
 import { MelodicPreviewPlayer, type MelodicPlayMode } from '../../audio/MelodicPreviewPlayer';
 import type { VocalStepData } from '../../types/vocalPack.types';
 import type { HarmonyConfig, PatternHarmonyGrid } from '../../types/harmony.types';
+import type { VoiceTuningRenderMode } from '../../types/toadaProject.types';
 
 interface UseLivretMelodiaPlaybackProps {
   cleanPCM: Float32Array;
@@ -17,6 +18,8 @@ interface UseLivretMelodiaPlaybackProps {
   measuresCount: number;
   pitchShiftSemitones?: number;
   referencePitchHz?: number;
+  vocalTuningCents?: number;
+  voiceTuningRenderMode?: VoiceTuningRenderMode;
   hasAnacrusis?: boolean;
   t1OffsetSec?: number;
   outputDeviceId?: string;
@@ -35,9 +38,13 @@ export function useLivretMelodiaPlayback(props: UseLivretMelodiaPlaybackProps) {
 
   const {
     cleanPCM, sampleRate, totalDurationSec, allSteps, bpm, beatsPerMeasure,
-    measuresCount, pitchShiftSemitones, referencePitchHz, hasAnacrusis, t1OffsetSec, outputDeviceId,
-    harmonyGrid, harmonyConfig,
+    measuresCount, pitchShiftSemitones, referencePitchHz, vocalTuningCents, voiceTuningRenderMode,
+    hasAnacrusis, t1OffsetSec, outputDeviceId, harmonyGrid, harmonyConfig,
   } = props;
+
+  useEffect(() => {
+    player.setSynthTuning(referencePitchHz, vocalTuningCents, voiceTuningRenderMode);
+  }, [player, referencePitchHz, vocalTuningCents, voiceTuningRenderMode]);
 
   useEffect(() => {
     if (isPlaying && cleanPCM && cleanPCM.length > 0) {
@@ -50,11 +57,11 @@ export function useLivretMelodiaPlayback(props: UseLivretMelodiaPlaybackProps) {
     setIsPlaying(true);
     await player.play({
       cleanPCM, sampleRate, totalDurationSec, allSteps, bpm, beatsPerMeasure,
-      playMode, clickEnabled, pitchShiftSemitones, referencePitchHz, seekStartSec, hasAnacrusis,
-      t1OffsetSec, outputDeviceId, harmonyGrid, harmonyConfig, measuresCount,
+      playMode, clickEnabled, pitchShiftSemitones, referencePitchHz, vocalTuningCents, voiceTuningRenderMode,
+      seekStartSec, hasAnacrusis, t1OffsetSec, outputDeviceId, harmonyGrid, harmonyConfig, measuresCount,
       onEnded: () => setIsPlaying(false),
     });
-  }, [player, isPlaying, cleanPCM, sampleRate, totalDurationSec, allSteps, bpm, beatsPerMeasure, playMode, clickEnabled, pitchShiftSemitones, referencePitchHz, seekStartSec, hasAnacrusis, t1OffsetSec, outputDeviceId, harmonyGrid, harmonyConfig, measuresCount]);
+  }, [player, isPlaying, cleanPCM, sampleRate, totalDurationSec, allSteps, bpm, beatsPerMeasure, playMode, clickEnabled, pitchShiftSemitones, referencePitchHz, vocalTuningCents, voiceTuningRenderMode, seekStartSec, hasAnacrusis, t1OffsetSec, outputDeviceId, harmonyGrid, harmonyConfig, measuresCount]);
 
   const handleSeek = useCallback((sec: number) => {
     setSeekStartSec(sec);
@@ -62,12 +69,12 @@ export function useLivretMelodiaPlayback(props: UseLivretMelodiaPlaybackProps) {
       player.stop();
       player.play({
         cleanPCM, sampleRate, totalDurationSec, allSteps, bpm, beatsPerMeasure,
-        playMode, clickEnabled, pitchShiftSemitones, referencePitchHz, seekStartSec: sec, hasAnacrusis,
-        t1OffsetSec, outputDeviceId, harmonyGrid, harmonyConfig, measuresCount,
+        playMode, clickEnabled, pitchShiftSemitones, referencePitchHz, vocalTuningCents, voiceTuningRenderMode,
+        seekStartSec: sec, hasAnacrusis, t1OffsetSec, outputDeviceId, harmonyGrid, harmonyConfig, measuresCount,
         onEnded: () => setIsPlaying(false),
       });
     }
-  }, [isPlaying, player, cleanPCM, sampleRate, totalDurationSec, allSteps, bpm, beatsPerMeasure, playMode, clickEnabled, pitchShiftSemitones, referencePitchHz, hasAnacrusis, t1OffsetSec, outputDeviceId, harmonyGrid, harmonyConfig, measuresCount]);
+  }, [isPlaying, player, cleanPCM, sampleRate, totalDurationSec, allSteps, bpm, beatsPerMeasure, playMode, clickEnabled, pitchShiftSemitones, referencePitchHz, vocalTuningCents, voiceTuningRenderMode, hasAnacrusis, t1OffsetSec, outputDeviceId, harmonyGrid, harmonyConfig, measuresCount]);
 
   return {
     player, playMode, setPlayMode, clickEnabled, setClickEnabled,

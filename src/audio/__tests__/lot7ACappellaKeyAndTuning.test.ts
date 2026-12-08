@@ -17,7 +17,7 @@ import { extractTimeAnchors } from '../../utils/timeAnchorParser';
 import { resolveEffectivePatternTuningCents } from '../../utils/projectExtractionOptions';
 import { buildMelodyneRenderSignature } from '../../utils/melodyneRenderSignature';
 import { extractContinuousPitchCurve } from '../pitchExtractor';
-import { analyzeProjectACappellaKeyAndTuning } from '../aCappellaKeyAndTuningAnalyzer';
+import { analyzeProjectACappellaKeyAndTuning, estimatePatternPhraseTuningCents } from '../aCappellaKeyAndTuningAnalyzer';
 import { applyDetectedScaleToProject, autoDetectAndApplyACappellaScaleToProject } from '../projectScaleAnalyzer';
 import { correctAudioPitchWithMelodyne } from '../melodynePitchCorrector';
 import { reanalyzeNotesOnAlignedSyllables } from '../syllableGuidedPitchReanalyzer';
@@ -188,14 +188,15 @@ describe('Lot 7 & 7b — Détection Conjointe A Cappella, Dérive Inter-Phrases 
     assert.equal(dOutChromatic[2].alternativeNote, 'F3');
   });
 
-  it('4. Dérive A Cappella Inter-Phrases (-55c / -35c / +18c en Ré Mineur) : phraseTuningCents, 0 faux dièse, TD-PSOLA 440Hz ± 6c & anacrouse [3]0 Negro', async () => {
+  it('4. Diapason continu unique (Lot 8d) : 0 saut phraseTuningCents, ±20c analytique, 0 faux dièse, TD-PSOLA 440Hz & anacrouse [3]0 Negro', async () => {
     const p1Notes = [60, 60, 58, 57, 55, 53];
     const p2Notes = [57, 55, 53, 55, 57];
     const p3Notes = [53, 55, 57, 58, 60];
 
-    const pat1 = buildSyncedMinorPattern('Phrase 1 (-55c)', -55, p1Notes, 50);
-    const pat2 = buildSyncedMinorPattern('Phrase 2 (-35c)', -35, p2Notes, 50);
-    const pat3 = buildSyncedMinorPattern('Phrase 3 (+18c)', +18, p3Notes, 53);
+    const pat1 = buildSyncedMinorPattern('Phrase 1 (-42c)', -42, p1Notes, 50);
+    const pat2 = buildSyncedMinorPattern('Phrase 2 (-34c)', -34, p2Notes, 50);
+    const pat3 = buildSyncedMinorPattern('Phrase 3 (-28c)', -28, p3Notes, 53);
+    pat1.phraseTuningCents = -32;
 
     const project = createDefaultToadaProject();
     project.bpm = SYNC_BPM;
@@ -205,61 +206,57 @@ describe('Lot 7 & 7b — Détection Conjointe A Cappella, Dérive Inter-Phrases 
     const applied = withEmptyLocalStorage(() => autoDetectAndApplyACappellaScaleToProject(project, 'fr'));
     assert.equal(applied.sungScaleRoot, 'D', `Tonalité globale attendue Ré Mineur, reçu ${applied.sungScaleRoot} ${applied.sungScaleMode}`);
     assert.equal(applied.sungScaleMode, 'natural_minor');
+    assert.equal(applied.voiceTuningRenderMode, 'natural_synth_match');
 
-    const [u1, u2, u3] = applied.patterns;
-    assert.ok(typeof u1.phraseTuningCents === 'number' && Math.abs(u1.phraseTuningCents - 55) <= 8, `Phrase 1 attendue +55 ± 8c, reçu ${u1.phraseTuningCents}`);
-    assert.ok(typeof u2.phraseTuningCents === 'number' && Math.abs(u2.phraseTuningCents - 35) <= 8, `Phrase 2 attendue +35 ± 8c, reçu ${u2.phraseTuningCents}`);
-    assert.ok(typeof u3.phraseTuningCents === 'number' && Math.abs(u3.phraseTuningCents - (-18)) <= 8, `Phrase 3 attendue -18 ± 8c, reçu ${u3.phraseTuningCents}`);
+    const globalCents = applied.vocalTuningCents ?? 0;
+    assert.ok(Math.abs(globalCents - 35) <= 8, `Accordage continu global attendu ≈ +35 ± 8c, reçu ${globalCents}`);
 
     const dMinorSet = buildAllowedPitchClasses('D', 'natural_minor');
     const expectedSets = [[...p1Notes, 50], [...p2Notes, 50], [...p3Notes, 53]];
+    const rawDrifts = [-42, -34, -28];
     applied.patterns.forEach((pat, idx) => {
+      assert.equal(pat.phraseTuningCents, undefined, `Zéro phraseTuningCents résiduel sur Phrase ${idx + 1}`);
+      assert.equal(resolveEffectivePatternTuningCents(applied, pat), globalCents);
+      const analyticalCents = estimatePatternPhraseTuningCents(pat, 2, 'natural_minor', globalCents, 440);
+      assert.ok(analyticalCents !== undefined && Math.abs(analyticalCents - globalCents) <= 20);
+
       const bricks = pat.mainSteps.filter((s) => s.active && !s.isTie && s.note !== '───');
       assert.deepEqual(bricks.map((b) => b.midiNumber), expectedSets[idx], `Phrase ${idx + 1} : 100 % des notes exactes en Ré Mineur`);
       for (const b of bricks) {
-        assert.ok(dMinorSet.has(((b.midiNumber! % 12) + 12) % 12), `Aucun faux dièse (F#3/C#4) sur Phrase ${idx + 1}, reçu ${b.note}`);
+        assert.ok(dMinorSet.has(((b.midiNumber! % 12) + 12) % 12), `Aucun faux dièse sur Phrase ${idx + 1}, reçu ${b.note}`);
       }
 
-      // Rendu TD-PSOLA à Voix : 0 % avec effectiveTuningCents(p) -> converge à 440 Hz ± 6 cents
-      const effCents = resolveEffectivePatternTuningCents(applied, pat);
       const zeroPullSteps = pat.mainSteps.map((s) => ({ ...s, melodynePullPct: 0 }));
       const totalSec = pat.rawAudioSamples!.length / SR;
       const rendered = correctAudioPitchWithMelodyne(
         pat.rawAudioSamples!, SR, totalSec, pat.rawPitchCurve!, zeroPullSteps, [], 0.15, totalSec - 0.15,
-        undefined, undefined, { vocalTuningCents: effCents }
+        undefined, undefined, { vocalTuningCents: globalCents, voiceTuningRenderMode: 'tune_voice_to_ref' }
       );
       const meanErrCents = measureMeanCentsErrorOnNotes(rendered, expectedSets[idx]);
-      assert.ok(Math.abs(meanErrCents) <= 6, `TD-PSOLA Phrase ${idx + 1} (eff=${effCents}c) doit converger à 440 Hz ± 6c, erreur=${meanErrCents.toFixed(1)}c`);
+      const expectedResidual = rawDrifts[idx] + globalCents;
+      assert.ok(Math.abs(meanErrCents - expectedResidual) <= 6, `TD-PSOLA Phrase ${idx + 1} attendu ${expectedResidual} ± 6c, reçu ${meanErrCents.toFixed(1)}c`);
     });
 
-    // Ajustement manuel +5c (décale projet + chaque phrase) puis 0c Brut (remet tout à 0)
     const shifted = withEmptyLocalStorage(() =>
       applyDetectedScaleToProject(applied, 'D', 'natural_minor', undefined, 'fr', {
-        tuningDeltaCents: 5,
-        phraseTuningMode: 'shift_delta',
-        scaleLockEnabled: true,
+        tuningDeltaCents: 5, phraseTuningMode: 'shift_delta', scaleLockEnabled: true,
       })
     );
-    assert.equal(shifted.vocalTuningCents, (applied.vocalTuningCents ?? 0) + 5);
-    assert.equal(shifted.patterns[0].phraseTuningCents, u1.phraseTuningCents! + 5);
-    assert.equal(shifted.patterns[2].phraseTuningCents, u3.phraseTuningCents! + 5);
+    assert.equal(shifted.vocalTuningCents, globalCents + 5);
+    shifted.patterns.forEach((p) => assert.equal(p.phraseTuningCents, undefined));
 
     const resetRaw = withEmptyLocalStorage(() =>
       applyDetectedScaleToProject(shifted, 'D', 'natural_minor', undefined, 'fr', {
-        vocalTuningCents: 0,
-        phraseTuningMode: 'reset_zero',
-        scaleLockEnabled: true,
+        vocalTuningCents: 0, phraseTuningMode: 'reset_zero', scaleLockEnabled: true,
       })
     );
     assert.equal(resetRaw.vocalTuningCents, 0);
-    resetRaw.patterns.forEach((p) => assert.equal(p.phraseTuningCents, 0));
+    resetRaw.patterns.forEach((p) => assert.equal(p.phraseTuningCents, undefined));
 
-    // Assainissement Firestore : jamais `undefined`
     const { sanitizePatternForFirestore } = await import('../../services/toadaPublishHelpers');
-    const sanitized = sanitizePatternForFirestore(u1);
-    assert.equal(sanitized.phraseTuningCents, u1.phraseTuningCents);
-    const patNoTuning = createDefaultVocalPattern('puxador', 'Vide', 1, 88, 'C4');
-    const sanitizedEmpty = sanitizePatternForFirestore(patNoTuning);
+    const sanitized = sanitizePatternForFirestore({ ...applied.patterns[0], phraseTuningCents: -20 });
+    assert.equal('phraseTuningCents' in sanitized, false);
+    const sanitizedEmpty = sanitizePatternForFirestore(createDefaultVocalPattern('puxador', 'Vide', 1, 88, 'C4'));
     assert.equal('phraseTuningCents' in sanitizedEmpty, false);
 
     // Calage anacrouse à contretemps `[3]0 Negro [4]vem de Lu[1]anda` = -1.5 * beatDur

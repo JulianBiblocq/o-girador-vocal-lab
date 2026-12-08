@@ -11,6 +11,7 @@ import {
   type ProsogramPreparedCurve,
 } from './prosogramPitchIntegrator';
 import { UNCERTAIN_PROB_RATIO_THRESHOLD } from './vowelCorePitchEstimator';
+import { isCrispChromaticOutOfScale, isFrankChromaticNucleus } from './syllableChromaticGuard';
 
 export const SCALE_PRIOR_LOG_BONUS = 3.6;
 export const MIN_RELATIVE_VOWEL_ENERGY_RATIO = 0.06;
@@ -182,12 +183,13 @@ export function buildVoicedNucleusEmission(params: {
   est: ProsogramNucleusEstimate;
   tuningOffset: number;
   phraseAnchor: number;
+  phrasePeakVowelEnergy?: number;
   minMidi: number;
   maxMidi: number;
   hasScale: boolean;
   inScale: (m: number) => boolean;
 }): SyllableViterbiEmission {
-  const { est, tuningOffset, phraseAnchor, minMidi, maxMidi, hasScale, inScale } = params;
+  const { est, tuningOffset, phraseAnchor, phrasePeakVowelEnergy = 0, minMidi, maxMidi, hasScale, inScale } = params;
   const mCal = est.calibratedMidiFloat;
   let weightedVar = 0;
   for (let i = 0; i < est.frameDemodMidis.length; i++) {
@@ -201,12 +203,13 @@ export function buildVoicedNucleusEmission(params: {
   for (let m = Math.max(minMidi, center - 3); m <= Math.min(maxMidi, center + 3); m++) candSet.add(m);
   const cands = Array.from(candSet).sort((a, b) => a - b);
 
-  const frankChromatic =
-    hasScale &&
-    !inScale(center) &&
-    Math.abs(mCal - center) <= 0.12 &&
-    est.durationSec >= 0.085 &&
-    est.avgConfidence >= 0.45;
+  const frankChromatic = isFrankChromaticNucleus({
+    est,
+    centerMidi: center,
+    hasScale,
+    inScale,
+    phrasePeakVowelEnergy,
+  });
 
   const rawLikes = new Map<number, number>();
   let sumL = 0;
@@ -241,12 +244,13 @@ export function resolveSyllableDoubtMetadata(params: {
   em: SyllableViterbiEmission;
   est: ProsogramNucleusEstimate;
   chosenMidi: number;
+  phrasePeakVowelEnergy?: number;
   minMidi: number;
   maxMidi: number;
   hasScale: boolean;
   inScale: (m: number) => boolean;
 }): { altMidi: number; isUncertain: boolean; doubtReason?: DoubtReason; certaintyRatio: number } {
-  const { em, est, chosenMidi, minMidi, maxMidi, hasScale, inScale } = params;
+  const { em, est, chosenMidi, phrasePeakVowelEnergy = 0, minMidi, maxMidi, hasScale, inScale } = params;
   const mCal = em.calibratedMidiFloat;
   const acousticMidi = Math.max(minMidi, Math.min(maxMidi, Math.round(mCal)));
   const stepDir: 1 | -1 = mCal >= chosenMidi ? 1 : -1;
@@ -257,13 +261,14 @@ export function resolveSyllableDoubtMetadata(params: {
     return Math.exp(-(diff * diff) / em.twoSigmaSq) * scaleFactor;
   };
 
-  const isCrispChromaticOut =
-    hasScale &&
-    !inScale(acousticMidi) &&
-    chosenMidi !== acousticMidi &&
-    Math.abs(mCal - acousticMidi) <= 0.22 &&
-    est.durationSec >= 0.085 &&
-    est.avgConfidence >= 0.45;
+  const isCrispChromaticOut = isCrispChromaticOutOfScale({
+    est,
+    acousticMidi,
+    chosenMidi,
+    hasScale,
+    inScale,
+    phrasePeakVowelEnergy,
+  });
   const frankOutOfScale = hasScale && !inScale(chosenMidi);
 
   let altMidi = Math.max(minMidi, Math.min(maxMidi, chosenMidi + stepDir));

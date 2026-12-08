@@ -22,6 +22,7 @@ export {
 
 export type VocalRole = 'puxador' | 'coro';
 export type SequenciadorExportMode = 'rhythm_only' | 'full_notes';
+export type VoiceTuningRenderMode = 'natural_synth_match' | 'tune_voice_to_ref';
 
 export interface VocalAudioVariantCoverage {
   minBpmRatio: number;
@@ -153,6 +154,7 @@ export interface ToadaProject {
   transpositionSemitones?: number;
   troupeScaleRoot?: string;
   vocalTuningCents?: number;
+  voiceTuningRenderMode?: VoiceTuningRenderMode;
   scaleLockEnabled?: boolean;
   pendingScaleConfirmation?: boolean;
   pendingScaleSuggestion?: ProjectScaleSuggestion | null;

@@ -5,8 +5,9 @@
  */
 import { useState, useMemo, useCallback, useRef, useEffect } from 'react';
 import type { PitchCurvePoint, VocalStepData, MelodyneRegion } from '../types/vocalPack.types';
+import type { VoiceTuningRenderMode } from '../types/toadaProject.types';
 import { computeCorrectedPitchCurve, ensureRegionForMovedBrick } from '../audio/melodynePitchCorrector';
-import { sanitizeVocalTuningCents } from '../utils/projectExtractionOptions';
+import { DEFAULT_VOICE_TUNING_RENDER_MODE, sanitizeVocalTuningCents } from '../utils/projectExtractionOptions';
 import {
   EMPTY_MELODYNE_REGIONS,
   buildMelodyneRenderSignature,
@@ -26,6 +27,7 @@ interface UseMelodyneOptions {
   tGridStart?: number;
   gridDur?: number;
   vocalTuningCents?: number;
+  voiceTuningRenderMode?: VoiceTuningRenderMode;
   referencePitchHz?: number;
   hasExistingCorrectedAudio?: boolean;
   onRegionsChanged?: (regions: MelodyneRegion[], meta?: { silent?: boolean }) => void;
@@ -44,6 +46,7 @@ export function useMelodyneAudioProcessor(options: UseMelodyneOptions) {
     tGridStart,
     gridDur,
     vocalTuningCents = 0,
+    voiceTuningRenderMode = DEFAULT_VOICE_TUNING_RENDER_MODE,
     referencePitchHz,
     hasExistingCorrectedAudio = false,
     onRegionsChanged,
@@ -60,18 +63,18 @@ export function useMelodyneAudioProcessor(options: UseMelodyneOptions) {
 
   const latestSnapRef = useRef<MelodyneRenderSnapshot>({
     patternId, rawAudio, sampleRate, totalDurationSec, rawPitchCurve, allSteps,
-    regions, tGridStart, gridDur, effTuningCents, referencePitchHz,
+    regions, tGridStart, gridDur, effTuningCents, voiceTuningRenderMode, referencePitchHz,
     hasExistingCorrectedAudio, onAudioUpdated, onBusyChange: setIsProcessing,
   });
   useEffect(() => {
     latestSnapRef.current = {
       patternId, rawAudio, sampleRate, totalDurationSec, rawPitchCurve, allSteps,
-      regions, tGridStart, gridDur, effTuningCents, referencePitchHz,
+      regions, tGridStart, gridDur, effTuningCents, voiceTuningRenderMode, referencePitchHz,
       hasExistingCorrectedAudio, onAudioUpdated, onBusyChange: setIsProcessing,
     };
   }, [
     patternId, rawAudio, sampleRate, totalDurationSec, rawPitchCurve, allSteps,
-    regions, tGridStart, gridDur, effTuningCents, referencePitchHz,
+    regions, tGridStart, gridDur, effTuningCents, voiceTuningRenderMode, referencePitchHz,
     hasExistingCorrectedAudio, onAudioUpdated,
   ]);
 
@@ -104,9 +107,9 @@ export function useMelodyneAudioProcessor(options: UseMelodyneOptions) {
     () =>
       buildMelodyneRenderSignature({
         patternId, rawPcmLength: rawAudio.length, sampleRate, vocalTuningCents: effTuningCents,
-        referencePitchHz, tGridStart, gridDur, totalDurationSec, regions, allSteps,
+        voiceTuningRenderMode, referencePitchHz, tGridStart, gridDur, totalDurationSec, regions, allSteps,
       }),
-    [patternId, rawAudio.length, sampleRate, effTuningCents, referencePitchHz, tGridStart, gridDur, totalDurationSec, regions, allSteps]
+    [patternId, rawAudio.length, sampleRate, effTuningCents, voiceTuningRenderMode, referencePitchHz, tGridStart, gridDur, totalDurationSec, regions, allSteps]
   );
 
   const commitUserRegions = useCallback(

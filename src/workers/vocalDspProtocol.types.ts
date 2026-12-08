@@ -4,6 +4,7 @@
  * Couvre les 4 familles : EXTRACT_MELODIC_DATA, REANALYZE_ALIGNED_SYLLABLES, RENDER_CORRECTED_OR_SHIFTED_VOICE, ENCODE_WAV.
  */
 import type { PitchCurvePoint, VocalStepData, MelodyneRegion } from '../types/vocalPack.types';
+import type { VoiceTuningRenderMode } from '../types/toadaProject.types';
 import type { TimeAnchor } from '../types/toadaDocument.types';
 import type { TessituraRange } from '../types/tessitura.types';
 import type { EffectiveVocalBounds } from '../utils/ambitusStorage';
@@ -89,6 +90,7 @@ export interface RenderVoiceTaskPayload {
   gridDur?: number;
   shiftSemitones?: number;
   vocalTuningCents?: number;
+  voiceTuningRenderMode?: VoiceTuningRenderMode;
   referencePitchHz?: number;
 }
 

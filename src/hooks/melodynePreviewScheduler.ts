@@ -4,6 +4,7 @@
  * anti-boucle StrictMode et annulation Latest-Wins.
  */
 import type { MelodyneRegion, PitchCurvePoint, VocalStepData } from '../types/vocalPack.types';
+import type { VoiceTuningRenderMode } from '../types/toadaProject.types';
 import {
   buildMelodyneRenderSignature,
   hasActiveMelodyneRenderWork,
@@ -21,6 +22,7 @@ export interface MelodyneRenderSnapshot {
   tGridStart?: number;
   gridDur?: number;
   effTuningCents: number;
+  voiceTuningRenderMode: VoiceTuningRenderMode;
   referencePitchHz?: number;
   hasExistingCorrectedAudio: boolean;
   onAudioUpdated: (pcm: Float32Array | null, regions: MelodyneRegion[]) => void;
@@ -63,8 +65,12 @@ export class MelodynePreviewScheduler {
     }
 
     const needsWork =
-      hasActiveMelodyneRenderWork(snap.effTuningCents, snap.regions, snap.allSteps) &&
-      snap.rawAudio.length > 0;
+      hasActiveMelodyneRenderWork(
+        snap.effTuningCents,
+        snap.regions,
+        snap.allSteps,
+        snap.voiceTuningRenderMode
+      ) && snap.rawAudio.length > 0;
     if (!needsWork) {
       this.lastRenderedSig = sig;
       if (snap.hasExistingCorrectedAudio) {
@@ -84,6 +90,7 @@ export class MelodynePreviewScheduler {
       rawPcmLength: snap.rawAudio.length,
       sampleRate: snap.sampleRate,
       vocalTuningCents: snap.effTuningCents,
+      voiceTuningRenderMode: snap.voiceTuningRenderMode,
       referencePitchHz: snap.referencePitchHz,
       tGridStart: snap.tGridStart,
       gridDur: snap.gridDur,
@@ -93,8 +100,12 @@ export class MelodynePreviewScheduler {
     });
 
     const hasWork =
-      hasActiveMelodyneRenderWork(snap.effTuningCents, snap.regions, snap.allSteps) &&
-      snap.rawAudio.length > 0;
+      hasActiveMelodyneRenderWork(
+        snap.effTuningCents,
+        snap.regions,
+        snap.allSteps,
+        snap.voiceTuningRenderMode
+      ) && snap.rawAudio.length > 0;
     if (!hasWork) {
       this.clearTimer();
       this.jobToken += 1;
@@ -133,6 +144,7 @@ export class MelodynePreviewScheduler {
           tGridStart: snap.tGridStart,
           gridDur: snap.gridDur,
           vocalTuningCents: snap.effTuningCents,
+          voiceTuningRenderMode: snap.voiceTuningRenderMode,
           referencePitchHz: snap.referencePitchHz,
         },
         { dedupeKey: `melodyne_preview_${snap.patternId}` }

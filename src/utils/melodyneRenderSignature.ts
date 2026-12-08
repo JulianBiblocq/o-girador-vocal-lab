@@ -4,7 +4,8 @@
  * (évite toute boucle de recalcul lors des mises à jour de référence d'objet `activePattern`).
  */
 import type { MelodyneRegion, VocalStepData } from '../types/vocalPack.types';
-import { sanitizeVocalTuningCents } from './projectExtractionOptions';
+import type { VoiceTuningRenderMode } from '../types/toadaProject.types';
+import { DEFAULT_VOICE_TUNING_RENDER_MODE, sanitizeVocalTuningCents } from './projectExtractionOptions';
 
 export const EMPTY_MELODYNE_REGIONS: MelodyneRegion[] = [];
 
@@ -13,6 +14,7 @@ export interface MelodyneRenderSignatureParams {
   rawPcmLength: number;
   sampleRate: number;
   vocalTuningCents?: number;
+  voiceTuningRenderMode?: VoiceTuningRenderMode;
   transpositionSemitones?: number;
   referencePitchHz?: number;
   tGridStart?: number;
@@ -39,10 +41,18 @@ export function serializeMelodyneRegions(regions?: MelodyneRegion[]): string {
     .join(',');
 }
 
+/**
+ * Détermine si un rendu audio TD-PSOLA est réellement requis.
+ * En mode `'natural_synth_match'` (défaut), retourne `false` lorsque `Voix === 0 %`
+ * (aucun `melodynePullPct > 0` ni région active) et `transpositionSemitones === 0`,
+ * préservant la voix brute 100 % bit-exacte intacte.
+ */
 export function hasActiveMelodyneRenderWork(
   vocalTuningCents: number | undefined,
   regions: MelodyneRegion[],
-  allSteps: VocalStepData[]
+  allSteps: VocalStepData[],
+  voiceTuningRenderMode: VoiceTuningRenderMode = DEFAULT_VOICE_TUNING_RENDER_MODE,
+  transpositionSemitones = 0
 ): boolean {
   const hasRegionActive = regions.some(
     (r) =>
@@ -59,12 +69,19 @@ export function hasActiveMelodyneRenderWork(
   if (hasBrickPull) {
     return true;
   }
-  return Math.abs(sanitizeVocalTuningCents(vocalTuningCents)) >= 3;
+  if (Math.round(transpositionSemitones) !== 0) {
+    return true;
+  }
+  if (voiceTuningRenderMode === 'tune_voice_to_ref') {
+    return Math.abs(sanitizeVocalTuningCents(vocalTuningCents)) >= 3;
+  }
+  return false;
 }
 
 export function buildMelodyneRenderSignature(params: MelodyneRenderSignatureParams): string {
   const patternId = params.patternId || 'default';
   const effTuningCents = sanitizeVocalTuningCents(params.vocalTuningCents);
+  const renderMode = params.voiceTuningRenderMode ?? DEFAULT_VOICE_TUNING_RENDER_MODE;
   const transposition = Math.round(params.transpositionSemitones ?? 0);
   const refHz = Math.round((params.referencePitchHz ?? 440) * 10);
   const grid = [
@@ -91,6 +108,7 @@ export function buildMelodyneRenderSignature(params: MelodyneRenderSignaturePara
     params.rawPcmLength,
     params.sampleRate,
     effTuningCents,
+    renderMode,
     transposition,
     refHz,
     grid,

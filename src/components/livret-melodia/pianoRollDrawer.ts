@@ -5,6 +5,8 @@
  */
 import type { PitchCurvePoint, VocalStepData } from '../../types/vocalPack.types';
 import type { PatternHarmonyGrid } from '../../types/harmony.types';
+import type { ScaleType } from '../../audio/scaleQuantizer';
+import { shouldPreferFlatsForScale } from '../../utils/enharmonicNoteFormatter';
 import { isBeatTriplet } from '../../utils/tripletBeatHelper';
 import { isVoicedPitchPoint } from '../../audio/pitchCurveCleaner';
 import { drawPianoRollRows } from './pianoRollRowsDrawer';
@@ -24,6 +26,7 @@ export interface DrawGridOptions {
   activePullDragRootIdx?: number | null;
   harmonyGrid?: PatternHarmonyGrid; pitchShiftSemitones?: number;
   allowedPitchClasses?: Set<number> | number[] | null; rootPitchClass?: number | null; tonic?: string;
+  scaleType?: ScaleType; preferFlats?: boolean;
   foldNotesView?: boolean;
 }
 
@@ -106,9 +109,11 @@ export function drawPianoRollGrid(ctx: CanvasRenderingContext2D, opts: DrawGridO
     drawFoldedRhythmBricks(ctx, allSteps, stepW, height, selectedStepIdx);
   } else {
     const isTopHandleHovered = opts.smartHover?.zone === 'variaudio_top';
+    const preferFlats = opts.preferFlats ?? shouldPreferFlatsForScale(rootPitchClass ?? tonic, opts.scaleType);
     drawPianoRollBricks({
       ctx, allSteps, stepW, minMidi, maxMidi, rowHeight, selectedStepIdx,
       hoveredBrickRootIdx, isTopHandleHovered, activePullDragRootIdx: opts.activePullDragRootIdx,
+      preferFlats,
     });
     drawDualMelodynePitchCurves({
       ctx, allSteps, pitchCurve, rawPitchCurve: opts.rawPitchCurve, regions: opts.regions,

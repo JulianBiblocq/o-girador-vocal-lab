@@ -81,6 +81,7 @@ export function createDefaultToadaProject(): ToadaProject {
       { slotId: 'slot-2', puxadorPatternId: null, coroPatternId: p2.id },
     ],
     activePatternId: p1.id,
+    voiceTuningRenderMode: 'natural_synth_match',
     sequenciadorExportMode: 'rhythm_only',
   };
 }

@@ -4,6 +4,7 @@
  * Résolution locale par brique (0..100%), transitions Hermite 25 ms et protection intégrale des consonnes (< 130 lignes).
  */
 import type { PitchCurvePoint, VocalStepData, MelodyneRegion } from '../types/vocalPack.types';
+import type { VoiceTuningRenderMode } from '../types/toadaProject.types';
 import { getStepTimeWindowSec, findLastTiedStepIndex } from '../utils/tripletBeatHelper';
 import { isVoicedPitchPoint } from './pitchCurveCleaner';
 import {
@@ -18,6 +19,7 @@ export { foldOctaveDistance };
 
 export interface MelodyneGlobalTuningOptions {
   vocalTuningCents?: number;
+  voiceTuningRenderMode?: VoiceTuningRenderMode;
   transpositionSemitones?: number;
   referencePitchHz?: number;
 }
@@ -133,13 +135,15 @@ export function correctAudioPitchWithMelodyne(
     : rawPitchCurve;
   const cents = sanitizeVocalTuningCents(globalOpts?.vocalTuningCents);
   const tuningSt = Math.abs(cents) >= 3 ? cents / 100 : 0;
-  const constShiftSt = tuningSt + (globalOpts?.transpositionSemitones ?? 0);
+  const audioTuningSt = globalOpts?.voiceTuningRenderMode === 'natural_synth_match' ? 0 : tuningSt;
+  const constShiftSt = audioTuningSt + (globalOpts?.transpositionSemitones ?? 0);
   const hasConstShift = Math.abs(constShiftSt) >= 0.025;
   const activeRegions = [...buildBrickVariAudioRegions(allSteps, totalDurationSec, tGridStart, gridDur), ...(regions || [])].filter(isRegionActive);
   if (!activeRegions.length && !hasConstShift) return new Float32Array(rawAudio);
   const tunedAudioCurve = shiftPitchCurveBySemitones(audioCurve, tuningSt);
   const bricks = precomputedBricks ?? buildNoteBrickSpans(allSteps, tunedAudioCurve, totalDurationSec, tGridStart, gridDur);
-  const analysis = precomputedAnalysis ?? analyzeVoicingAndEpochs(rawAudio, sampleRate, audioCurve, bricks, globalOpts?.referencePitchHz);
+  const epochBricks = hasConstShift ? [] : bricks;
+  const analysis = precomputedAnalysis ?? analyzeVoicingAndEpochs(rawAudio, sampleRate, audioCurve, epochBricks, globalOpts?.referencePitchHz);
   const regionMeta = activeRegions.map((r) => ({
     r,
     hasPrev: activeRegions.some((o) => o !== r && Math.abs(o.endSec - r.startSec) <= 0.035),

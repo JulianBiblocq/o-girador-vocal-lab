@@ -5,6 +5,7 @@
 import React, { useEffect, useRef, useCallback, useState } from 'react';
 import type { PitchCurvePoint, VocalStepData } from '../../types/vocalPack.types';
 import type { PatternHarmonyGrid } from '../../types/harmony.types';
+import type { ScaleType } from '../../audio/scaleQuantizer';
 import { drawPianoRollGrid } from './pianoRollDrawer';
 import { findBrickRange, moveBrick, glueBrickToNext, splitTieAtStep, eraseBrick, createSingleNote, setBrickMelodynePullPct, type PianoRollTool } from './pianoRollInteractions';
 import { resizeBrickRightEdge } from './pianoRollBrickInteractions';
@@ -20,23 +21,23 @@ export interface PianoRollCanvasProps {
   getPlayheadSec?: () => number; onOpenContextMenu: (x: number, y: number) => void; onUpdateSteps: (newSteps: VocalStepData[], commit?: boolean) => void;
   onPlayNotePreview: (midi: number, durationSec?: number) => void; onOpenTextInput: (stepIndex: number, rect: { x: number; y: number; w: number; h: number }) => void;
   onSelectStep?: (idx: number | null) => void; onBrickMoved?: (rootIdx: number, newSteps: VocalStepData[]) => void; onHoverMidiChange?: (midi: number | null) => void;
-  harmonyGrid?: PatternHarmonyGrid; pitchShiftSemitones?: number; allowedPitchClasses?: Set<number> | null; tonic?: string; rootPitchClass?: number | null; readOnly?: boolean; foldNotesView?: boolean;
+  harmonyGrid?: PatternHarmonyGrid; pitchShiftSemitones?: number; allowedPitchClasses?: Set<number> | null; tonic?: string; scaleType?: ScaleType; rootPitchClass?: number | null; preferFlats?: boolean; readOnly?: boolean; foldNotesView?: boolean;
 }
 export const PianoRollCanvas: React.FC<PianoRollCanvasProps> = (p) => {
   const canvasRef = useRef<HTMLCanvasElement>(null), dragRef = useRef<any>(null), smartHoverRef = useRef<SmartToolHoverState | null>(null);
-  const [themeTick, setThemeTick] = useState(0), [hoveredBrickRootIdx, setHoveredBrickRootIdx] = useState<number | null>(null);
+  const [hoveredBrickRootIdx, setHoveredBrickRootIdx] = useState<number | null>(null);
   const [activePullDragRootIdx, setActivePullDragRootIdx] = useState<number | null>(null), [hoverCursor, setHoverCursor] = useState<string | null>(null);
-  useEffect(() => {
-    const obs = new MutationObserver(() => setThemeTick((t) => t + 1));
-    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] }); return () => obs.disconnect();
-  }, []);
   const draw = useCallback(() => {
     const canvas = canvasRef.current; if (!canvas || p.width <= 0 || p.height <= 0) return;
     const dpr = window.devicePixelRatio || 1;
     if (canvas.width !== p.width * dpr || canvas.height !== p.height * dpr) { canvas.width = p.width * dpr; canvas.height = p.height * dpr; }
     const ctx = canvas.getContext('2d'); if (!ctx) return;
     drawPianoRollGrid(ctx, { ...p, dpr, hoveredBrickRootIdx, activePullDragRootIdx, smartHover: p.activeTool === 'pointer' && !p.readOnly ? smartHoverRef.current : null, playheadSec: p.isPlaying && p.getPlayheadSec ? p.getPlayheadSec() : -1 });
-  }, [p, themeTick, hoveredBrickRootIdx, activePullDragRootIdx]);
+  }, [p, hoveredBrickRootIdx, activePullDragRootIdx]);
+  useEffect(() => {
+    const obs = new MutationObserver(() => draw());
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] }); return () => obs.disconnect();
+  }, [draw]);
   useEffect(() => {
     draw(); if (!p.isPlaying) return;
     let animId = requestAnimationFrame(function tick() { draw(); animId = requestAnimationFrame(tick); }); return () => cancelAnimationFrame(animId);

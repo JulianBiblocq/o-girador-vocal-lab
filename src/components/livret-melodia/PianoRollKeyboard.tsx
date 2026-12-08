@@ -4,14 +4,9 @@
  * avec chaque rangée de brique MIDI, la courbe verte et indicateur rouge hors-gamme (< 105 lignes).
  */
 import React from 'react';
-import { midiToNoteName } from '../../utils/noteUtils';
-import { getTonicSemitone } from '../../audio/scaleQuantizer';
-
-export const KEYBOARD_WIDTH = 64;
-
-export function midiToRowY(midi: number, maxMidi: number, rowHeight: number): number {
-  return (maxMidi - midi) * rowHeight;
-}
+import { formatMidiNoteLabel, shouldPreferFlatsForScale } from '../../utils/enharmonicNoteFormatter';
+import { getTonicSemitone, type ScaleType } from '../../audio/scaleQuantizer';
+import { KEYBOARD_WIDTH, midiToRowY } from './pianoRollKeyboardMetrics';
 
 interface PianoRollKeyboardProps {
   minMidi: number;
@@ -19,7 +14,9 @@ interface PianoRollKeyboardProps {
   rowHeight: number;
   allowedPitchClasses?: Set<number> | number[] | null;
   tonic?: string;
+  scaleType?: ScaleType;
   rootPitchClass?: number | null;
+  preferFlats?: boolean;
   onPlayNote: (midi: number) => void;
 }
 
@@ -31,12 +28,13 @@ export const PianoRollKeyboard: React.FC<PianoRollKeyboardProps> = ({
   rowHeight,
   allowedPitchClasses,
   tonic,
+  scaleType,
   rootPitchClass,
+  preferFlats: preferFlatsProp,
   onPlayNote,
 }) => {
   const totalRows = Math.max(1, maxMidi - minMidi + 1);
   const totalHeight = totalRows * rowHeight;
-  const rows: React.ReactNode[] = [];
 
   const allowedArr = allowedPitchClasses instanceof Set
     ? Array.from(allowedPitchClasses)
@@ -45,18 +43,20 @@ export const PianoRollKeyboard: React.FC<PianoRollKeyboardProps> = ({
   const scaleRootPc = rootPitchClass !== undefined && rootPitchClass !== null
     ? ((rootPitchClass % 12) + 12) % 12
     : (tonic ? getTonicSemitone(tonic) : null);
+  const preferFlats = preferFlatsProp ?? shouldPreferFlatsForScale(scaleRootPc ?? tonic, scaleType);
+  const midiRows = Array.from({ length: totalRows }, (_, idx) => maxMidi - idx);
 
-  for (let midi = maxMidi; midi >= minMidi; midi--) {
+  const rows = midiRows.map((midi) => {
     const semitone = ((midi % 12) + 12) % 12;
     const isBlack = BLACK_SEMITONES.has(semitone);
-    const noteName = midiToNoteName(midi);
+    const noteName = formatMidiNoteLabel(midi, preferFlats);
     const isC = semitone === 0;
     const inScale = !hasScaleLock || allowedArr.includes(semitone);
     const isTonic = hasScaleLock && scaleRootPc !== null && semitone === scaleRootPc;
     const y = midiToRowY(midi, maxMidi, rowHeight);
 
     if (!inScale) {
-      rows.push(
+      return (
         <div
           key={midi}
           style={{ top: `${y}px`, height: `${rowHeight}px` }}
@@ -74,8 +74,9 @@ export const PianoRollKeyboard: React.FC<PianoRollKeyboardProps> = ({
           </span>
         </div>
       );
-    } else if (isBlack) {
-      rows.push(
+    }
+    if (isBlack) {
+      return (
         <div
           key={midi}
           style={{ top: `${y}px`, height: `${rowHeight}px` }}
@@ -90,32 +91,31 @@ export const PianoRollKeyboard: React.FC<PianoRollKeyboardProps> = ({
           </span>
         </div>
       );
-    } else {
-      rows.push(
-        <div
-          key={midi}
-          style={{ top: `${y}px`, height: `${rowHeight}px` }}
-          onClick={() => onPlayNote(midi)}
-          title={`Note ${noteName}`}
-          className={`absolute left-0 right-0 box-border cursor-pointer select-none flex items-center justify-end pr-1.5 border-b border-[#3e2723] transition-colors ${
-            isTonic
-              ? 'bg-[#d1fae5] dark:bg-[#c7d6cc] border-l-4 border-l-[#10b981]'
-              : isC
-              ? 'bg-[#efe4cc] dark:bg-[#dfd2c0] border-l-4 border-l-[#9a3412]'
-              : 'bg-[#f4ecd8] dark:bg-[#d6c7b2]'
-          } hover:brightness-95`}
-        >
-          <span
-            className={`text-[11px] leading-none font-mono font-bold tracking-tight ${
-              isTonic ? 'text-[#065f46] font-black' : isC ? 'text-[#9a3412] font-black' : 'text-[#1a1a1a]'
-            }`}
-          >
-            {noteName}
-          </span>
-        </div>
-      );
     }
-  }
+    return (
+      <div
+        key={midi}
+        style={{ top: `${y}px`, height: `${rowHeight}px` }}
+        onClick={() => onPlayNote(midi)}
+        title={`Note ${noteName}`}
+        className={`absolute left-0 right-0 box-border cursor-pointer select-none flex items-center justify-end pr-1.5 border-b border-[#3e2723] transition-colors ${
+          isTonic
+            ? 'bg-[#d1fae5] dark:bg-[#c7d6cc] border-l-4 border-l-[#10b981]'
+            : isC
+            ? 'bg-[#efe4cc] dark:bg-[#dfd2c0] border-l-4 border-l-[#9a3412]'
+            : 'bg-[#f4ecd8] dark:bg-[#d6c7b2]'
+        } hover:brightness-95`}
+      >
+        <span
+          className={`text-[11px] leading-none font-mono font-bold tracking-tight ${
+            isTonic ? 'text-[#065f46] font-black' : isC ? 'text-[#9a3412] font-black' : 'text-[#1a1a1a]'
+          }`}
+        >
+          {noteName}
+        </span>
+      </div>
+    );
+  });
 
   return (
     <div

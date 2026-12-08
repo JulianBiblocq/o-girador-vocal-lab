@@ -4,6 +4,8 @@
  */
 import type { VocalStepData } from '../types/vocalPack.types';
 import type { PatternHarmonyGrid, HarmonyConfig } from '../types/harmony.types';
+import type { VoiceTuningRenderMode } from '../types/toadaProject.types';
+import { resolveSynthDetuneCents } from '../utils/projectExtractionOptions';
 import { getSharedAudioContext, setSharedSinkId, registerAudioKillSwitch, stopAllActiveAudioEngines } from './sharedAudioContext';
 import { playSingleSynthNote, scheduleMelodySteps, type SynthScheduledNode } from './synthVoiceHelper';
 import { getStepTimeWindowSec } from '../utils/tripletBeatHelper';
@@ -19,6 +21,7 @@ export interface MelodicPlayOptions {
   allSteps: VocalStepData[]; bpm: number; beatsPerMeasure: number;
   playMode: MelodicPlayMode; clickEnabled: boolean;
   hasAnacrusis?: boolean; t1OffsetSec?: number; pitchShiftSemitones?: number; referencePitchHz?: number;
+  vocalTuningCents?: number; voiceTuningRenderMode?: VoiceTuningRenderMode;
   seekStartSec?: number; outputDeviceId?: string;
   harmonyGrid?: PatternHarmonyGrid; harmonyConfig?: HarmonyConfig;
   measuresCount?: number; onEnded?: () => void;
@@ -32,6 +35,16 @@ export class MelodicPreviewPlayer {
   private isPlaying = false; private playbackContextStartTime = 0; private totalDuration = 0;
   private seekStartSec = 0; private playRemainingDuration = 0; private stopTimerId: number | null = null;
   private referencePitchHz?: number;
+  private synthDetuneCents = 0;
+
+  public setSynthTuning(
+    referencePitchHz?: number,
+    vocalTuningCents?: number,
+    voiceTuningRenderMode?: VoiceTuningRenderMode
+  ): void {
+    this.referencePitchHz = referencePitchHz;
+    this.synthDetuneCents = resolveSynthDetuneCents(vocalTuningCents, voiceTuningRenderMode);
+  }
 
   public async play(options: MelodicPlayOptions): Promise<void> {
     this.stop();
@@ -40,8 +53,10 @@ export class MelodicPreviewPlayer {
     this.ctx = await getSharedAudioContext();
     if (options.outputDeviceId) await setSharedSinkId(options.outputDeviceId);
 
-    const { cleanPCM, sampleRate, totalDurationSec, allSteps, bpm, beatsPerMeasure, playMode, clickEnabled, pitchShiftSemitones, referencePitchHz, onEnded } = options;
+    const { cleanPCM, sampleRate, totalDurationSec, allSteps, bpm, beatsPerMeasure, playMode, clickEnabled, pitchShiftSemitones, referencePitchHz, vocalTuningCents, voiceTuningRenderMode, onEnded } = options;
+    const synthDetuneCents = resolveSynthDetuneCents(vocalTuningCents, voiceTuningRenderMode);
     this.referencePitchHz = referencePitchHz;
+    this.synthDetuneCents = synthDetuneCents;
     this.totalDuration = totalDurationSec;
     this.seekStartSec = Math.max(0, Math.min(totalDurationSec - 0.05, options.seekStartSec || 0));
     this.playRemainingDuration = totalDurationSec - this.seekStartSec;
@@ -63,12 +78,13 @@ export class MelodicPreviewPlayer {
     const effectiveSteps = (pitchShiftSemitones && pitchShiftSemitones !== 0)
       ? allSteps.map((s) => (s.active && (s.midiNumber ?? 0) > 0 && s.note !== '───') ? { ...s, midiNumber: (s.midiNumber ?? 60) + pitchShiftSemitones } : s)
       : allSteps;
-    this.synthNodes = scheduleMelodySteps(this.ctx, this.synthGainNode, effectiveSteps, stepDuration, now, this.seekStartSec, startOffsetSec, referencePitchHz);
+    this.synthNodes = scheduleMelodySteps(this.ctx, this.synthGainNode, effectiveSteps, stepDuration, now, this.seekStartSec, startOffsetSec, referencePitchHz, synthDetuneCents);
 
     if (options.harmonyConfig?.enabled && options.harmonyGrid) {
       this.harmonyEngine.schedule(this.ctx, this.ctx.destination, {
         grid: options.harmonyGrid, bpm, beatsPerMeasure, measuresCount: options.measuresCount || 2,
         startTime: now, totalDurationSec, hasAnacrusis: options.hasAnacrusis, t1OffsetSec: t1, pitchShiftSemitones,
+        referencePitchHz, vocalTuningCents, voiceTuningRenderMode, detuneCents: synthDetuneCents,
         profile: options.harmonyConfig.profile, volume: options.harmonyConfig.volume,
         muteBass: options.harmonyConfig.muteBass, seekStartSec: this.seekStartSec,
       });
@@ -87,9 +103,17 @@ export class MelodicPreviewPlayer {
   }
 
   public setPlayMode(mode: MelodicPlayMode, clickEnabled = true): void { this.applyGains(mode, clickEnabled); }
-  public async playNotePreview(midi: number, referencePitchHz?: number, durationSec = 0.18): Promise<void> {
+  public async playNotePreview(midi: number, referencePitchHz?: number, durationSec = 0.18, detuneCents?: number): Promise<void> {
     const ctx = await getSharedAudioContext();
-    playSingleSynthNote(ctx, ctx.destination, midi, ctx.currentTime, durationSec, referencePitchHz ?? this.referencePitchHz);
+    playSingleSynthNote(
+      ctx,
+      ctx.destination,
+      midi,
+      ctx.currentTime,
+      durationSec,
+      referencePitchHz ?? this.referencePitchHz,
+      detuneCents ?? this.synthDetuneCents
+    );
   }
 
   public updateVoiceBuffer(newPCM: Float32Array, sampleRate: number): void {
