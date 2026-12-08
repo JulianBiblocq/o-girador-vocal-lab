@@ -14,7 +14,9 @@ export function resolvePatternMeasuresCount(pat: VocalPatternItem | undefined, b
     pat.timeAnchors,
     beatsPerMeasure,
     pat.hasAnacrusis === false,
-    pat.assignedLyricsText
+    pat.assignedLyricsText,
+    undefined,
+    pat.grammarVersion ?? 2
   );
   const isThetic = Boolean(anchors?.length && anchors[0].beat === 1 && anchors[0].measureOffset === 0);
   return computeMeasuresCountFromAnchors(anchors, isThetic ? false : pat.hasAnacrusis !== false, pat.measuresCount ?? 1);
@@ -104,7 +106,9 @@ export function refineMasterT1ByMultiPhrasePCenter(params: {
         pat.timeAnchors,
         beatsPerMeasure,
         pat.hasAnacrusis === false,
-        pat.assignedLyricsText
+        pat.assignedLyricsText,
+        undefined,
+        pat.grammarVersion ?? 2
       ) ?? [];
     const isThetic = Boolean(anchors.length && anchors[0].beat === 1 && anchors[0].measureOffset === 0);
     const hasAna = isThetic ? false : pat.hasAnacrusis !== false;

@@ -54,6 +54,7 @@ export interface VocalPatternItem {
   id: string;
   cardIndex?: number;
   rawLineCode?: string;
+  grammarVersion?: number;
   name: string;
   role: VocalRole;
   measuresCount: 1 | 2 | 3 | 4;

@@ -64,8 +64,15 @@ export function commitRecordedTakeNonBlocking(params: CommitRecordedTakeParams):
     : rawCapturedPcm;
 
   const finalTotalSec = isPunchIn && existingRec ? existingRec.pcm.length / sr : totalRecordedSec;
+  const grammarVersion = activePattern.grammarVersion ?? params.project?.grammarVersion ?? 2;
   const freshAnchors = resolveFreshTimeAnchors(
-    activePattern.rawLineCode, activePattern.timeAnchors, beatsPerMeasure, !hasAnacrusis, activePattern.assignedLyricsText, params.rawTxtCode
+    activePattern.rawLineCode,
+    activePattern.timeAnchors,
+    beatsPerMeasure,
+    !hasAnacrusis,
+    activePattern.assignedLyricsText,
+    params.rawTxtCode,
+    grammarVersion
   );
   const snappedT1 = isPunchIn && existingRec?.t1OffsetSec !== undefined
     ? existingRec.t1OffsetSec

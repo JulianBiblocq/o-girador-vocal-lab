@@ -111,7 +111,7 @@ export function convertVocalPaperScanToProject(
       isMidiInitialized: true, midiLocked: true, stepStatus: { recorded: false, trimmed: false, rhythmValidated: true, notesValidated: Boolean(!block.rhythmOnlyMode || combined), variantsReady: false },
     });
     pat.rawLineCode = buildOrganizadorLineFromSteps(pat, { isTutti });
-    pat.timeAnchors = extractTimeAnchors(pat.rawLineCode.replace(/^\*+|\*+$/g, ''), 4, !hasAnacrusis).timeAnchors;
+    pat.timeAnchors = extractTimeAnchors(pat.rawLineCode.replace(/^\*+|\*+$/g, ''), 4, !hasAnacrusis, 2).timeAnchors;
     createdPatterns.push(pat); roleInstanceMap.set(key, pat); return pat;
   };
 

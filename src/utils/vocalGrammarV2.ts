@@ -37,8 +37,13 @@ function normalizeSingleV1Line(rawLine: string, mainSteps?: Array<{ active?: boo
   const mask = line.replace(/<[^>]*>|\[[^\]]*\]/g, (m) => '\u0000'.repeat(m.length));
   if (!mask.includes('_')) return line;
 
-  let firstLetter = -1, lastLetter = -1;
-  for (let i = 0; i < mask.length; i++) if (/\p{L}/u.test(mask[i])) { if (firstLetter < 0) firstLetter = i; lastLetter = i; }
+  let firstLetter = -1;
+  for (let i = 0; i < mask.length; i++) {
+    if (/\p{L}/u.test(mask[i])) {
+      firstLetter = i;
+      break;
+    }
+  }
   const anchors: Array<{ idx: number; end: number; mIdx: number; beat: number }> = [];
   let m: RegExpExecArray | null, mIdx = 0, prevBeat: number | null = null, prevMTag: string | null = null;
   BEAT_TAG_RE.lastIndex = 0;
@@ -49,11 +54,6 @@ function normalizeSingleV1Line(rawLine: string, mainSteps?: Array<{ active?: boo
     if (m[2] !== '+') prevBeat = beat;
     anchors.push({ idx: m.index, end: m.index + m[0].length, mIdx, beat });
   }
-  const measureHasLetters = new Map<number, boolean>();
-  anchors.forEach((a, k) => {
-    const seg = mask.slice(a.end, k + 1 < anchors.length ? anchors[k + 1].idx : line.length);
-    if (/\p{L}/u.test(seg) || (k === 0 && /\p{L}/u.test(mask.slice(0, a.idx)))) measureHasLetters.set(a.mIdx, true);
-  });
 
   const chars = line.split('');
   for (let i = 0; i < mask.length; i++) {
@@ -65,8 +65,11 @@ function normalizeSingleV1Line(rawLine: string, mainSteps?: Array<{ active?: boo
     const packActive = mainSteps && stepIdx >= 0 && stepIdx < mainSteps.length ? mainSteps[stepIdx]?.active : undefined;
     if (packActive === false) { chars[i] = '0'; continue; }
     if (packActive === true && firstLetter >= 0 && i >= firstLetter) continue;
-    if (firstLetter < 0 || (i < firstLetter && !(slashInfo.isLinkedMeasureLine && gluedR))) { chars[i] = '0'; continue; }
-    if ((gov && !measureHasLetters.get(gov.mIdx) && !gluedL) || (i > lastLetter && !gluedL)) chars[i] = '0';
+    // Seuls les `_` antérieurs à la première lettre chantée (ou d'une ligne sans lettre) deviennent des silences initiaux `'0'`.
+    // Après la première syllabe chantée, tout `_` (y compris sur les temps/mesures suivantes) reste une tenue vocale (`isSustainedHold`).
+    if (firstLetter < 0 || (i < firstLetter && !(slashInfo.isLinkedMeasureLine && gluedR))) {
+      chars[i] = '0';
+    }
   }
   return chars.join('');
 }

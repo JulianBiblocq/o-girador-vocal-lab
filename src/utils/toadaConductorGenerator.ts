@@ -33,6 +33,7 @@ export function generateToadaFromSheet(project: ToadaProject, parsed: ParsedToad
   );
 
   const globalHarmony = parsed.docMeta?.globalHarmonyGrid || parsed.docMeta?.harmonyGrid || project.globalHarmonyGrid;
+  const resolvedGrammarVersion = parsed.docMeta?.grammarVersion ?? project.grammarVersion;
   const generated: ToadaProject = {
     ...project,
     id: resolvedId,
@@ -40,6 +41,7 @@ export function generateToadaFromSheet(project: ToadaProject, parsed: ParsedToad
     title: parsed.docMeta?.titre || project.title,
     bpm: targetBpm,
     timeSignature: (parsed.docMeta?.signature as any) || project.timeSignature,
+    ...(resolvedGrammarVersion !== undefined ? { grammarVersion: resolvedGrammarVersion } : {}),
     patterns: newPatterns.length > 0 ? newPatterns : project.patterns,
     slots: newSlots.length > 0 ? newSlots : project.slots,
     activePatternId: newPatterns[0]?.id || project.activePatternId,
@@ -67,6 +69,9 @@ export function generateToadaFromSheet(project: ToadaProject, parsed: ParsedToad
   generated.patterns.forEach((p) => {
     p.baseBpm = targetBpm;
     p.bpm = targetBpm;
+    if (resolvedGrammarVersion !== undefined && p.grammarVersion === undefined) {
+      p.grammarVersion = resolvedGrammarVersion;
+    }
     if (globalHarmony && !p.harmonyGrid?.measures?.length) p.harmonyGrid = globalHarmony;
   });
   return generated;

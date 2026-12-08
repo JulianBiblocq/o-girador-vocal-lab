@@ -128,7 +128,16 @@ export function findVocalTailExtinctionSec(boundaryT1Sec: number, beatDur: numbe
 export function findOptimalMasterGridOffsetSec(pcm: Float32Array | null | undefined, sampleRate: number, bpm: number, patterns: VocalPatternItem[], defaultRole: VocalRole, initialOffsetSec = 0.1): number {
   if (!pcm || pcm.length === 0 || sampleRate <= 0 || patterns.length === 0) return initialOffsetSec;
   const beatDur = 60 / (bpm || 88), measureDur = beatDur * 4, rolePats = patterns.filter((p) => p.role === (defaultRole === 'coro' ? 'coro' : 'puxador')), firstPat = rolePats[0] || patterns[0];
-  const hasAna = firstPat.hasAnacrusis !== false, anchors = resolveFreshTimeAnchors(firstPat.rawLineCode, firstPat.timeAnchors, 4, !hasAna, firstPat.assignedLyricsText);
+  const hasAna = firstPat.hasAnacrusis !== false;
+  const anchors = resolveFreshTimeAnchors(
+    firstPat.rawLineCode,
+    firstPat.timeAnchors,
+    4,
+    !hasAna,
+    firstPat.assignedLyricsText,
+    undefined,
+    firstPat.grammarVersion ?? 2
+  );
   const { firstVocalOffsetBeats } = computePatternVocalOffsetsBeats(anchors, hasAna, 4, firstPat.measuresCount ?? 1);
   let bestOff = initialOffsetSec, bestScore = -Infinity;
   for (let d = -0.35; d <= 0.35; d += 0.015) {

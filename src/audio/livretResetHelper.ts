@@ -32,6 +32,7 @@ export interface ResetLivret1Params {
   vocalBounds?: Partial<EffectiveVocalBounds>;
   referencePitchHz?: number;
   rawTxtCode?: string;
+  grammarVersion?: number;
   hardwareLatencyMs?: number;
   grooveOffsetSec?: number;
   alphaRubato?: number;
@@ -92,7 +93,8 @@ export function resetLivret1MelodicData(params: ResetLivret1Params): ResetLivret
     beatsPerMeasure,
     !hasAnacrusis,
     activePattern.assignedLyricsText,
-    rawTxtCode
+    rawTxtCode,
+    activePattern.grammarVersion ?? params.grammarVersion ?? 2
   );
   const recObj =
     activePattern.recordingResult ??

@@ -56,7 +56,16 @@ export async function hydratePatternWithRecoveryTake(
 
   const trimStartSec = 0, trimEndSec = durationSec;
   const beatResolutions = pattern.pack?.metadata.beatResolutions || getDefaultBeatResolutions(project.timeSignature);
-  const freshAnchors = resolveFreshTimeAnchors(pattern.rawLineCode, pattern.timeAnchors, beatsPerMeasure, !hasAnacrusis, pattern.assignedLyricsText);
+  const grammarVersion = pattern.grammarVersion ?? project.grammarVersion ?? 2;
+  const freshAnchors = resolveFreshTimeAnchors(
+    pattern.rawLineCode,
+    pattern.timeAnchors,
+    beatsPerMeasure,
+    !hasAnacrusis,
+    pattern.assignedLyricsText,
+    undefined,
+    grammarVersion
+  );
   const opts = resolveProjectExtractionOptions(project, pattern);
   const melodic = await extractMelodicDataInWorker({
     rawPCM: pcm, sampleRate, bpm, timeSignature: project.timeSignature, measuresCount: pattern.measuresCount,

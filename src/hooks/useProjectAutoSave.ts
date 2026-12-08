@@ -28,7 +28,9 @@ export function useProjectAutoSave(
   const hasPendingRef = useRef(false);
   const lastSummarySigRef = useRef<string>('');
 
-  latestProjectRef.current = project;
+  useEffect(() => {
+    latestProjectRef.current = project;
+  }, [project]);
 
   // 1. Restauration initiale depuis IndexedDB (sauf si un deep-link URL est actif)
   useEffect(() => {
@@ -44,7 +46,16 @@ export function useProjectAutoSave(
       if (isMounted && saved && saved.patterns && saved.patterns.length > 0) {
         const bpmCount = getBeatsPerMeasure(saved.timeSignature);
         const hydratedPatterns = saved.patterns.map((pat) => {
-          const timeAnchors = resolveFreshTimeAnchors(pat.rawLineCode, pat.timeAnchors, bpmCount, pat.hasAnacrusis === false, pat.assignedLyricsText, extractProjectRawLyricsSource(saved, pat));
+          const grammarVersion = pat.grammarVersion ?? saved.grammarVersion ?? 2;
+          const timeAnchors = resolveFreshTimeAnchors(
+            pat.rawLineCode,
+            pat.timeAnchors,
+            bpmCount,
+            pat.hasAnacrusis === false,
+            pat.assignedLyricsText,
+            extractProjectRawLyricsSource(saved, pat),
+            grammarVersion
+          );
           const isThetic = Boolean(timeAnchors?.length && timeAnchors[0].beat === 1 && timeAnchors[0].measureOffset === 0);
           const measuresCount = computeMeasuresCountFromAnchors(timeAnchors, isThetic ? false : pat.hasAnacrusis !== false, pat.measuresCount ?? 1);
           return { ...pat, timeAnchors, measuresCount };

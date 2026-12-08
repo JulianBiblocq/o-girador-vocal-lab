@@ -34,7 +34,16 @@ function buildVirginOrganizadorSteps(pat: VocalPatternItem, project: ToadaProjec
   const blank: VocalStepData[] = Array.from({ length: anacCount + mainCount }, (_, i) => ({
     stepIndex: i, active: false, note: '', midiNumber: null, velocity: 100, decay: 200, syllable: '',
   }));
-  const rawAnchors = resolveFreshTimeAnchors(pat.rawLineCode, pat.timeAnchors, beatsPerM, !hasAnac, pat.assignedLyricsText, extractProjectRawLyricsSource(project, pat));
+  const grammarVersion = pat.grammarVersion ?? project.grammarVersion ?? 2;
+  const rawAnchors = resolveFreshTimeAnchors(
+    pat.rawLineCode,
+    pat.timeAnchors,
+    beatsPerM,
+    !hasAnac,
+    pat.assignedLyricsText,
+    extractProjectRawLyricsSource(project, pat),
+    grammarVersion
+  );
   const hasLyricsOrAnchors = Boolean(rawAnchors?.length && (pat.assignedLyricsText?.trim() || rawAnchors.some((a) => a.syllables?.length || a.textSlice)));
   if (!hasLyricsOrAnchors || !rawAnchors) {
     return { anacrusisSteps: blank.slice(0, anacCount), mainSteps: blank.slice(anacCount).map((s, i) => ({ ...s, stepIndex: i })) };

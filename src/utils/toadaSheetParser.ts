@@ -13,12 +13,12 @@ import { getBeatsPerMeasure } from './musicalMath';
 import { parseVocalSlashTokens } from './vocalGrammarV2';
 
 export function parseRichTextLyricsAndPhonetics(
-  rawOriginal: string, rawPhonetic?: string, boldRole: VocalRole = 'puxador', signature = '4/4'
+  rawOriginal: string, rawPhonetic?: string, boldRole: VocalRole = 'puxador', signature = '4/4', grammarVersion = 1
 ): ParsedLyricsSegment[] {
   const { meta: hMeta, cleanLyricsText } = extractSheetHeaders(rawOriginal);
   const beatsPerMeasure = getBeatsPerMeasure((hMeta.signature || signature) as any);
   if (isOrganizadorStructureText(cleanLyricsText)) {
-    return parseOrganizadorToadaSegments(cleanLyricsText, rawPhonetic, boldRole, beatsPerMeasure);
+    return parseOrganizadorToadaSegments(cleanLyricsText, rawPhonetic, boldRole, beatsPerMeasure, grammarVersion);
   }
 
   const preprocessedLyrics = preprocessTwoLineLyrics(cleanLyricsText);
@@ -61,7 +61,7 @@ export function parseRichTextLyricsAndPhonetics(
     const isMixedLine = rawSegs.length > 1;
 
     rawSegs.forEach((seg, sIdx) => {
-      const dir = extractInlineLineDirectives(seg.text, beatsPerMeasure);
+      const dir = extractInlineLineDirectives(seg.text, beatsPerMeasure, grammarVersion);
 
       if (dir.sectionName) { currentSectionName = dir.sectionName; currentSectionBpm = dir.sectionBpm; }
       if (!dir.cleanText) return;
@@ -110,7 +110,7 @@ export function parseToadaDocument(doc: ToadaDocument, boldRole: VocalRole = 'pu
   };
 
   const phonStr = typeof doc.parolesPhonetiques === 'string' ? doc.parolesPhonetiques : undefined;
-  const segments = parseRichTextLyricsAndPhonetics(sourceLyrics, phonStr, boldRole, resolvedSig);
+  const segments = parseRichTextLyricsAndPhonetics(sourceLyrics, phonStr, boldRole, resolvedSig, doc.grammarVersion ?? 1);
 
   return { docMeta, segments };
 }

@@ -59,7 +59,16 @@ export const LivretMelodia: React.FC<LivretMelodiaProps> = (props) => {
     const beatResolutions = getDefaultBeatResolutions(project.timeSignature);
     const hasAnacrusis = activePattern.hasAnacrusis !== false;
     const rawT1 = activeVariant?.t1OffsetSec ?? activePattern.t1OffsetSec ?? activePattern.recordingResult?.t1OffsetSec;
-    const freshAnchors = resolveFreshTimeAnchors(activePattern.rawLineCode, activePattern.timeAnchors, beatsPerMeasure, !hasAnacrusis, activePattern.assignedLyricsText, extractProjectRawLyricsSource(project, activePattern));
+    const grammarVersion = activePattern.grammarVersion ?? project.grammarVersion ?? 2;
+    const freshAnchors = resolveFreshTimeAnchors(
+      activePattern.rawLineCode,
+      activePattern.timeAnchors,
+      beatsPerMeasure,
+      !hasAnacrusis,
+      activePattern.assignedLyricsText,
+      extractProjectRawLyricsSource(project, activePattern),
+      grammarVersion
+    );
     const extractionOpts = resolveProjectExtractionOptions(project, activePattern);
     const trimStartSec = activeVariant?.trimStartSec ?? activePattern.trimStartSec ?? 0;
     const trimEndSec = activeVariant?.trimEndSec ?? activePattern.trimEndSec ?? (resolvedPCM.length / sampleRate);

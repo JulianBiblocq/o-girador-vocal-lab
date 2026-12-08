@@ -42,6 +42,7 @@ export interface ExtractMelodicParams {
   vocalBounds?: Partial<EffectiveVocalBounds>;
   assignedLyricsText?: string;
   timeAnchors?: TimeAnchor[];
+  grammarVersion?: number;
   anacrusisSteps?: VocalStepData[];
   mainSteps?: VocalStepData[];
   lowCutEnabled?: boolean;
@@ -137,7 +138,9 @@ export function extractPatternMelodicData(params: ExtractMelodicParams): Extract
   const cleanT1OffsetSec = origin.canonicalT1Sec;
   const totalDurationSec = origin.totalDurationSec;
   const nominalRawT1 = getPatternT1OffsetSec(hasAnacrusis, origin.measureDurationSec, params.t1OffsetSec);
-  const effectiveAnchors = resolveFreshTimeAnchors(undefined, timeAnchors, beatsPerMeasure, !hasAnacrusis, assignedLyricsText);
+  const effectiveAnchors = resolveFreshTimeAnchors(
+    undefined, timeAnchors, beatsPerMeasure, !hasAnacrusis, assignedLyricsText, undefined, params.grammarVersion ?? 2
+  );
   const stepsPerBeat = beatResolutions[0] || 4;
 
   const rawTrimStart = Math.max(0, params.trimStartSec ?? 0);

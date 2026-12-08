@@ -74,7 +74,16 @@ function prepareBatchJobs(options: BatchAssignOptions) {
     const t1OffsetSec = Math.max(0, metricT1Sec - bufferStartSec), trimStartSec = Math.max(0, segment.startSec - bufferStartSec);
     const trimEndSec = Math.min(slicedPCM.length / sampleRate, Math.max(trimStartSec + 0.1, segment.endSec - bufferStartSec));
     const opts = resolveProjectExtractionOptions(workingProject, targetPattern);
-    const effectiveAnchors = resolveFreshTimeAnchors(targetPattern.rawLineCode, targetPattern.timeAnchors, beatsPerMeasure, !hasAnacrusis, targetPattern.assignedLyricsText);
+    const grammarVersion = targetPattern.grammarVersion ?? workingProject.grammarVersion ?? 2;
+    const effectiveAnchors = resolveFreshTimeAnchors(
+      targetPattern.rawLineCode,
+      targetPattern.timeAnchors,
+      beatsPerMeasure,
+      !hasAnacrusis,
+      targetPattern.assignedLyricsText,
+      undefined,
+      grammarVersion
+    );
     const analysisFingerprint = buildPatternAnalysisFingerprint({
       pcmLength: slicedPCM.length, t1OffsetSec, trimStartSec, trimEndSec, vocalBounds: opts.vocalBounds, referencePitchHz: opts.referencePitchHz,
     });

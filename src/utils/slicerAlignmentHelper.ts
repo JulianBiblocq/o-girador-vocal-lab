@@ -82,7 +82,16 @@ export function calculateInitialMasterGridOffsetSec(
 ): number {
   const beatDur = 60 / (bpm || 88), rolePats = patterns.filter((p) => p.role === (defaultRole === 'coro' ? 'coro' : 'puxador')), targetList = rolePats.length > 0 ? rolePats : patterns;
   if (targetList.length === 0 || !detected || detected.length === 0) return 0.1;
-  const firstPat = targetList[0], anchors = resolveFreshTimeAnchors(firstPat.rawLineCode, firstPat.timeAnchors, beatsPerMeasure, firstPat.hasAnacrusis === false, firstPat.assignedLyricsText);
+  const firstPat = targetList[0];
+  const anchors = resolveFreshTimeAnchors(
+    firstPat.rawLineCode,
+    firstPat.timeAnchors,
+    beatsPerMeasure,
+    firstPat.hasAnacrusis === false,
+    firstPat.assignedLyricsText,
+    undefined,
+    firstPat.grammarVersion ?? 2
+  );
   const isThetic = Boolean(anchors?.length && anchors[0].beat === 1 && anchors[0].measureOffset === 0), hasAna = isThetic ? false : firstPat.hasAnacrusis !== false;
   const { firstVocalOffsetBeats } = computePatternVocalOffsetsBeats(anchors, hasAna, beatsPerMeasure, computeMeasuresCountFromAnchors(anchors, hasAna, firstPat.measuresCount ?? 1));
   const initialGapMeasures = computeGapMeasuresInSlots(slots, patterns, null, firstPat.id), firstAudioOnsetSec = detected[0].onsetSec ?? detected[0].startSec ?? 0.8;
@@ -113,7 +122,15 @@ export function buildOrganizadorSlices(
   let prevT1 = effGridOffset, prevMCount = 0;
 
   targetList.forEach((pat, idx) => {
-    const anchors = resolveFreshTimeAnchors(pat.rawLineCode, pat.timeAnchors, 4, pat.hasAnacrusis === false, pat.assignedLyricsText);
+    const anchors = resolveFreshTimeAnchors(
+      pat.rawLineCode,
+      pat.timeAnchors,
+      4,
+      pat.hasAnacrusis === false,
+      pat.assignedLyricsText,
+      undefined,
+      pat.grammarVersion ?? 2
+    );
     const isThetic = Boolean(anchors?.length && anchors[0].beat === 1 && anchors[0].measureOffset === 0), hasAna = isThetic ? false : pat.hasAnacrusis !== false;
     const anacDur = hasAna ? (pat.anacrusisBeats ?? 2) * beatDur : 0, mCount = computeMeasuresCountFromAnchors(anchors, hasAna, pat.measuresCount ?? 1);
     const { firstVocalOffsetBeats, hasBoundaryExitAnchor } = computePatternVocalOffsetsBeats(anchors, hasAna, 4, mCount);

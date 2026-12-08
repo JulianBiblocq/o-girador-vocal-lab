@@ -249,6 +249,37 @@ console.log(`\n📋 PHRASE 3 — Trouxe a caixa, Trouxe o gonguê (phraseTuning 
 console.table(formatBricks(trouxePat));
 
 console.log(`\n📋 PHRASE 4 — A maraca e o tambor (phraseTuning = ${maracaPat.phraseTuningCents >= 0 ? '+' : ''}${maracaPat.phraseTuningCents}c) :`);
-console.table(formatBricks(maracaPat));
+const maracaBricks = formatBricks(maracaPat);
+console.table(maracaBricks);
+
+// Assertions Lot 8b sur les 7 phrases Puxador réelles
+assert.deepEqual(
+  maracaBricks.map((b) => b.syllable),
+  ['A', 'ma', 'ra', 'ca', "e'o", 'tam', 'bor'],
+  'Phrase #4 doit produire exactement A | ma | ra | ca | e\'o | tam | bor'
+);
+const maracaM2Ties = (maracaPat.mainSteps || []).slice(16, 32).filter((s) => s.active && s.isTie && s.note === '───');
+assert.equal(maracaM2Ties.length, 16, `bor doit être tenu sur les 16 pas de M2 (reçu ${maracaM2Ties.length})`);
+
+assert.ok(negroBricks.some((b) => b.syllable === "do'o"), 'Phrase #1 doit élider "do\'o"');
+assert.ok(
+  negroPat.mainSteps[8]?.isTie && negroPat.mainSteps[9]?.isTie && negroPat.mainSteps[10]?.isTie,
+  'Phrase #1 doit tenir zen sur M1•T3.1..T3.3 avant do\'o'
+);
+
+const maisPat = tunedProject.patterns.find((p) => p.name === 'Mais');
+const estrelaPat = tunedProject.patterns.find((p) => p.name === 'Estrela');
+const ePat = tunedProject.patterns.find((p) => p.name === 'É');
+const souPat = tunedProject.patterns.find((p) => p.name === 'Sou');
+
+assert.ok(formatBricks(maisPat).some((b) => b.syllable === 'baque'), 'Phrase #5 Mais doit conserver apocope "baque"');
+assert.ok(formatBricks(ePat).some((b) => b.syllable === 'baque'), 'Phrase #7 É doit conserver apocope "baque"');
+const estrelaSylls = formatBricks(estrelaPat).map((b) => b.syllable);
+const souSylls = formatBricks(souPat).map((b) => b.syllable);
+for (const forbidden of ['trela', 'lhante', 'Brilha', 'queiro']) {
+  assert.ok(!estrelaSylls.includes(forbidden), `Phrase #6 Estrela ne doit jamais fusionner "${forbidden}"`);
+  assert.ok(!souSylls.includes(forbidden), `Phrase #8 Sou ne doit jamais fusionner "${forbidden}"`);
+}
+console.log(`✅ Lot 8b vérifié : Estrela=[${estrelaSylls.join(' | ')}] | Sou=[${souSylls.join(' | ')}] | M2(bor)=${maracaM2Ties.length}/16 pas`);
 
 console.log('\n✅ E2E DE NORTE A SUL RÉEL 100 % VALIDÉ !');

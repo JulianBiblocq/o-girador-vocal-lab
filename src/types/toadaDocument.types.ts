@@ -55,6 +55,7 @@ export interface TimeAnchor {
   isInitialRest?: boolean;
   isSustainedHold?: boolean;
   hasLeadingRest?: boolean;
+  hasExplicitLeadingSilence?: boolean;
   isDownbeatLocked?: boolean;
   hasTrailingPickup?: boolean;
   syllableSubdivs?: number[];

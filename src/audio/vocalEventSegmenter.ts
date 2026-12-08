@@ -13,7 +13,10 @@ import {
   segmentVocalEventsFromCurveOnly,
   type CoarseVocalIsland,
 } from './vocalEventIslandDetector';
-import { splitIslandOnVoicedConsonantDips } from './vocalEventDipSplitter';
+import {
+  mergePreAttackConsonantMicroFragments,
+  splitIslandOnVoicedConsonantDips,
+} from './vocalEventDipSplitter';
 import type {
   AlignedAcousticGrid,
   VocalAcousticEvent,
@@ -153,9 +156,10 @@ export function segmentVocalAcousticEvents(
 
   const grid = buildAlignedAcousticGrid(profile, analysisCurve);
   const coarse = extractCoarseVoicedIslands(profile, grid, sampleRate, minFinalAtoneSec);
-  const syllabicNuclei = coarse.flatMap((isl) =>
+  const splitNuclei = coarse.flatMap((isl) =>
     splitIslandOnVoicedConsonantDips(profile, grid, isl, sampleRate, minNucleusGapSec, minFinalAtoneSec)
   );
+  const syllabicNuclei = mergePreAttackConsonantMicroFragments(splitNuclei, profile);
 
   const rawEvents: VocalAcousticEvent[] = [];
   for (const nuc of syllabicNuclei) {

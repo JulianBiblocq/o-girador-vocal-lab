@@ -46,7 +46,16 @@ function prepareContinuousSlices(
     const occList = occurrencesByPatId.get(pat.id);
     if (!occList || occList.length === 0 || pat.role !== targetRole) continue;
     const hasAnac = pat.hasAnacrusis !== false, anacSec = hasAnac ? measureDuration : NO_ANACRUSIS_PRE_MARGIN_SEC;
-    const effectiveAnchors = resolveFreshTimeAnchors(pat.rawLineCode, pat.timeAnchors, beatsPerMeasure, !hasAnac, pat.assignedLyricsText);
+    const grammarVersion = pat.grammarVersion ?? project.grammarVersion ?? 2;
+    const effectiveAnchors = resolveFreshTimeAnchors(
+      pat.rawLineCode,
+      pat.timeAnchors,
+      beatsPerMeasure,
+      !hasAnac,
+      pat.assignedLyricsText,
+      undefined,
+      grammarVersion
+    );
     let bestOcc = occList[0];
     if (occList.length > 1) {
       let bestRms = -1;

@@ -34,6 +34,7 @@ export interface MasterExtractParams {
   lyricsText?: string;
   phoneticText?: string;
   rawLineCode?: string;
+  grammarVersion?: number;
   timeAnchors?: TimeAnchor[];
   vocalBounds?: Partial<EffectiveVocalBounds>;
   referencePitchHz?: number;
@@ -87,7 +88,13 @@ function buildMasterExtractContext(params: MasterExtractParams): {
     ? Math.max(0, beatPegs[0] - actualTrimInSec)
     : getPatternT1OffsetSec(hasAnacrusis, measureDurationSec);
   const effectiveAnchors = resolveFreshTimeAnchors(
-    params.rawLineCode, params.timeAnchors, beatsPerMeasure, !hasAnacrusis, lyricsText
+    params.rawLineCode,
+    params.timeAnchors,
+    beatsPerMeasure,
+    !hasAnacrusis,
+    lyricsText,
+    undefined,
+    params.grammarVersion ?? 2
   ) ?? [];
   const timeSignature: TimeSignatureString = params.timeSignature ?? (beatsPerMeasure === 3 ? '3/4' : '4/4');
   const extractParams: ExtractMelodicParams = {
@@ -111,6 +118,7 @@ function buildMasterExtractContext(params: MasterExtractParams): {
     vocalBounds: params.vocalBounds,
     assignedLyricsText: lyricsText,
     timeAnchors: effectiveAnchors,
+    grammarVersion: params.grammarVersion ?? 2,
     lowCutEnabled: params.lowCutEnabled ?? true,
     enableTonePolish: params.enableTonePolish ?? true,
     referenceMidiNotes: params.referenceMidiNotes,

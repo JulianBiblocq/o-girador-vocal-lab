@@ -54,8 +54,9 @@ export function useMelodiaActions(p: UseMelodiaActionsParams) {
       p.rawPitchCurve.length > 0 && p.rawPitchCurve.some((pt) => pt.vocalState !== undefined) &&
       (!p.activePattern.analysisFingerprint || p.activePattern.analysisFingerprint === curFp)
     );
+    const grammarVersion = p.activePattern.grammarVersion ?? p.project?.grammarVersion ?? 2;
     const freshAnchors = resolveFreshTimeAnchors(
-      p.activePattern.rawLineCode, p.activePattern.timeAnchors, p.beatsPerMeasure, !p.hasAnac, p.activePattern.assignedLyricsText, p.rawTxtCode
+      p.activePattern.rawLineCode, p.activePattern.timeAnchors, p.beatsPerMeasure, !p.hasAnac, p.activePattern.assignedLyricsText, p.rawTxtCode, grammarVersion
     );
 
     reanalyzeSyllablesInWorker([{
@@ -165,8 +166,9 @@ export function useMelodiaActions(p: UseMelodiaActionsParams) {
     const timeSignature = p.initialPack.metadata.timeSignature || (p.beatsPerMeasure === 3 ? '3/4' : '4/4');
     const beatResolutions = p.initialPack.metadata.beatResolutions || getDefaultBeatResolutions(timeSignature);
     const sr = hasRecPcm ? (recObj?.sampleRate || p.sampleRate) : p.sampleRate;
+    const grammarVersion = p.activePattern.grammarVersion ?? p.project?.grammarVersion ?? 2;
     const freshAnchors = resolveFreshTimeAnchors(
-      p.activePattern.rawLineCode, p.activePattern.timeAnchors, p.beatsPerMeasure, !p.hasAnac, p.activePattern.assignedLyricsText, p.rawTxtCode
+      p.activePattern.rawLineCode, p.activePattern.timeAnchors, p.beatsPerMeasure, !p.hasAnac, p.activePattern.assignedLyricsText, p.rawTxtCode, grammarVersion
     );
     const opts = resolveProjectExtractionOptions(p.project, p.activePattern);
     const allowed = p.scaleType !== 'chromatic' || (p.customPitchClasses && p.customPitchClasses.length < 12)

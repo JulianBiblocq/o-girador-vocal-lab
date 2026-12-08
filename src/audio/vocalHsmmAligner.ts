@@ -10,11 +10,10 @@ import type { TimeAnchor } from '../types/toadaDocument.types';
 import type { EffectiveVocalBounds } from '../utils/ambitusStorage';
 import { getEffectiveVocalBounds } from '../utils/ambitusStorage';
 import { midiToNoteName } from '../utils/noteUtils';
-import { findLastTiedStepIndex, getStepTimeWindowSec } from '../utils/tripletBeatHelper';
 import type { PhoneticPCenterProfile } from './pCenterPhoneticDetector';
 import type { VocalAcousticEvent } from './vocalEventTypes';
 import { buildQuantizerGridSlots, projectVocalEventsFreeMode } from './vocalEventGridProjector';
-import { buildAllowedPitchClasses, type ScaleType } from './scaleQuantizer';
+import type { ScaleType } from './scaleQuantizer';
 import { estimateProsogramTuningOffset, prepareProsogramCurve } from './prosogramPitchIntegrator';
 import { shiftPitchCurveBySemitones } from './melodynePitchCorrector';
 import { sanitizeVocalTuningCents } from '../utils/projectExtractionOptions';
@@ -22,10 +21,14 @@ import { decodeSyllableNotesViterbi } from './syllableNoteViterbiDecoder';
 import { computeAnalyticalPhraseModalMidi } from './globalViterbiF0Tracker';
 import { alignStepsWithReferenceMidiNotes } from './forcedMelodyAligner';
 import { annotateBricksConsonantAndEnvelope } from './sibilantBreathMasker';
-import type { AlignedSyllableWindow } from './syllableVocalDtwAligner';
 import { buildHsmmSyllableTokens } from './vocalHsmmTokenBuilder';
 import { runVocalHsmmDp } from './vocalHsmmTransitionScorer';
 import { placeAlignedBricksOnGrid } from './vocalHsmmGridPlacer';
+import {
+  buildAudioToGridMapper,
+  buildHsmmViterbiWindows,
+  resolveHsmmScaleSet,
+} from './vocalHsmmPlateauSplitter';
 
 export interface VocalHsmmAlignParams {
   analyticalCurve: PitchCurvePoint[];
@@ -59,28 +62,6 @@ export interface VocalHsmmAlignResult {
   mainSteps: VocalStepData[];
   allSteps: VocalStepData[];
   totalSteps: number;
-}
-
-function buildAudioToGridMapper(t1OffsetSec: number, grooveOffsetSec = 0, alphaRubato = 1): (audioSec: number) => number {
-  const effAlpha = Math.max(0.75, Math.min(1.35, alphaRubato || 1));
-  if (Math.abs(effAlpha - 1) < 0.004 && Math.abs(grooveOffsetSec) < 0.002) {
-    return (t: number) => t;
-  }
-  return (t: number) => t1OffsetSec + (t - t1OffsetSec - grooveOffsetSec) / effAlpha;
-}
-
-function resolveScaleSet(
-  tonic: string,
-  scaleType: ScaleType,
-  allowedPitchClasses?: Set<number> | number[] | null
-): Set<number> | null {
-  if (allowedPitchClasses instanceof Set) {
-    return allowedPitchClasses.size > 0 && allowedPitchClasses.size < 12 ? allowedPitchClasses : null;
-  }
-  if (Array.isArray(allowedPitchClasses) && allowedPitchClasses.length > 0 && allowedPitchClasses.length < 12) {
-    return new Set(allowedPitchClasses);
-  }
-  return scaleType !== 'chromatic' ? buildAllowedPitchClasses(tonic, scaleType, null) : null;
 }
 
 /**
@@ -121,7 +102,7 @@ export function alignAndDecodeVocalHsmm(params: VocalHsmmAlignParams): VocalHsmm
   const measureDuration = beatsPerMeasure * beatDuration;
   const gridStartSec = hasAnacrusis ? t1OffsetSec - measureDuration : t1OffsetSec;
   const audioToGrid = buildAudioToGridMapper(t1OffsetSec, grooveOffsetSec, alphaRubato);
-  const scaleSet = resolveScaleSet(tonic, scaleType, allowedPitchClasses);
+  const scaleSet = resolveHsmmScaleSet(tonic, scaleType, allowedPitchClasses);
   const isScaleLocked = scaleSet !== null;
   const anacCount = hasAnacrusis ? beatsPerMeasure * (beatResolutions[0] || 4) : 0;
 
@@ -173,6 +154,8 @@ export function alignAndDecodeVocalHsmm(params: VocalHsmmAlignParams): VocalHsmm
       audioToGrid,
       beatDurationSec: beatDuration,
       referenceMidiNotes,
+      pCenterProfile,
+      analyticalCurve: decodingCurve,
     });
     steps = placeAlignedBricksOnGrid({
       alignedBricks,
@@ -206,26 +189,7 @@ export function alignAndDecodeVocalHsmm(params: VocalHsmmAlignParams): VocalHsmm
     };
   }
 
-  const windows: AlignedSyllableWindow[] = [];
-  for (let i = 0; i < steps.length; i++) {
-    const st = steps[i];
-    if (st.tripletSlot === 'unused' || !st.active || st.isTie || st.note === '───') continue;
-    const endIdx = findLastTiedStepIndex(steps, i);
-    const nom = getStepTimeWindowSec(steps, i, gridStartSec, beatDuration);
-    const hasAudio = st.audioStartSec !== undefined && st.audioEndSec !== undefined && st.audioEndSec > st.audioStartSec;
-    windows.push({
-      rootIndex: i,
-      endIndex: endIdx,
-      nomStartSec: nom.startSec,
-      nomEndSec: nom.endSec,
-      audioStartSec: hasAudio ? st.audioStartSec! : nom.startSec,
-      audioEndSec: hasAudio ? st.audioEndSec! : nom.endSec,
-      hasVoicedIsland: hasAudio,
-      physicalOnsetSec: st.physicalOnsetSec,
-      pCenterSec: st.pCenterSec,
-    });
-    i = endIdx;
-  }
+  const windows = buildHsmmViterbiWindows(steps, gridStartSec, beatDuration);
 
   if (windows.length > 0) {
     const preparedProsogram = prepareProsogramCurve(decodingCurve, pcm, sampleRate, pCenterProfile);

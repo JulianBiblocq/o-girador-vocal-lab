@@ -130,7 +130,8 @@ export function buildHsmmSyllableTokens(params: {
       const isSustainedHold = anchor?.isSustainedHold === true;
       const hasLeadingRest = anchor?.hasLeadingRest === true;
       const isExplicitLeadingSilence = Boolean(
-        hasLeadingRest && anchor?.textSlice && /^[0𝄽]/u.test(anchor.textSlice.trim())
+        anchor?.hasExplicitLeadingSilence === true ||
+          (hasLeadingRest && anchor?.textSlice && /^[0𝄽]/u.test(anchor.textSlice.trim()))
       );
 
       beatSlots.push({

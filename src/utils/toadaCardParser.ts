@@ -15,15 +15,15 @@ export interface InlineDirectives {
   lineSignature?: string; timeAnchors?: TimeAnchor[]; exitBeat?: number;
 }
 
-const STANDALONE_TECH_RE = /(?<![\p{L}\d])0(?![\p{L}\d])|𝄽|───|[\*_]/gu;
+const STANDALONE_TECH_RE = /(?<![\p{L}\d])0(?![\p{L}\d])|𝄽|───|[*_]/gu;
 
 export function isOrganizadorStructureText(text: string): boolean {
   if (!text) return false;
-  return /\[(?:M\d+[•·\.:])?([1-9]|1[0-2])\]/.test(text) || text.split(/\r?\n/).some((l) => isAnchorOnlyLine(l));
+  return /\[(?:M\d+[•·.:])?([1-9]|1[0-2])\]/.test(text) || text.split(/\r?\n/).some((l) => isAnchorOnlyLine(l));
 }
 
-export function extractInlineLineDirectives(rawSegmentText: string, beatsPerMeasure = 4): InlineDirectives {
-  const slashInfo = parseVocalSlashTokens(rawSegmentText.trim(), { grammarVersion: 1 });
+export function extractInlineLineDirectives(rawSegmentText: string, beatsPerMeasure = 4, grammarVersion = 1): InlineDirectives {
+  const slashInfo = parseVocalSlashTokens(rawSegmentText.trim(), { grammarVersion });
   let text = slashInfo.normalizedLine.trim();
   let measuresCount: 1 | 2 | 3 | 4 | undefined, hasAnacrusis: boolean | undefined;
   let isLinkedMeasure: boolean | undefined = slashInfo.isLinkedMeasureLine || undefined;
@@ -33,8 +33,8 @@ export function extractInlineLineDirectives(rawSegmentText: string, beatsPerMeas
   if (sigMatch) { lineSignature = sigMatch[1]; text = text.slice(sigMatch[0].length).trim(); }
   text = text.replace(/^\[(sim|nosim)\]\s*/i, '');
 
-  const secMatch = text.match(/^\[\s*(?:Section\s+)?([^\]\-]+?)(?:\s*-\s*(\d+)\s*BPM)?\s*\]\s*/i);
-  if (secMatch && !/^(?:M\d+[•\.:])?([1-9]|1[0-2])$/i.test(secMatch[1].trim()) && extractChordsFromTextLine(secMatch[0]).length === 0) {
+  const secMatch = text.match(/^\[\s*(?:Section\s+)?([^\]-]+?)(?:\s*-\s*(\d+)\s*BPM)?\s*\]\s*/i);
+  if (secMatch && !/^(?:M\d+[•.:])?([1-9]|1[0-2])$/i.test(secMatch[1].trim()) && extractChordsFromTextLine(secMatch[0]).length === 0) {
     sectionName = secMatch[1].trim();
     if (secMatch[2]) sectionBpm = parseInt(secMatch[2], 10);
     text = text.slice(secMatch[0].length).trim();
@@ -61,7 +61,7 @@ export function extractInlineLineDirectives(rawSegmentText: string, beatsPerMeas
   const chords = extractedChords.length > 0 ? extractedChords.map((c) => c.chord) : undefined;
   if (chords) text = text.replace(new RegExp(INLINE_CHORD_REGEX.source, 'g'), '');
 
-  const anchorRes = extractTimeAnchors(text, beatsPerMeasure, hasAnacrusis === false);
+  const anchorRes = extractTimeAnchors(text, beatsPerMeasure, hasAnacrusis === false, grammarVersion);
   text = anchorRes.cleanText;
   if (measuresCount === undefined && anchorRes.measuresCount !== undefined) measuresCount = anchorRes.measuresCount;
   if (hasAnacrusis === undefined && anchorRes.hasAnacrusis !== undefined) hasAnacrusis = anchorRes.hasAnacrusis;
@@ -93,7 +93,7 @@ export function parseOrganizadorCards(rawText: string): string[] {
   return result;
 }
 
-export function parseOrganizadorCardLine(lineText: string, boldRole: VocalRole = 'puxador', cardIndex?: number, beatsPerMeasure = 4): ParsedLyricsSegment {
+export function parseOrganizadorCardLine(lineText: string, boldRole: VocalRole = 'puxador', cardIndex?: number, beatsPerMeasure = 4, grammarVersion = 1): ParsedLyricsSegment {
   const rawLineCode = lineText.trim();
   const pauseMatch = rawLineCode.match(/^\[\s*(?:PAUSE|SILENCE)(?:\s+(?:BAQUE|[A-Z]+))?\s+(\d+)\s*M(?:ESURES?)?\s*\]$/i);
   if (pauseMatch) {
@@ -101,15 +101,15 @@ export function parseOrganizadorCardLine(lineText: string, boldRole: VocalRole =
     return { cardIndex, rawLineCode, role: boldRole, text: '', measuresCount: Math.min(4, mCount) as 1 | 2 | 3 | 4, hasAnacrusis: false, isSilenceSlot: true, silenceMeasures: mCount };
   }
   let cleanLine = rawLineCode, forcedRole: VocalRole | null = null;
-  const puxMatch = cleanLine.match(/^(?:puxador|solo)\s*[:\-]\s*/i);
-  const coroMatch = cleanLine.match(/^(?:coro|choeur|refrao|refrão)\s*[:\-]\s*/i);
+  const puxMatch = cleanLine.match(/^(?:puxador|solo)\s*[:-]\s*/i);
+  const coroMatch = cleanLine.match(/^(?:coro|choeur|refrao|refrão)\s*[:-]\s*/i);
   if (puxMatch) { forcedRole = 'puxador'; cleanLine = cleanLine.slice(puxMatch[0].length); }
   else if (coroMatch) { forcedRole = 'coro'; cleanLine = cleanLine.slice(coroMatch[0].length); }
 
   const isSimultaneousTutti = /\*{3}[^*]+\*{3}/.test(cleanLine) || (/<(?:strong|b)\b/i.test(cleanLine) && /<(?:em|i)\b/i.test(cleanLine));
   const isBold = isSimultaneousTutti || (cleanLine.startsWith('*') && cleanLine.endsWith('*')) || /\*[^*]+\*/.test(cleanLine) || /<(?:strong|b)>/i.test(cleanLine);
   const role: VocalRole = forcedRole ?? (isBold ? boldRole : (boldRole === 'coro' ? 'puxador' : 'coro'));
-  const dir = extractInlineLineDirectives(cleanLine, beatsPerMeasure);
+  const dir = extractInlineLineDirectives(cleanLine, beatsPerMeasure, grammarVersion);
 
   return {
     cardIndex, rawLineCode, lineSignature: dir.lineSignature, role,
@@ -121,14 +121,14 @@ export function parseOrganizadorCardLine(lineText: string, boldRole: VocalRole =
   };
 }
 
-export function parseOrganizadorToadaSegments(rawStructureText: string, rawPhonetic?: string, boldRole: VocalRole = 'puxador', beatsPerMeasure = 4): ParsedLyricsSegment[] {
+export function parseOrganizadorToadaSegments(rawStructureText: string, rawPhonetic?: string, boldRole: VocalRole = 'puxador', beatsPerMeasure = 4, grammarVersion = 1): ParsedLyricsSegment[] {
   const cardLines = parseOrganizadorCards(rawStructureText);
   const phonLines = rawPhonetic ? rawPhonetic.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && l !== '____' && l !== '____*') : [];
   const segments: ParsedLyricsSegment[] = [];
   let currentSectionName: string | undefined, currentSectionBpm: number | undefined, cardIdx = 0;
 
   for (const line of cardLines) {
-    const seg = parseOrganizadorCardLine(line, boldRole, cardIdx, beatsPerMeasure);
+    const seg = parseOrganizadorCardLine(line, boldRole, cardIdx, beatsPerMeasure, grammarVersion);
     if (seg.sectionName) { currentSectionName = seg.sectionName; currentSectionBpm = seg.sectionBpm; }
     if (!seg.text && !seg.timeAnchors?.length && !seg.isSilenceSlot) continue;
     seg.cardIndex = cardIdx; seg.sectionName = currentSectionName; seg.sectionBpm = currentSectionBpm;

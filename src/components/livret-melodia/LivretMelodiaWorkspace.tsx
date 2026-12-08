@@ -105,7 +105,10 @@ export const LivretMelodiaWorkspace: React.FC<LivretMelodiaWorkspaceProps> = ({
     upgradedLegacyIdsRef.current.add(activePattern.id);
     const recObj = activePattern.recordingResult ?? activePattern.variants?.[activePattern.activeVariantKey]?.recordingResult;
     const hasAnyPcm = Boolean(rawPCM.length > 0 || recObj?.pcm?.length);
-    const freshAnchors = resolveFreshTimeAnchors(activePattern.rawLineCode, activePattern.timeAnchors, beatsPerMeasure, !hasAnac, activePattern.assignedLyricsText, rawTxtCode);
+    const grammarVersion = activePattern.grammarVersion ?? project?.grammarVersion ?? 2;
+    const freshAnchors = resolveFreshTimeAnchors(
+      activePattern.rawLineCode, activePattern.timeAnchors, beatsPerMeasure, !hasAnac, activePattern.assignedLyricsText, rawTxtCode, grammarVersion
+    );
     let cancelled = false;
     reanalyzeSyllablesInWorker([{
       id: activePattern.id, steps: allSteps, pitchCurve: rawPitchCurve,
@@ -141,7 +144,7 @@ export const LivretMelodiaWorkspace: React.FC<LivretMelodiaWorkspaceProps> = ({
       }, { silent: true });
     }).catch((err) => { if (!isVocalDspCancelled(err)) console.warn('[LivretMelodiaWorkspace] Legacy upgrade error:', err); });
     return () => { cancelled = true; };
-  }, [activePattern, allSteps, rawPitchCurve, rawPCM, beatsPerMeasure, hasAnac, rawTxtCode, sampleRate, totalDurationSec, effectiveBpm, measuresCount, resPerBeat, extractionOpts, tGridStart, beatDurationSec, tonic, scaleType, allowedPitchClasses, scaleCtrl.vocalTuningCents, t1OffsetSec, initialPack, anacLen, updatePattern]);
+  }, [activePattern, allSteps, rawPitchCurve, rawPCM, beatsPerMeasure, hasAnac, rawTxtCode, project?.grammarVersion, sampleRate, totalDurationSec, effectiveBpm, measuresCount, resPerBeat, extractionOpts, tGridStart, beatDurationSec, tonic, scaleType, allowedPitchClasses, scaleCtrl.vocalTuningCents, t1OffsetSec, initialPack, anacLen, updatePattern]);
   const { regions, selectedRegionId, selectedRegion, displayedCurve, isProcessing: melodyneBusy, syncMovedBrickRegion, deleteSelected, clearAllRegions } = useMelodyneAudioProcessor({
     patternId: activePattern.id, initialRegions: patternRegions, rawAudio: rawPCM, sampleRate, totalDurationSec, rawPitchCurve, allSteps, tGridStart, gridDur,
     vocalTuningCents: scaleCtrl.vocalTuningCents, referencePitchHz: extractionOpts.referencePitchHz,

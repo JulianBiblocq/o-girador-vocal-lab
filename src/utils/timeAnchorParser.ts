@@ -5,16 +5,16 @@ import type { TimeAnchor } from '../types/toadaDocument.types';
 import { splitTextIntoLetraSyllables } from './syllableSplitter';
 import { isIntraWordBadgeBoundary, computeBeatSyllableSubdivs } from './subbeatAnchorHelper';
 import { mergeSyllablesToImpulseCount } from './syllableImpulseMerger';
-import { normalizeToadaTextV1ToV2 } from './vocalGrammarV2';
+import { normalizeToadaTextV1ToV2, VOCAL_GRAMMAR_VERSION } from './vocalGrammarV2';
 import {
   isAnchorOnlyLine, convertTwoLineNotationToBrackets, preprocessTwoLineLyrics, buildBeatLyricsMap, buildNormalizedPatternKey,
 } from './timeAnchorTwoLineHelper';
 
 export { isAnchorOnlyLine, convertTwoLineNotationToBrackets, preprocessTwoLineLyrics, buildBeatLyricsMap, buildNormalizedPatternKey };
-export const TIME_ANCHOR_REGEX = /\[(?:M(\d+)[•·\.:])?([1-9]|1[0-2])\]/gi;
+export const TIME_ANCHOR_REGEX = /\[(?:M(\d+)[•·.:])?([1-9]|1[0-2])\]/gi;
 const REST_OR_HOLD_SUB_RE = /(?<![\p{L}\d])0(?![\p{L}\d])|[_𝄽]/gu;
 // Recalage phonologique PT-BR V-CV sur badge intra-mot mal posé (ex: vir[1]ado -> vi[1]rado, jamais ter[1]ra ni pas[1]so)
-const MISPLACED_VC_BADGE_RE = /([aáàâãeéêèëiíïoóôõuúü])(nh|lh|ch|qu|gu|[bcdfgptv][rl]|[rlmnvdtbpccçgfzjx])(\[(?:M\d+[•·\.:])?(?:[1-9]|1[0-2])\])(?=[aáàâãeéêèëiíïoóôõuúü])/gi;
+const MISPLACED_VC_BADGE_RE = /([aáàâãeéêèëiíïoóôõuúü])(nh|lh|ch|qu|gu|[bcdfgptv][rl]|[rlmnvdtbpccçgfzjx])(\[(?:M\d+[•·.:])?(?:[1-9]|1[0-2])\])(?=[aáàâãeéêèëiíïoóôõuúü])/gi;
 
 export function computeMeasuresCountFromAnchors(timeAnchors: TimeAnchor[] | undefined, hasAnacrusis = false, fallbackMeasures: 1 | 2 | 3 | 4 = 1): 1 | 2 | 3 | 4 {
   if (!timeAnchors || timeAnchors.length === 0) return fallbackMeasures;
@@ -31,7 +31,7 @@ export interface ExtractedAnchorsResult {
 
 export function extractTimeAnchors(rawInput: string, beatsPerMeasure = 4, forceThetic = false, grammarVersion = 1): ExtractedAnchorsResult {
   const rawText = normalizeToadaTextV1ToV2(rawInput, { grammarVersion }).replace(MISPLACED_VC_BADGE_RE, '$1$3$2');
-  const matches: Array<{ beat: number; absMeasure?: number; index: number; fullLength: number }> = [], regex = /\[(?:M(\d+)[•·\.:])?([1-9]|1[0-2])\]/gi;
+  const matches: Array<{ beat: number; absMeasure?: number; index: number; fullLength: number }> = [], regex = /\[(?:M(\d+)[•·.:])?([1-9]|1[0-2])\]/gi;
   let m: RegExpExecArray | null;
   while ((m = regex.exec(rawText)) !== null) matches.push({ absMeasure: m[1] ? parseInt(m[1], 10) : undefined, beat: parseInt(m[2], 10), index: m.index, fullLength: m[0].length });
   if (matches.length === 0) return { cleanText: rawText, timeAnchors: [] };
@@ -52,7 +52,7 @@ export function extractTimeAnchors(rawInput: string, beatsPerMeasure = 4, forceT
   for (let k = 0; k < matches.length; k++) {
     const cur = matches[k], nextIndex = matches[k + 1] ? matches[k + 1].index : rawText.length, chunk = rawText.slice(cur.index + cur.fullLength, nextIndex);
     const hasSilenceTag = /\[(?:silence|pause)\]/i.test(chunk), trimmedChunk = chunk.replace(/\[[^\]]+\]/g, '').replace(/\*/g, '').trim();
-    const isExplicitSilence = hasSilenceTag || (/^[\s0𝄽]+$/.test(trimmedChunk) && /[0𝄽]/.test(trimmedChunk));
+    const isExplicitSilence = hasSilenceTag || (/^[\s0𝄽]+$/u.test(trimmedChunk) && /[0𝄽]/u.test(trimmedChunk));
     const isHoldOnly = !isExplicitSilence && /^[\s_]*$/.test(trimmedChunk);
     const isRestSymbol = isExplicitSilence || isHoldOnly, prevAnchor = timeAnchors[timeAnchors.length - 1];
     const isSameBeatAfterRest = k > 0 && cur.beat === matches[k - 1].beat && !isRestSymbol && prevAnchor && (prevAnchor.syllables?.length ?? 0) === 0;
@@ -62,7 +62,11 @@ export function extractTimeAnchors(rawInput: string, beatsPerMeasure = 4, forceT
         else if ((firstOneIdx >= 0 && k > firstOneIdx && (cur.beat === 1 || cur.beat <= matches[k - 1].beat)) || (firstOneIdx === -1 && k > 0 && cur.beat <= matches[k - 1].beat)) measureOffset++;
       } else if (k > 0 && (cur.beat === 1 || cur.beat <= matches[k - 1].beat)) measureOffset++;
     }
-    const hasLeadingRest = (!isRestSymbol && /^[0_𝄽]\s*/.test(trimmedChunk)) || Boolean(isSameBeatAfterRest);
+    const hasLeadingRest = (!isRestSymbol && /^[0_𝄽]\s*/u.test(trimmedChunk)) || Boolean(isSameBeatAfterRest);
+    const hasExplicitLeadingSilence =
+      (!isRestSymbol && /^(?:0(?![\p{L}\d])|𝄽)/u.test(trimmedChunk)) ||
+      (!isRestSymbol && !hasEncounteredSyllables && /^_/.test(trimmedChunk)) ||
+      Boolean(isSameBeatAfterRest && prevAnchor?.isRest && !prevAnchor?.isSustainedHold);
     const isGluedToSyl = /^[\p{L}\p{M}]/u.test(chunk.replace(/\*/g, '').replace(/<\/?u\b[^>]*>/gi, ''));
     const isDownbeatLocked = !hasLeadingRest && !isRestSymbol && (isIntraWordBadgeBoundary(rawText, cur.index, cur.fullLength) || Boolean(prevAnchor?.hasLeadingRest) || isGluedToSyl);
     const hasTrailingPickup = k + 1 < matches.length && isIntraWordBadgeBoundary(rawText, matches[k + 1].index, matches[k + 1].fullLength);
@@ -77,7 +81,7 @@ export function extractTimeAnchors(rawInput: string, beatsPerMeasure = 4, forceT
     if (syllables.length > 0) hasEncounteredSyllables = true;
     const isRest = isExplicitSilence || (isHoldOnly && !hasEncounteredSyllables), isInitialRest = isRest && !hasEncounteredSyllables, isSustainedHold = !isExplicitSilence && isHoldOnly && hasEncounteredSyllables;
     if (isSameBeatAfterRest) timeAnchors.pop();
-    timeAnchors.push({ beat: cur.beat, measureOffset, isRest, isInitialRest, isSustainedHold, hasLeadingRest, isDownbeatLocked, hasTrailingPickup, syllableSubdivs, charOffset: cur.index, textSlice, syllables });
+    timeAnchors.push({ beat: cur.beat, measureOffset, isRest, isInitialRest, isSustainedHold, hasLeadingRest, hasExplicitLeadingSilence, isDownbeatLocked, hasTrailingPickup, syllableSubdivs, charOffset: cur.index, textSlice, syllables });
   }
   if (!hasAnacrusis) {
     const firstSung = timeAnchors.find((a) => !a.isInitialRest && !a.isRest && (a.syllables?.length || a.textSlice));
@@ -86,7 +90,7 @@ export function extractTimeAnchors(rawInput: string, beatsPerMeasure = 4, forceT
       timeAnchors.sort((a, b) => (a.measureOffset - b.measureOffset) || (a.beat - b.beat));
     }
   }
-  const cleanText = rawText.replace(/\[(?:M\d+[•·\.:])?([1-9]|1[0-2])\]/gi, '').replace(/<\/?u\b[^>]*>/gi, '').replace(/\[(?:silence|pause)\]/gi, ' ').replace(REST_OR_HOLD_SUB_RE, ' ').replace(/\s{2,}/g, ' ').trim();
+  const cleanText = rawText.replace(/\[(?:M\d+[•·.:])?([1-9]|1[0-2])\]/gi, '').replace(/<\/?u\b[^>]*>/gi, '').replace(/\[(?:silence|pause)\]/gi, ' ').replace(REST_OR_HOLD_SUB_RE, ' ').replace(/\s{2,}/g, ' ').trim();
   const lastA = timeAnchors[timeAnchors.length - 1], prevA = timeAnchors[timeAnchors.length - 2], rawCount1 = timeAnchors.filter((x) => x.beat === 1 && (!hasAnacrusis || x.measureOffset > 0)).length;
   const isTailExit1 = Boolean(rawCount1 >= 2 && lastA?.beat === 1 && prevA && prevA.beat > 1 && !(lastA.textSlice || '').trim().includes(' '));
   const count1 = isTailExit1 ? rawCount1 - 1 : rawCount1;
@@ -94,16 +98,29 @@ export function extractTimeAnchors(rawInput: string, beatsPerMeasure = 4, forceT
   return { cleanText, timeAnchors, measuresCount: rawMeasuresCount, hasAnacrusis, anacrusisBeats, anacrusisStartBeat, exitBeat: isTailExit1 ? 1 : timeAnchors[timeAnchors.length - 1]?.beat };
 }
 
-export function resolveFreshTimeAnchors(rawLineCode?: string, existing?: TimeAnchor[], beatsPerMeasure = 4, forceThetic = false, fallbackText?: string, rawTxtCode?: string): TimeAnchor[] | undefined {
+export function resolveFreshTimeAnchors(
+  rawLineCode?: string,
+  existing?: TimeAnchor[],
+  beatsPerMeasure = 4,
+  forceThetic = false,
+  fallbackText?: string,
+  rawTxtCode?: string,
+  grammarVersion = VOCAL_GRAMMAR_VERSION
+): TimeAnchor[] | undefined {
   const normLetters = (s: string) => s.replace(/\[[^\]]+\]/g, '').replace(/<[^>]*>/g, '').replace(/[^\p{L}\p{N}]/gu, '').toLowerCase();
-  let candidate = rawLineCode && /\[(?:M\d+[•·\.:])?([1-9]|1[0-2])\]/i.test(rawLineCode) ? rawLineCode : undefined;
+  let candidate = rawLineCode && /\[(?:M\d+[•·.:])?([1-9]|1[0-2])\]/i.test(rawLineCode) ? rawLineCode : undefined;
   if (!candidate && rawTxtCode && (fallbackText || rawLineCode)) {
     const target = normLetters(fallbackText || rawLineCode || ''), pre = preprocessTwoLineLyrics(rawTxtCode);
-    if (target) candidate = pre.split(/\r?\n/).find((l) => /\[(?:M\d+[•·\.:])?([1-9]|1[0-2])\]/i.test(l) && normLetters(l) === target);
+    if (target) candidate = pre.split(/\r?\n/).find((l) => /\[(?:M\d+[•·.:])?([1-9]|1[0-2])\]/i.test(l) && normLetters(l) === target);
   }
-  if (!candidate && fallbackText && /\[(?:M\d+[•·\.:])?([1-9]|1[0-2])\]/i.test(fallbackText)) candidate = fallbackText;
+  if (!candidate && fallbackText && /\[(?:M\d+[•·.:])?([1-9]|1[0-2])\]/i.test(fallbackText)) candidate = fallbackText;
   if (candidate) {
-    const parsed = extractTimeAnchors(candidate.replace(/^\s*(?:puxador|solo|coro|choeur|refrao|refrão)\s*[:\-]\s*/i, ''), beatsPerMeasure, forceThetic).timeAnchors;
+    const parsed = extractTimeAnchors(
+      candidate.replace(/^\s*(?:puxador|solo|coro|choeur|refrao|refrão)\s*[:-]\s*/i, ''),
+      beatsPerMeasure,
+      forceThetic,
+      grammarVersion
+    ).timeAnchors;
     if (parsed.length > 0) return (existing && existing.length === parsed.length) ? parsed.map((p, i) => (existing[i]?.syllables?.some((s) => s.includes("'")) && normLetters(existing[i].syllables!.join('')) === normLetters((p.syllables || []).join(''))) ? { ...p, syllables: existing[i].syllables, syllableSubdivs: existing[i].syllableSubdivs ?? p.syllableSubdivs } : p) : parsed;
   }
   return existing;
