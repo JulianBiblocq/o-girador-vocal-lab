@@ -21,7 +21,7 @@ import {
   ensureRegionForMovedBrick,
   computeCorrectedPitchCurve,
 } from '../src/audio/melodynePitchCorrector.ts';
-import { applyBeatRhythmPreset, MARACATU_BEAT_PRESETS } from '../src/components/livret-melodia/BeatRhythmPresetBar.tsx';
+import { applyBeatRhythmPreset, MARACATU_BEAT_PRESETS } from '../src/components/livret-melodia/beatRhythmHelpers.ts';
 
 console.log('🧪 Test 1 : Règle terminologique Maracatu (Batuque vs Baque, zéro Bateria)...');
 assert.equal(treinoSubTranslationsFr.conductorAddSilenceBtn, '🔇 Pause Batuque');

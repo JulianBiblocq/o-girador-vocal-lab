@@ -4,9 +4,10 @@
  * suivie de l'analyse mélodique asynchrone complète v3.0 via le Web Worker DSP (< 95 lignes).
  */
 import type { TimeSignatureString } from '../../types/vocalPack.types';
-import type { VocalPatternItem, VocalAudioVariant } from '../../types/toadaProject.types';
+import type { ToadaProject, VocalPatternItem, VocalAudioVariant } from '../../types/toadaProject.types';
 import type { EffectiveVocalBounds } from '../../utils/ambitusStorage';
 import type { ScaleType } from '../../audio/scaleQuantizer';
+import { autoDetectAndApplyACappellaScaleToProject } from '../../audio/projectScaleAnalyzer';
 import { resolveFreshTimeAnchors } from '../../utils/timeAnchorParser';
 import { buildPatternAnalysisFingerprint } from '../../utils/projectExtractionOptions';
 import { autoSnapT1ToVocalOnset } from '../../audio/vocalOnsetDetector';
@@ -34,7 +35,11 @@ export interface CommitRecordedTakeParams {
   tonic?: string;
   scaleType?: ScaleType;
   allowedPitchClasses?: number[] | null;
+  vocalTuningCents?: number;
   rawTxtCode?: string;
+  project?: ToadaProject;
+  loadProject?: (p: ToadaProject) => void;
+  language?: 'fr' | 'br';
   updateVariant: (patternId: string, variantKey: string, partial: Partial<VocalAudioVariant>) => void;
   updatePattern?: (patternId: string, partial: Partial<VocalPatternItem>) => void;
   updatePatternAndVariant?: (patternId: string, variantKey: string, p: Partial<VocalPatternItem>, v: Partial<VocalAudioVariant>) => void;
@@ -88,6 +93,7 @@ export function commitRecordedTakeNonBlocking(params: CommitRecordedTakeParams):
     hasAnacrusis, trimStartSec: 0, trimEndSec: finalTotalSec, t1OffsetSec: snappedT1,
     referencePitch: effectivePitch, referencePitchHz: params.referencePitchHz,
     tonic: params.tonic, scaleType: params.scaleType, allowedPitchClasses: params.allowedPitchClasses,
+    vocalTuningCents: params.vocalTuningCents,
     pitchShiftSemitones: activeVariant.pitchShiftSemitones,
     tessitura: activePattern.tessitura, vocalBounds: params.vocalBounds,
     assignedLyricsText: activePattern.assignedLyricsText, timeAnchors: freshAnchors,
@@ -98,11 +104,23 @@ export function commitRecordedTakeNonBlocking(params: CommitRecordedTakeParams):
       pcmLength: pcm.length, t1OffsetSec: snappedT1, trimStartSec: 0, trimEndSec: finalTotalSec,
       vocalBounds: params.vocalBounds, referencePitchHz: params.referencePitchHz,
     });
-    updatePattern?.(activePattern.id, {
+    const patPatch: Partial<VocalPatternItem> = {
       pack: res.pack, rawAudioSamples: res.cleanPCM, rawPitchCurve: res.pitchCurve, pitchCurve: res.pitchCurve,
       anacrusisSteps: res.anacrusisSteps, mainSteps: res.mainSteps, timeAnchors: freshAnchors,
       grooveOffsetSec: res.grooveOffsetSec, alphaRubato: res.alphaRubato, analysisFingerprint: fp,
       hasCanonicalAlignment: true, isMidiInitialized: true, correctedAudioSamples: null,
-    });
+    };
+    const needsAutoScale = Boolean(
+      params.project && params.loadProject && (!params.project.sungScaleRoot || params.project.pendingScaleConfirmation !== false)
+    );
+    if (needsAutoScale && params.project && params.loadProject) {
+      const mergedProj: ToadaProject = {
+        ...params.project,
+        patterns: params.project.patterns.map((p) => (p.id === activePattern.id ? { ...p, ...patPatch } : p)),
+      };
+      params.loadProject(autoDetectAndApplyACappellaScaleToProject(mergedProj, params.language ?? 'fr'));
+      return;
+    }
+    updatePattern?.(activePattern.id, patPatch);
   }).catch((err) => { if (!isVocalDspCancelled(err)) console.warn('[commitTakeAsync] Worker error:', err); });
 }

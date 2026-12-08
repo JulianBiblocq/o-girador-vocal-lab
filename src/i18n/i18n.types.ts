@@ -13,6 +13,7 @@ import type { PitchDialTranslations } from './pitchDialTranslations.types';
 import type { PhaseBRecoveryTranslations } from './phaseBRecoveryTranslations.types';
 import type { ExportCleanupTranslations } from './exportCleanupTranslations.types';
 import type { FinishingPolishTranslations } from './finishingPolishTranslations.types';
+import type { ScaleTuningTranslations } from './scaleTuningTranslations.types';
 
 export type Locale = 'fr' | 'br';
 export type TranslationParams = Record<string, string | number>;
@@ -111,6 +112,6 @@ export interface VocalLabTranslationsCore {
 }
 
 export type VocalLabTranslations = VocalLabTranslationsCore & SlicerTranslations & ToadaSheetTranslations &
-  TreinoSubTranslations & TessituraTranslations & HarmonyTranslations & CloudToadaTranslations & LexiconTranslations & LivretNavTranslations & UiPolishTranslations & FitaBandeirolasTranslations & PitchDialTranslations & PhaseBRecoveryTranslations & ExportCleanupTranslations & FinishingPolishTranslations;
+  TreinoSubTranslations & TessituraTranslations & HarmonyTranslations & CloudToadaTranslations & LexiconTranslations & LivretNavTranslations & UiPolishTranslations & FitaBandeirolasTranslations & PitchDialTranslations & PhaseBRecoveryTranslations & ExportCleanupTranslations & FinishingPolishTranslations & ScaleTuningTranslations;
 
 export type TranslationKey = keyof VocalLabTranslations;

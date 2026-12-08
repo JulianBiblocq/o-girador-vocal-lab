@@ -15,12 +15,22 @@ export interface ProjectExtractionOptions {
   tonic: string;
   scaleType: ScaleType;
   allowedPitchClasses: number[] | null;
+  vocalTuningCents: number;
+  scaleLockEnabled: boolean;
+}
+
+/**
+ * Borne et arrondit le décalage d'accordage vocal studio en cents dans `[-100, +100]`.
+ */
+export function sanitizeVocalTuningCents(cents?: number | null): number {
+  if (typeof cents !== 'number' || !Number.isFinite(cents)) return 0;
+  return Math.max(-100, Math.min(100, Math.round(cents)));
 }
 
 /**
  * Résout les paramètres acoustiques et harmoniques partagés pour un projet et un bloc donnés.
  * Ne verrouille la gamme diatonique que si le projet possède une tonalité stockée non chromatique
- * ou une grille personnalisée de classes de hauteur (`customPitchClasses`).
+ * ou une grille personnalisée de classes de hauteur (`customPitchClasses`), et respecte `scaleLockEnabled === false`.
  */
 export function resolveProjectExtractionOptions(
   project?: Partial<ToadaProject> | null,
@@ -30,6 +40,8 @@ export function resolveProjectExtractionOptions(
   const referencePitchHz = sanitizePitchHz(
     project?.referencePitchHz ?? project?.toadaMeta?.referencePitchHz
   );
+  const vocalTuningCents = sanitizeVocalTuningCents(project?.vocalTuningCents);
+  const scaleLockEnabled = project?.scaleLockEnabled !== false;
   const customPitchClasses = project?.customPitchClasses ?? null;
   const hasCustomSet = Boolean(
     customPitchClasses && customPitchClasses.length > 0 && customPitchClasses.length < 12
@@ -46,13 +58,13 @@ export function resolveProjectExtractionOptions(
 
   if (project && (hasStoredScale || hasCustomSet)) {
     const dual = resolveProjectDualScale(project as ToadaProject, 'fr');
-    if (hasStoredScale && dual.sungScaleMode !== 'chromatic') {
+    if (hasStoredScale && scaleLockEnabled && dual.sungScaleMode !== 'chromatic') {
       tonic = dual.sungScaleRoot;
       scaleType = dual.sungScaleMode;
     } else if (hasStoredScale) {
       tonic = dual.sungScaleRoot;
     }
-    if (scaleType !== 'chromatic' || hasCustomSet) {
+    if (scaleLockEnabled && (scaleType !== 'chromatic' || hasCustomSet)) {
       allowedPitchClasses = Array.from(
         buildAllowedPitchClasses(tonic, scaleType, customPitchClasses)
       );
@@ -65,6 +77,8 @@ export function resolveProjectExtractionOptions(
     tonic,
     scaleType,
     allowedPitchClasses,
+    vocalTuningCents,
+    scaleLockEnabled: scaleLockEnabled && scaleType !== 'chromatic',
   };
 }
 

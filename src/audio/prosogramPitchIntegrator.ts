@@ -28,7 +28,7 @@ export {
   type ProsogramNucleusEstimate,
   type ProsogramPreparedCurve,
 };
-export { estimateProsogramTuningOffset, type ProsogramTuningOptions } from './prosogramAutoTuning';
+export { estimateProsogramTuningOffset, PROSOGRAM_RESIDUAL_TUNING_MAX_ST, type ProsogramTuningOptions } from './prosogramAutoTuning';
 
 const ptAudioSec = (pt: PitchCurvePoint): number => pt.audioTimeSec ?? pt.timeSec;
 

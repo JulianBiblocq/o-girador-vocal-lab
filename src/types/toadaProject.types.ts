@@ -100,6 +100,30 @@ export interface VariantSpeedsConfig {
   speed1Pct: number; speed2Pct: number; speed3Pct: number; enableSpeed3: boolean;
 }
 
+export interface ScaleTuningCandidate {
+  root: string;
+  rootPitchClass: number;
+  mode: string;
+  vocalTuningCents: number;
+  confidence: number;
+  accidentalsCount: number;
+  keySignatureBadge: string;
+  label?: string;
+}
+
+export interface ProjectScaleSuggestion {
+  root: string;
+  rootPitchClass: number;
+  mode: string;
+  vocalTuningCents: number;
+  confidence: number;
+  accidentalsCount: number;
+  keySignatureBadge: string;
+  referencePitch: string;
+  analyzedPatternsCount: number;
+  alternatives: ScaleTuningCandidate[];
+}
+
 export interface ToadaArrangementSlot {
   slotId: string;
   puxadorPatternId: string | null;
@@ -126,6 +150,10 @@ export interface ToadaProject {
   customPitchClasses?: number[] | null;
   transpositionSemitones?: number;
   troupeScaleRoot?: string;
+  vocalTuningCents?: number;
+  scaleLockEnabled?: boolean;
+  pendingScaleConfirmation?: boolean;
+  pendingScaleSuggestion?: ProjectScaleSuggestion | null;
   grammarVersion?: number;
   referencePitchHz?: number;
   recordedAtPitchHz?: number;

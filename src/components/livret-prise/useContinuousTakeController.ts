@@ -8,6 +8,8 @@ import type { MetronomeEngine, ListeningMode } from '../../audio/MetronomeEngine
 import type { VocalRecorderEngine } from '../../audio/VocalRecorderEngine';
 import { ContinuousTakeSession, type ContinuousPrompterSlotInfo } from '../../audio/continuousTakeRecorder';
 import { sliceContinuousTakeAsync } from '../../utils/continuousTakeSlicer';
+import { autoDetectAndApplyACappellaScaleToProject } from '../../audio/projectScaleAnalyzer';
+import { useLanguage } from '../../i18n/LanguageContext';
 import type { TakeRecordingMode } from './TakeModeSelector';
 import { useVocalTransportStore } from '../../stores/useVocalTransportStore';
 import { registerAudioKillSwitch, stopAllActiveAudioEngines } from '../../audio/sharedAudioContext';
@@ -25,6 +27,7 @@ export interface UseContinuousTakeControllerParams {
 
 export function useContinuousTakeController(params: UseContinuousTakeControllerParams) {
   const { project, loadProject, engine, recorder, listeningMode, selectedDeviceId, selectedOutputDeviceId, activeLivret } = params;
+  const { language } = useLanguage();
   const [takeMode, setTakeMode] = useState<TakeRecordingMode>('pattern');
   const [isContinuousActive, setIsContinuousActive] = useState(false);
   const [prompterInfo, setPrompterInfo] = useState<ContinuousPrompterSlotInfo | null>(null);
@@ -47,12 +50,14 @@ export function useContinuousTakeController(params: UseContinuousTakeControllerP
     setPrompterInfo(null);
     setIsRecording(false);
     const { updatedPatterns, processedCount } = await sliceContinuousTakeAsync(project, targetRole, pcm, sampleRate, marginBeforeM0Sec);
-    loadProject({ ...project, patterns: updatedPatterns });
+    const baseProject = { ...project, patterns: updatedPatterns };
+    const nextProject = processedCount > 0 ? autoDetectAndApplyACappellaScaleToProject(baseProject, language) : baseProject;
+    loadProject(nextProject);
     const roleLabel = targetRole === 'puxador' ? 'Puxador' : 'Coro';
     window.dispatchEvent(new CustomEvent('app-toast', {
       detail: { message: `Prise continue ${roleLabel} : ${processedCount} patterns découpés et calés !`, type: 'success' },
     }));
-  }, [takeMode, project, loadProject, setIsRecording]);
+  }, [takeMode, project, loadProject, setIsRecording, language]);
 
   const handleToggleContinuous = useCallback(async () => {
     if (takeMode === 'pattern') return;
@@ -90,9 +95,11 @@ export function useContinuousTakeController(params: UseContinuousTakeControllerP
   useEffect(() => {
     if (isContinuousActive) setIsRecording(true);
     if (activeLivret !== 'prise' && isContinuousActive) {
-      abortContinuous();
+      sessionRef.current.stop(recorder, engine);
+      const tid = window.setTimeout(abortContinuous, 0);
+      return () => window.clearTimeout(tid);
     }
-  }, [activeLivret, isContinuousActive, abortContinuous, setIsRecording]);
+  }, [activeLivret, isContinuousActive, abortContinuous, setIsRecording, recorder, engine]);
 
   useEffect(() => () => { abortContinuous(); }, [abortContinuous]);
 

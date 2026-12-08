@@ -9,6 +9,7 @@ import { useMelodyneAudioProcessor } from '../../hooks/useMelodyneAudioProcessor
 import { useAsyncTroupePlaybackPcm } from '../../hooks/useAsyncTroupePlaybackPcm';
 import { useLivretMelodiaPlayback } from './useLivretMelodiaPlayback';
 import { buildAllowedPitchClasses, detectBestScaleFromPitchCurve, type ScaleType } from '../../audio/scaleQuantizer';
+import { shiftPitchCurveBySemitones } from '../../audio/projectScaleAnalyzer';
 import { resolveProjectDualScale } from '../../utils/scaleTranspositionHelper';
 import { downloadToadaPackJson } from '../../utils/toadaPackExporter';
 import { checkPatternIsAligned } from '../../utils/patternStatusHelper';
@@ -25,6 +26,8 @@ import { resolveProjectExtractionOptions, buildPatternAnalysisFingerprint } from
 import { resolveFreshTimeAnchors } from '../../utils/timeAnchorParser';
 import { reanalyzeSyllablesInWorker, isVocalDspCancelled } from '../../workers/vocalDspWorkerClient';
 import { useMelodiaActions } from './useMelodiaActions';
+import { useScaleTuningControls } from './useScaleTuningControls';
+import { ScaleTuningBanner } from './ScaleTuningBanner';
 import { useLanguage } from '../../i18n/LanguageContext';
 
 export interface LivretMelodiaWorkspaceProps {
@@ -48,14 +51,12 @@ export const LivretMelodiaWorkspace: React.FC<LivretMelodiaWorkspaceProps> = ({
   const dualScale = useMemo(() => resolveProjectDualScale(project, language), [project, language]);
   const initialScale = useMemo(() => detectBestScaleFromPitchCurve(rawPitchCurve, project.toadaMeta?.tonaliteChanteeOrigine || project.toadaMeta?.tonaliteDefaut || initialPack.metadata.referencePitch), [rawPitchCurve, project.toadaMeta?.tonaliteChanteeOrigine, project.toadaMeta?.tonaliteDefaut, initialPack.metadata.referencePitch]);
   const hasStoredScale = Boolean(project.sungScaleRoot || project.toadaMeta?.tonaliteDefaut);
-  const [tonic, setTonic] = useState(() => hasStoredScale ? dualScale.sungScaleRoot : initialScale.tonic);
-  const [scaleType, setScaleType] = useState<ScaleType>(() => hasStoredScale ? dualScale.sungScaleMode : 'chromatic');
+  const tonic = hasStoredScale ? dualScale.sungScaleRoot : initialScale.tonic;
+  const scaleType: ScaleType = hasStoredScale ? (project.scaleLockEnabled === false ? 'chromatic' : dualScale.sungScaleMode) : 'chromatic';
   const customPitchClasses = project.customPitchClasses ?? null;
   const transpositionSemitones = dualScale.transpositionSemitones, listenTarget: 'sung' | 'troupe' = project.previewListenTarget ?? (transpositionSemitones !== 0 ? 'troupe' : 'sung');
   const alignedCount = useMemo(() => project.patterns.filter(checkPatternIsAligned).length, [project.patterns]);
-  useEffect(() => {
-    if (project.sungScaleRoot || project.toadaMeta?.tonaliteDefaut) { setTonic(dualScale.sungScaleRoot); setScaleType(dualScale.sungScaleMode); }
-  }, [project.sungScaleRoot, project.toadaMeta?.tonaliteDefaut, dualScale.sungScaleRoot, dualScale.sungScaleMode]);
+  const scaleCtrl = useScaleTuningControls({ project, loadProject, tonic, scaleType, transpositionSemitones, language });
   const allowedPitchClasses = useMemo(() => (scaleType !== 'chromatic' || (customPitchClasses && customPitchClasses.length < 12) ? buildAllowedPitchClasses(tonic, scaleType, customPitchClasses) : null), [tonic, scaleType, customPitchClasses]);
   const rawPCM = useMemo(() => activePattern.rawAudioSamples ?? cleanPCM ?? new Float32Array(0), [activePattern.rawAudioSamples, cleanPCM]);
   const hasAnac = activePattern.hasAnacrusis !== false, resPerBeat = initialPack.metadata.beatResolutions?.[0] || 4;
@@ -65,8 +66,6 @@ export const LivretMelodiaWorkspace: React.FC<LivretMelodiaWorkspaceProps> = ({
   const extractionOpts = useMemo(() => resolveProjectExtractionOptions(project, activePattern), [project, activePattern]);
   const activePCM = activePattern.correctedAudioSamples ?? rawPCM, harmonyConfig = project.harmonyConfig ?? DEFAULT_HARMONY_CONFIG;
   const effectivePlayShift = pitchShiftSemitones + (listenTarget === 'troupe' ? transpositionSemitones : 0);
-  const { playbackPCM, isDspBusy } = useAsyncTroupePlaybackPcm(activePattern.id, activePCM, sampleRate, listenTarget, transpositionSemitones);
-
   const rawDefaultSteps = useMemo(() => initialSteps ?? [...(activePattern.anacrusisSteps || []), ...(activePattern.mainSteps || [])], [initialSteps, activePattern.anacrusisSteps, activePattern.mainSteps]);
   const expectedStepsCount = ((hasAnac ? beatsPerMeasure : 0) + measuresCount * beatsPerMeasure + 1) * resPerBeat;
   const rawTxtCode = useMemo(() => extractProjectRawLyricsSource(project, activePattern), [project, activePattern]);
@@ -76,6 +75,10 @@ export const LivretMelodiaWorkspace: React.FC<LivretMelodiaWorkspaceProps> = ({
 
   const tGridStart = hasAnac ? 0 : t1OffsetSec;
   const gridDur = ((allSteps.length || expectedStepsCount) / resPerBeat) * beatDurationSec;
+  const { playbackPCM, isDspBusy } = useAsyncTroupePlaybackPcm(activePattern.id, activePCM, sampleRate, listenTarget, transpositionSemitones, {
+    rawPCM, rawPitchCurve, allSteps, regions: activePattern.melodyneRegions || [], totalDurationSec,
+    tGridStart, gridDur, vocalTuningCents: scaleCtrl.vocalTuningCents, referencePitchHz: extractionOpts.referencePitchHz,
+  });
   const upgradedLegacyIdsRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     if (upgradedLegacyIdsRef.current.has(activePattern.id)) return;
@@ -96,6 +99,7 @@ export const LivretMelodiaWorkspace: React.FC<LivretMelodiaWorkspaceProps> = ({
       vocalBounds: extractionOpts.vocalBounds, referencePitchHz: extractionOpts.referencePitchHz,
       gridStartSec: tGridStart, stepDurationSec: beatDurationSec / resPerBeat, beatDurationSec,
       tonic, scaleType, allowedPitchClasses: allowedPitchClasses ? Array.from(allowedPitchClasses) : null,
+      vocalTuningCents: scaleCtrl.vocalTuningCents,
       referenceMidiNotes: activePattern.referenceMidiNotes, timeAnchors: freshAnchors,
       t1Sec: t1OffsetSec, estimateGrooveInWorker: hasAnyPcm,
     }], { dedupeKey: `melodia_legacy_upgrade_${activePattern.id}` }).then((res) => {
@@ -117,12 +121,15 @@ export const LivretMelodiaWorkspace: React.FC<LivretMelodiaWorkspaceProps> = ({
       }, { silent: true });
     }).catch((err) => { if (!isVocalDspCancelled(err)) console.warn('[LivretMelodiaWorkspace] Legacy upgrade error:', err); });
     return () => { cancelled = true; };
-  }, [activePattern, allSteps, rawPitchCurve, rawPCM, beatsPerMeasure, hasAnac, rawTxtCode, sampleRate, totalDurationSec, effectiveBpm, measuresCount, resPerBeat, extractionOpts, tGridStart, beatDurationSec, tonic, scaleType, allowedPitchClasses, t1OffsetSec, initialPack, anacLen, updatePattern]);
+  }, [activePattern, allSteps, rawPitchCurve, rawPCM, beatsPerMeasure, hasAnac, rawTxtCode, sampleRate, totalDurationSec, effectiveBpm, measuresCount, resPerBeat, extractionOpts, tGridStart, beatDurationSec, tonic, scaleType, allowedPitchClasses, scaleCtrl.vocalTuningCents, t1OffsetSec, initialPack, anacLen, updatePattern]);
   const { regions, selectedRegionId, selectedRegion, displayedCurve, isProcessing: melodyneBusy, syncMovedBrickRegion, deleteSelected, clearAllRegions } = useMelodyneAudioProcessor({
     patternId: activePattern.id, initialRegions: activePattern.melodyneRegions || [], rawAudio: rawPCM, sampleRate, totalDurationSec, rawPitchCurve, allSteps, tGridStart, gridDur,
+    vocalTuningCents: scaleCtrl.vocalTuningCents, referencePitchHz: extractionOpts.referencePitchHz,
+    hasExistingCorrectedAudio: Boolean(activePattern.correctedAudioSamples?.length),
     onRegionsChanged: (updatedRegions) => updatePattern(activePattern.id, { melodyneRegions: updatedRegions }),
     onAudioUpdated: (pcm) => updatePattern(activePattern.id, { correctedAudioSamples: pcm }, { silent: true }),
   });
+  const tunedBaseCurve = useMemo(() => shiftPitchCurveBySemitones(rawPitchCurve, scaleCtrl.vocalTuningCents / 100), [rawPitchCurve, scaleCtrl.vocalTuningCents]);
 
   const { player, playMode, setPlayMode, clickEnabled, setClickEnabled, isPlaying, setIsPlaying, seekStartSec, handleTogglePlay, handleSeek } = useLivretMelodiaPlayback({
     cleanPCM: playbackPCM, sampleRate, totalDurationSec, allSteps, bpm: initialPack.metadata.bpm, beatsPerMeasure, measuresCount,
@@ -149,7 +156,7 @@ export const LivretMelodiaWorkspace: React.FC<LivretMelodiaWorkspaceProps> = ({
   }, [initialPack, hasAnac, beatsPerMeasure, displayedCurve, anacLen, activePattern.id, activePattern.assignedLyricsText, updatePattern]);
 
   const { handleSnapToGreenLine, handleAnalyzeFullSongMelody, handleReset, handleDeleteSelected } = useMelodiaActions({
-    project, loadProject, rawPCM, sampleRate, totalDurationSec, activePattern, initialPack, beatsPerMeasure, measuresCount, hasAnac, t1OffsetSec, smoothingLevel, tonic, scaleType, customPitchClasses, rawPitchCurve, allSteps, selectedRegion, selectedRegionId, selectedStepIdx, clearAllRegions, deleteSelected, updatePattern, handleUpdateSteps, t, rawTxtCode,
+    project, loadProject, rawPCM, sampleRate, totalDurationSec, activePattern, initialPack, beatsPerMeasure, measuresCount, hasAnac, t1OffsetSec, smoothingLevel, tonic, scaleType, customPitchClasses, vocalTuningCents: scaleCtrl.vocalTuningCents, rawPitchCurve, allSteps, selectedRegion, selectedRegionId, selectedStepIdx, clearAllRegions, deleteSelected, updatePattern, handleUpdateSteps, t, rawTxtCode,
   });
 
   const globalVariAudioPct = useMemo(() => {
@@ -167,7 +174,7 @@ export const LivretMelodiaWorkspace: React.FC<LivretMelodiaWorkspaceProps> = ({
   return (
     <div className="flex flex-col gap-3.5 w-full">
       <AFitaCompassStrip isPlaying={isPlaying} headerRight={<div className="inline-flex items-center gap-1.5">{(isDspBusy || melodyneBusy) && <span className="px-2 py-0.5 rounded text-[10.5px] font-mono font-bold inline-flex items-center gap-1 cordel-card-sm text-theme-accent"><Loader2 className="w-3 h-3 animate-spin" /><span>{t('dspWorkerBusyBadge')}</span></span>}<button type="button" onClick={() => useVocalTransportStore.getState().setDictationModalOpen(true)} title={t('dialOpenDictationTitle')} className="px-2 py-0.5 rounded text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer cordel-card-sm text-theme-ink hover:border-amber-500/60"><Compass className="w-3 h-3 text-[#9a3412] dark:text-amber-300" /><span>{activePattern.referenceMidiNotes?.length ? t('dialRefNotesBadge', { count: activePattern.referenceMidiNotes.length }) : t('dialOpenDictationBtn')}</span></button><button type="button" onClick={() => setShowChordGrid((v) => !v)} className={`px-2 py-0.5 rounded text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer border ${showChordGrid ? 'bg-theme-wood text-[#f4ecd8] border-amber-500' : 'cordel-card-sm text-theme-ink'}`}><Music className="w-3 h-3" /><span>{isBr ? 'Acordes' : 'Accords'}</span></button></div>} />
-      <PianoRollEditor allSteps={allSteps} pitchCurve={displayedCurve} rawPitchCurve={rawPitchCurve} rawPCM={rawPCM} sampleRate={sampleRate} vocalBounds={extractionOpts.vocalBounds} referenceMidiNotes={activePattern.referenceMidiNotes} grooveOffsetSec={activePattern.grooveOffsetSec} alphaRubato={activePattern.alphaRubato} referencePitchHz={extractionOpts.referencePitchHz} regions={regions} t1OffsetSec={t1OffsetSec} totalDurationSec={totalDurationSec} anacrusisDurationSec={anacrusisDurationSec} beatsPerMeasure={beatsPerMeasure} measuresCount={measuresCount} beatResolutions={initialPack.metadata.beatResolutions} seekStartSec={seekStartSec} isPlaying={isPlaying} tonic={tonic} scaleType={scaleType} smoothingLevel={smoothingLevel} canUndo={canUndo} canRedo={canRedo} historyCount={undoCount} allowedPitchClasses={allowedPitchClasses} hasAnacrusis={hasAnac} bpm={initialPack.metadata.bpm} activeTool={activeTool} onSelectTool={setActiveTool} foldNotesView={Boolean(activePattern.foldNotesView)} onToggleFoldNotes={(folded) => { togglePatternFoldNotes(activePattern.id, folded); if (folded) { setPlayMode('voice'); player.setPlayMode('voice', clickEnabled); } }} onApplyFoldToAllPatterns={(folded) => { setAllPatternsFoldNotes(folded); if (folded) { setPlayMode('voice'); player.setPlayMode('voice', clickEnabled); } }} alignedPatternsCount={alignedCount} totalPatternsCount={project.patterns.length} selectedStepIdx={selectedStepIdx} onSelectStep={setSelectedStepIdx} getPlayheadSec={() => player.getCurrentPlayheadSec()} onSeek={handleSeek} onUndo={undo} onRedo={redo} onSetTonic={(ton) => { setTonic(ton); handleSnapToGreenLine(ton, scaleType, customPitchClasses); }} onSetScaleType={(st) => { setScaleType(st); handleSnapToGreenLine(tonic, st, customPitchClasses); }} onSetSmoothingLevel={setSmoothingLevel} onUpdateSteps={handleUpdateSteps} onBrickMoved={syncMovedBrickRegion} onPlayNotePreview={(m, dur) => player.playNotePreview(m + (listenTarget === 'troupe' ? transpositionSemitones : 0), project.referencePitchHz, dur)} onSnapToGreenLine={() => handleSnapToGreenLine(tonic, scaleType, customPitchClasses)} onAnalyzeFullSongMelody={handleAnalyzeFullSongMelody} onReExtractNotes={handleReset} globalVariAudioPct={globalVariAudioPct} onChangeGlobalVariAudioPct={(pct) => handleUpdateSteps(setAllBricksMelodynePullPct(allSteps, pct), true)} onPurgeVariAudio={() => { clearAllRegions(); handleUpdateSteps(setAllBricksMelodynePullPct(allSteps, 0), true); }} harmonyGrid={activePattern.harmonyGrid} onUpdateHarmonyGrid={(g) => updatePattern(activePattern.id, { harmonyGrid: g })} showChordGrid={showChordGrid} pitchShiftSemitones={pitchShiftSemitones} patternId={activePattern.id} />
+      <PianoRollEditor allSteps={allSteps} pitchCurve={displayedCurve} rawPitchCurve={tunedBaseCurve} unshiftedPitchCurve={rawPitchCurve} vocalTuningCents={scaleCtrl.vocalTuningCents} scaleLockEnabled={scaleCtrl.scaleLockEnabled} scaleBannerOpen={scaleCtrl.bannerOpen} pendingScaleConfirmation={scaleCtrl.pendingConfirmation} onToggleScaleBanner={() => scaleCtrl.setBannerOpen((v) => !v)} onQuickToggleChromatic={scaleCtrl.handleToggleChromaticFree} scaleBannerSlot={<ScaleTuningBanner isOpen={scaleCtrl.bannerOpen} tonic={tonic} scaleType={scaleType} scaleLockEnabled={scaleCtrl.scaleLockEnabled} vocalTuningCents={scaleCtrl.vocalTuningCents} pendingConfirmation={scaleCtrl.pendingConfirmation} suggestion={project.pendingScaleSuggestion} onConfirm={scaleCtrl.handleConfirmScale} onSelectScale={scaleCtrl.handleSelectScaleAndTuning} onChangeVocalTuningCents={scaleCtrl.handleChangeVocalTuningCents} onToggleChromaticFree={scaleCtrl.handleToggleChromaticFree} onAutoDetect={scaleCtrl.handleAutoDetectScale} onClose={() => scaleCtrl.setBannerOpen(false)} />} rawPCM={rawPCM} sampleRate={sampleRate} vocalBounds={extractionOpts.vocalBounds} referenceMidiNotes={activePattern.referenceMidiNotes} grooveOffsetSec={activePattern.grooveOffsetSec} alphaRubato={activePattern.alphaRubato} referencePitchHz={extractionOpts.referencePitchHz} regions={regions} t1OffsetSec={t1OffsetSec} totalDurationSec={totalDurationSec} anacrusisDurationSec={anacrusisDurationSec} beatsPerMeasure={beatsPerMeasure} measuresCount={measuresCount} beatResolutions={initialPack.metadata.beatResolutions} seekStartSec={seekStartSec} isPlaying={isPlaying} tonic={tonic} scaleType={scaleType} smoothingLevel={smoothingLevel} canUndo={canUndo} canRedo={canRedo} historyCount={undoCount} allowedPitchClasses={allowedPitchClasses} hasAnacrusis={hasAnac} bpm={initialPack.metadata.bpm} activeTool={activeTool} onSelectTool={setActiveTool} foldNotesView={Boolean(activePattern.foldNotesView)} onToggleFoldNotes={(folded) => { togglePatternFoldNotes(activePattern.id, folded); if (folded) { setPlayMode('voice'); player.setPlayMode('voice', clickEnabled); } }} onApplyFoldToAllPatterns={(folded) => { setAllPatternsFoldNotes(folded); if (folded) { setPlayMode('voice'); player.setPlayMode('voice', clickEnabled); } }} alignedPatternsCount={alignedCount} totalPatternsCount={project.patterns.length} selectedStepIdx={selectedStepIdx} onSelectStep={setSelectedStepIdx} getPlayheadSec={() => player.getCurrentPlayheadSec()} onSeek={handleSeek} onUndo={undo} onRedo={redo} onSetTonic={(ton) => scaleCtrl.handleSelectScaleAndTuning(ton, scaleType)} onSetScaleType={(st) => scaleCtrl.handleSelectScaleAndTuning(tonic, st)} onSetSmoothingLevel={setSmoothingLevel} onUpdateSteps={handleUpdateSteps} onBrickMoved={syncMovedBrickRegion} onPlayNotePreview={(m, dur) => player.playNotePreview(m + (listenTarget === 'troupe' ? transpositionSemitones : 0), project.referencePitchHz, dur)} onSnapToGreenLine={() => handleSnapToGreenLine(tonic, scaleType, customPitchClasses)} onAnalyzeFullSongMelody={handleAnalyzeFullSongMelody} onReExtractNotes={handleReset} globalVariAudioPct={globalVariAudioPct} onChangeGlobalVariAudioPct={(pct) => handleUpdateSteps(setAllBricksMelodynePullPct(allSteps, pct), true)} onPurgeVariAudio={() => { clearAllRegions(); handleUpdateSteps(setAllBricksMelodynePullPct(allSteps, 0), true); }} harmonyGrid={activePattern.harmonyGrid} onUpdateHarmonyGrid={(g) => updatePattern(activePattern.id, { harmonyGrid: g })} showChordGrid={showChordGrid} pitchShiftSemitones={pitchShiftSemitones} patternId={activePattern.id} />
       <MelodicControls isPlaying={isPlaying} playMode={playMode} clickEnabled={clickEnabled} onTogglePlay={handleTogglePlay} onResetSeek={() => handleSeek(0)} onSetPlayMode={(m) => { setPlayMode(m); player.setPlayMode(m, clickEnabled); }} onToggleClick={() => setClickEnabled((p) => { const n = !p; player.setPlayMode(playMode, n); return n; })} onBackToPrise={onBackToPrise ?? (() => useVocalTransportStore.getState().setActiveLivret('prise'))} onDownloadPack={() => { const u = buildUpdatedVocalPackExport(initialPack, allSteps, hasAnac, beatsPerMeasure, displayedCurve); onPackUpdated?.(u); downloadToadaPackJson(project, u); }} />
       <MelodiaNextStepFooter />
       <MelodiaAdvancedDrawer allSteps={allSteps} rawPitchCurve={rawPitchCurve} rawPCM={rawPCM} sampleRate={sampleRate} bpm={initialPack.metadata.bpm} beatsPerMeasure={beatsPerMeasure} resPerBeat={resPerBeat} hasAnac={hasAnac} totalDurationSec={totalDurationSec} allowedPitchClasses={allowedPitchClasses} isPlaying={isPlaying} getPlayheadSec={() => player.getCurrentPlayheadSec()} harmonyConfig={harmonyConfig} onUpdateHarmonyConfig={updateHarmonyConfig} onStartVoicePlayback={() => { if (!isPlaying) handleTogglePlay(); }} onStopVoicePlayback={() => { player.stop(); setIsPlaying(false); }} onUpdateSteps={handleUpdateSteps} />

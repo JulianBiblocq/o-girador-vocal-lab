@@ -63,7 +63,10 @@ export function buildNoteBrickSpans(
     const fallbackRatio = step.consonantHeadRatio !== undefined ? step.consonantHeadRatio : 0;
     const rawCutRatio = step.melodyneStartRatio !== undefined ? step.melodyneStartRatio : fallbackRatio;
     const cutRatio = Math.max(0, Math.min(0.85, rawCutRatio));
-    const attackEndSec = startSec + (endSec - startSec) * cutRatio;
+    const ratioAttackEnd = startSec + (endSec - startSec) * cutRatio;
+    const attackEndSec = hasAudioBounds && typeof step.pCenterSec === 'number' && Number.isFinite(step.pCenterSec) && step.pCenterSec > startSec
+      ? Math.min(endSec, Math.max(ratioAttackEnd, step.pCenterSec))
+      : ratioAttackEnd;
     const fbVoice = step.originalVoiceMidi && step.originalVoiceMidi >= 30 ? step.originalVoiceMidi : stepMidi;
     const rawMed = computeIntervalMedianPitch(cleanCurve, Math.min(endSec, attackEndSec), endSec, fbVoice);
     const sungMedian = rawMed + Math.round((stepMidi - rawMed) / 12) * 12;

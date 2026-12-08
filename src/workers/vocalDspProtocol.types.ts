@@ -56,6 +56,7 @@ export interface ReanalyzeSyllablesBatchItem {
   hasAnacrusis?: boolean;
   subdivPerBeat?: number;
   timeAnchors?: TimeAnchor[];
+  vocalTuningCents?: number;
 }
 
 export interface ReanalyzeSyllablesTaskPayload {
@@ -87,6 +88,8 @@ export interface RenderVoiceTaskPayload {
   tGridStart?: number;
   gridDur?: number;
   shiftSemitones?: number;
+  vocalTuningCents?: number;
+  referencePitchHz?: number;
 }
 
 export interface RenderVoiceTaskResult {

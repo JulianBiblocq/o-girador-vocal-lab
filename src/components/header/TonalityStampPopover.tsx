@@ -40,7 +40,7 @@ export const TonalityStampPopover: React.FC = () => {
   const solfege = isBr ? SOLFEGE_NOTE_NAMES_BR : SOLFEGE_NOTE_NAMES;
   const { sungScaleRoot: sungRoot, sungScaleMode: sungMode, transpositionSemitones: shiftSt } = dual;
   const isLocked = sungMode !== 'chromatic';
-  useEffect(() => { if (sungMode !== 'chromatic') setLastMode(sungMode); }, [sungMode]);
+  const fallbackMode: ScaleType = (project.sungScaleMode && project.sungScaleMode !== 'chromatic') ? (project.sungScaleMode as ScaleType) : lastMode;
 
   const allowedSet = buildAllowedPitchClasses(sungRoot, sungMode, project.customPitchClasses ?? null);
   const pitchHz = sanitizePitchHz(project.referencePitchHz ?? project.toadaMeta?.referencePitchHz ?? DEFAULT_REFERENCE_PITCH_HZ);
@@ -49,13 +49,22 @@ export const TonalityStampPopover: React.FC = () => {
   const stampText = shiftSt === 0 ? dual.troupeScaleLabel : `${dual.sungSolfegeRoot} -> ${dual.troupeSolfegeRoot} (${stBadge})`;
 
   const applyDual = (nextRoot: string, nextMode: ScaleType, nextSt = shiftSt) => {
+    if (nextMode !== 'chromatic') setLastMode(nextMode);
     const nextProj = applyDualScaleToProject(project, nextRoot, nextMode, nextSt, dual.sungReferencePitch, language);
     loadProject(nextProj); syncTonaliteToOrganizadorFirestore(nextProj);
   };
 
   const handleAutoDetect = () => {
-    const res = analyzeFullProjectScale(project.patterns, language);
-    const nextProj = applyDualScaleToProject({ ...project, patterns: res.updatedPatterns }, res.tonic, res.scaleType, shiftSt, res.referencePitch, language);
+    const res = analyzeFullProjectScale(project.patterns, language, pitchHz);
+    const nextProj = applyDualScaleToProject(
+      { ...project, patterns: res.updatedPatterns },
+      res.tonic,
+      res.scaleType,
+      shiftSt,
+      res.referencePitch,
+      language,
+      { vocalTuningCents: res.vocalTuningCents, scaleLockEnabled: true, pendingScaleConfirmation: true }
+    );
     loadProject(nextProj); syncTonaliteToOrganizadorFirestore(nextProj);
   };
 
@@ -76,10 +85,10 @@ export const TonalityStampPopover: React.FC = () => {
       {isOpen && (
         <div className="absolute top-9 left-0 z-[100] w-80 cordel-card p-3 bg-[var(--cordel-surface)] text-[var(--cordel-text)] border border-[var(--cordel-border-panel)] shadow-lg flex flex-col gap-2 text-xs font-mono rounded">
           <div className="flex flex-wrap items-center justify-between gap-1.5">
-            <button type="button" onClick={() => applyDual(sungRoot, isLocked ? 'chromatic' : lastMode)} className={`px-2 py-1 rounded font-bold inline-flex items-center gap-1 cursor-pointer border ${isLocked ? 'bg-emerald-700 text-white border-emerald-500' : 'cordel-card-sm text-theme-ink'}`}>
+            <button type="button" onClick={() => applyDual(sungRoot, isLocked ? 'chromatic' : fallbackMode)} className={`px-2 py-1 rounded font-bold inline-flex items-center gap-1 cursor-pointer border ${isLocked ? 'bg-emerald-700 text-white border-emerald-500' : 'cordel-card-sm text-theme-ink'}`}>
               {isLocked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}<span>{t('stampSungKeyLabel')}</span>
             </button>
-            <select value={sungRoot} onChange={(e) => applyDual(e.target.value, isLocked ? sungMode : lastMode)} className="cordel-card-sm px-1.5 py-1 font-bold text-[#9a3412] dark:text-amber-300 rounded cursor-pointer">
+            <select value={sungRoot} onChange={(e) => applyDual(e.target.value, isLocked ? sungMode : fallbackMode)} className="cordel-card-sm px-1.5 py-1 font-bold text-[#9a3412] dark:text-amber-300 rounded cursor-pointer">
               {NOTE_NAMES.map((n, i) => <option key={n} value={n}>{solfege[i]} ({n})</option>)}
             </select>
             <select value={sungMode} onChange={(e) => applyDual(sungRoot, e.target.value as ScaleType)} className="cordel-card-sm px-1.5 py-1 font-bold text-[#9a3412] dark:text-amber-300 rounded cursor-pointer">

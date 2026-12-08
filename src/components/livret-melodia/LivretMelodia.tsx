@@ -71,6 +71,7 @@ export const LivretMelodia: React.FC<LivretMelodiaProps> = (props) => {
       hasAnacrusis, trimStartSec, trimEndSec, t1OffsetSec: rawT1,
       referencePitch: effectivePitch, referencePitchHz: extractionOpts.referencePitchHz,
       tonic: extractionOpts.tonic, scaleType: extractionOpts.scaleType, allowedPitchClasses: extractionOpts.allowedPitchClasses,
+      vocalTuningCents: extractionOpts.vocalTuningCents,
       pitchShiftSemitones: activeVariant?.pitchShiftSemitones ?? 0,
       tessitura: activePattern.tessitura, vocalBounds: extractionOpts.vocalBounds,
       assignedLyricsText: activePattern.assignedLyricsText,

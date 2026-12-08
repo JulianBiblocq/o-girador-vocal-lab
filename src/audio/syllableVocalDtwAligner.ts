@@ -16,6 +16,7 @@ import {
   isStealingPreviousNucleusTail,
   scoreDtwSegment,
 } from './syllableVocalDtwScorer';
+import { alignBricksToVocalEventsMonotone } from './syllableEventAttachHelper';
 
 export const MAX_SYLLABLE_DTW_ELASTICITY_SEC = 0.160;
 
@@ -69,7 +70,8 @@ export function alignSyllablesWithVocalDtw(params: {
     alphaRubato = 1,
   } = params;
   const effGroove = grooveOffsetSec ?? deltaT0Sec ?? 0;
-  const mapToAudio = (tg: number) => (t1Sec !== undefined ? Math.max(0, t1Sec + effGroove + alphaRubato * (tg - t1Sec)) : tg);
+  const anchorT1 = t1Sec ?? gridStartSec;
+  const mapToAudio = (tg: number) => Math.max(0, anchorT1 + effGroove + alphaRubato * (tg - anchorT1));
 
   const bricks: Array<{ rootIndex: number; endIndex: number; nomStart: number; nomEnd: number; expStart: number; expEnd: number; isWeakFinal: boolean }> = [];
   let prevSylText = '';
@@ -92,6 +94,20 @@ export function alignSyllablesWithVocalDtw(params: {
   const lastCurveT = pitchCurve.length ? (pitchCurve[pitchCurve.length - 1].audioTimeSec ?? pitchCurve[pitchCurve.length - 1].timeSec) : 0;
   const maxT = Math.max(bricks[bricks.length - 1].expEnd + maxElasticitySec + 0.15, lastCurveT + 0.05);
   const st = buildAcousticStream5ms({ pitchCurve, maxTimeSec: maxT, pcm, sampleRate });
+
+  const eventAttached = alignBricksToVocalEventsMonotone({
+    bricks,
+    steps,
+    pitchCurve,
+    pcm,
+    sampleRate,
+    beatDurationSec,
+    pCenterProfile: st.pCenterProfile,
+  });
+  if (eventAttached && eventAttached.every((w) => w !== null)) {
+    return eventAttached as AlignedSyllableWindow[];
+  }
+
   const U = Math.max(3, Math.floor((st.count - 1) / 2));
   const E = Math.max(4, Math.round(maxElasticitySec / 0.010));
   const refs = buildDtwRefTargets(bricks.length, referenceMidiNotes, st);
@@ -162,7 +178,7 @@ export function alignSyllablesWithVocalDtw(params: {
   }
 
   let prevEndSec = 0;
-  return bricks.map((b, k) => {
+  const dtwWindows: AlignedSyllableWindow[] = bricks.map((b, k) => {
     if (chosen[k].isApocope) {
       return {
         rootIndex: b.rootIndex,
@@ -228,5 +244,24 @@ export function alignSyllablesWithVocalDtw(params: {
       ...(Number.isFinite(physicalOnsetSec) ? { physicalOnsetSec } : {}),
       ...(Number.isFinite(pCenterSec) ? { pCenterSec } : {}),
     };
+  });
+  if (!eventAttached) return dtwWindows;
+  return dtwWindows.map((dtwWin, k) => {
+    const evWin = eventAttached[k];
+    if (evWin) return evWin;
+    let lo = 0;
+    for (let p = k - 1; p >= 0; p--) {
+      if (eventAttached[p]?.hasVoicedIsland) { lo = eventAttached[p]!.audioEndSec; break; }
+    }
+    let hi = Infinity;
+    for (let q = k + 1; q < eventAttached.length; q++) {
+      if (eventAttached[q]?.hasVoicedIsland) { hi = eventAttached[q]!.audioStartSec; break; }
+    }
+    const audioStartSec = Math.max(lo, dtwWin.audioStartSec);
+    const audioEndSec = Math.min(hi, dtwWin.audioEndSec);
+    if (audioEndSec - audioStartSec < 0.025) {
+      return { ...dtwWin, audioStartSec: dtwWin.nomStartSec, audioEndSec: dtwWin.nomEndSec, hasVoicedIsland: false };
+    }
+    return { ...dtwWin, audioStartSec, audioEndSec };
   });
 }

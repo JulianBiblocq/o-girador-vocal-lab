@@ -20,9 +20,12 @@ import { Piano, Drum } from 'lucide-react';
 import type { PianoRollTool } from './pianoRollInteractions';
 
 export interface PianoRollEditorProps {
-  allSteps: VocalStepData[]; pitchCurve: PitchCurvePoint[]; rawPitchCurve?: PitchCurvePoint[];
+  allSteps: VocalStepData[]; pitchCurve: PitchCurvePoint[]; rawPitchCurve?: PitchCurvePoint[]; unshiftedPitchCurve?: PitchCurvePoint[];
   rawPCM?: Float32Array; sampleRate?: number; vocalBounds?: Partial<EffectiveVocalBounds>;
   referenceMidiNotes?: number[] | null; grooveOffsetSec?: number; alphaRubato?: number; referencePitchHz?: number;
+  vocalTuningCents?: number; scaleLockEnabled?: boolean; scaleBannerSlot?: React.ReactNode;
+  scaleBannerOpen?: boolean; pendingScaleConfirmation?: boolean;
+  onToggleScaleBanner?: () => void; onQuickToggleChromatic?: () => void;
   totalDurationSec: number; anacrusisDurationSec: number; beatsPerMeasure: number; beatResolutions: number[];
   seekStartSec: number; isPlaying: boolean; tonic: string; scaleType: ScaleType; smoothingLevel: number;
   canUndo?: boolean; canRedo?: boolean; historyCount?: number; regions?: MelodyneRegion[]; selectedRegionId?: string | null;
@@ -55,8 +58,9 @@ export const PianoRollEditor: React.FC<PianoRollEditorProps> = (p) => {
   const beatDur = 60 / (p.bpm || 88), subdivPerBeat = p.beatResolutions?.[0] || 4, stepDurSec = beatDur / subdivPerBeat;
   const t1OffsetSec = p.t1OffsetSec ?? getPatternT1OffsetSec(hasAnac, p.beatsPerMeasure * beatDur);
   const tGridStart = hasAnac ? t1OffsetSec - p.beatsPerMeasure * beatDur : t1OffsetSec;
-  const gridDurSec = Math.max(1, p.allSteps.length > 0 ? p.allSteps.length : Math.round(p.totalDurationSec / stepDurSec)) * stepDurSec;
-  const resolvePlayheadSec = useCallback(() => (p.isPlaying && p.getPlayheadSec && p.getPlayheadSec() > 0.001 ? p.getPlayheadSec() : p.seekStartSec), [p.isPlaying, p.getPlayheadSec, p.seekStartSec]);
+  const { isPlaying, getPlayheadSec, seekStartSec, allSteps, onUpdateSteps } = p;
+  const gridDurSec = Math.max(1, allSteps.length > 0 ? allSteps.length : Math.round(p.totalDurationSec / stepDurSec)) * stepDurSec;
+  const resolvePlayheadSec = useCallback(() => (isPlaying && getPlayheadSec && getPlayheadSec() > 0.001 ? getPlayheadSec() : seekStartSec), [isPlaying, getPlayheadSec, seekStartSec]);
   const { zoomLevel, gridWidth, scrollContainerRef, setZoomAnchoredOnPlayhead, syncScrolledXAttr } = usePianoRollViewport({
     baseWidth, leftKeyWidth: KEYBOARD_WIDTH, tGridStart, gridDurationSec: gridDurSec, resolvePlayheadSec,
   });
@@ -94,18 +98,19 @@ export const PianoRollEditor: React.FC<PianoRollEditorProps> = (p) => {
 
   const handleConfirmText = useCallback((text: string, jumpNext: boolean) => {
     if (!textInput) return;
-    const cur = textInput.stepIndex, nextSteps = p.allSteps.map((st, i) => (i === cur ? { ...st, syllable: text } : st));
-    p.onUpdateSteps(nextSteps);
+    const cur = textInput.stepIndex, nextSteps = allSteps.map((st, i) => (i === cur ? { ...st, syllable: text } : st));
+    onUpdateSteps(nextSteps);
     const nextActive = jumpNext ? nextSteps.findIndex((st, i) => i > cur && st.active && st.note !== '───') : -1;
     if (nextActive !== -1) {
       const stepW = gridWidth / nextSteps.length;
       setTextInput({ stepIndex: nextActive, rect: { x: nextActive * stepW, y: isFolded ? 29 : (maxMidi - (nextSteps[nextActive].midiNumber ?? 60)) * ROW_HEIGHT, w: stepW * 2, h: ROW_HEIGHT } });
     } else setTextInput(null);
-  }, [textInput, p.allSteps, gridWidth, isFolded, maxMidi, p.onUpdateSteps]);
+  }, [textInput, allSteps, gridWidth, isFolded, maxMidi, onUpdateSteps]);
 
   return (
     <div className="flex flex-col gap-2 w-full">
-      {!p.readOnly && (<PianoRollToolbar activeTool={activeTool} onSelectTool={setActiveTool} zoomLevel={zoomLevel} onSetZoom={setZoomAnchoredOnPlayhead} foldNotesView={isFolded} onToggleFoldNotes={p.onToggleFoldNotes} onApplyFoldToAllPatterns={p.onApplyFoldToAllPatterns} alignedPatternsCount={p.alignedPatternsCount} totalPatternsCount={p.totalPatternsCount} canUndo={p.canUndo} canRedo={p.canRedo} historyCount={p.historyCount} onUndo={p.onUndo} onRedo={p.onRedo} onSnapToGreenLine={p.onSnapToGreenLine} onAnalyzeFullSongMelody={p.onAnalyzeFullSongMelody} onReExtractNotes={p.onReExtractNotes} globalVariAudioPct={p.globalVariAudioPct} onChangeGlobalVariAudioPct={p.onChangeGlobalVariAudioPct} onPurgeVariAudio={p.onPurgeVariAudio} />)}
+      {!p.readOnly && (<PianoRollToolbar activeTool={activeTool} onSelectTool={setActiveTool} zoomLevel={zoomLevel} onSetZoom={setZoomAnchoredOnPlayhead} foldNotesView={isFolded} onToggleFoldNotes={p.onToggleFoldNotes} onApplyFoldToAllPatterns={p.onApplyFoldToAllPatterns} alignedPatternsCount={p.alignedPatternsCount} totalPatternsCount={p.totalPatternsCount} canUndo={p.canUndo} canRedo={p.canRedo} historyCount={p.historyCount} onUndo={p.onUndo} onRedo={p.onRedo} onSnapToGreenLine={p.onSnapToGreenLine} onAnalyzeFullSongMelody={p.onAnalyzeFullSongMelody} onReExtractNotes={p.onReExtractNotes} globalVariAudioPct={p.globalVariAudioPct} onChangeGlobalVariAudioPct={p.onChangeGlobalVariAudioPct} onPurgeVariAudio={p.onPurgeVariAudio} tonic={p.tonic} scaleType={p.scaleType} scaleLockEnabled={p.scaleLockEnabled} vocalTuningCents={p.vocalTuningCents} scaleBannerOpen={p.scaleBannerOpen} pendingScaleConfirmation={p.pendingScaleConfirmation} onToggleScaleBanner={p.onToggleScaleBanner} onQuickToggleChromatic={p.onQuickToggleChromatic} />)}
+      {!p.readOnly && p.scaleBannerSlot}
       {!p.readOnly && !isFolded && (<UncertainNotesResolverBar allSteps={p.allSteps} hasAnacrusis={p.hasAnacrusis} beatsPerMeasure={p.beatsPerMeasure} resPerBeat={subdivPerBeat} onUpdateSteps={p.onUpdateSteps} onPlayNotePreview={p.onPlayNotePreview} />)}
       <div className="flex items-center justify-between text-[11px] font-mono px-1">
         <span className="font-bold text-theme-accent flex items-center gap-1.5">{isFolded ? <Drum className="w-3.5 h-3.5" /> : <Piano className="w-3.5 h-3.5" />}<span>{isFolded ? (language === 'br' ? `PISTA RÍTMICA (NOTAS RECOLHIDAS • ${zoomLevel.toFixed(1)}x)` : `PISTE RYTHMIQUE (NOTES REPLIÉES • ${zoomLevel.toFixed(1)}x)`) : `PIANO ROLL • ${midiToNoteName(minMidi)} ➔ ${midiToNoteName(maxMidi)} (${zoomLevel.toFixed(1)}x)`}</span></span>
@@ -128,7 +133,7 @@ export const PianoRollEditor: React.FC<PianoRollEditorProps> = (p) => {
             </div>
           </div>
           <PianoRollSyllablesRow allSteps={p.allSteps} gridWidth={gridWidth} readOnly={p.readOnly} onUpdateSteps={p.onUpdateSteps} />
-          <BeatRhythmPresetBar allSteps={p.allSteps} gridWidth={gridWidth} resPerBeat={subdivPerBeat} readOnly={p.readOnly} pitchCurve={p.rawPitchCurve?.length ? p.rawPitchCurve : p.pitchCurve} rawPCM={p.rawPCM} sampleRate={p.sampleRate} gridStartSec={tGridStart} stepDurationSec={stepDurSec} beatDurationSec={beatDur} t1OffsetSec={t1OffsetSec} vocalBounds={p.vocalBounds} referenceMidiNotes={p.referenceMidiNotes} grooveOffsetSec={p.grooveOffsetSec} alphaRubato={p.alphaRubato} referencePitchHz={p.referencePitchHz} patternId={p.patternId} tonic={p.tonic} scaleType={p.scaleType} allowedPitchClasses={p.allowedPitchClasses} onUpdateSteps={p.onUpdateSteps} />
+          <BeatRhythmPresetBar allSteps={p.allSteps} gridWidth={gridWidth} resPerBeat={subdivPerBeat} readOnly={p.readOnly} pitchCurve={p.unshiftedPitchCurve?.length ? p.unshiftedPitchCurve : (p.rawPitchCurve?.length ? p.rawPitchCurve : p.pitchCurve)} rawPCM={p.rawPCM} sampleRate={p.sampleRate} gridStartSec={tGridStart} stepDurationSec={stepDurSec} beatDurationSec={beatDur} t1OffsetSec={t1OffsetSec} vocalBounds={p.vocalBounds} referenceMidiNotes={p.referenceMidiNotes} grooveOffsetSec={p.grooveOffsetSec} alphaRubato={p.alphaRubato} referencePitchHz={p.referencePitchHz} vocalTuningCents={p.vocalTuningCents} patternId={p.patternId} tonic={p.tonic} scaleType={p.scaleType} allowedPitchClasses={p.allowedPitchClasses} onUpdateSteps={p.onUpdateSteps} />
         </div>
       </div>
       {palettePos && <PianoRollContextMenu x={palettePos.x} y={palettePos.y} activeTool={activeTool} onSelectTool={setActiveTool} onClose={() => setPalettePos(null)} />}

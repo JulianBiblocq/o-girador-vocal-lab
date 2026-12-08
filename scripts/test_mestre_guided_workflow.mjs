@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { buildConductorRoleTimeline } from '../src/utils/conductorRoleTimelineBuilder.ts';
 import { buildOrganizadorSlices } from '../src/utils/slicerAlignmentHelper.ts';
 import { computeVowelOnsetStrength, scoreMaracatuSubBeatPattern } from '../src/audio/maracatuSubBeatAligner.ts';
-import { applyBeatRhythmPreset } from '../src/components/livret-melodia/BeatRhythmPresetBar.tsx';
+import { applyBeatRhythmPreset } from '../src/components/livret-melodia/beatRhythmHelpers.ts';
 
 console.log('=== TEST 1 : conductorRoleTimelineBuilder (Trous Puxador & Coro) ===');
 const mockProject = {

@@ -3,7 +3,7 @@
  */
 import { useState, useRef, useCallback, useEffect } from 'react';
 import type { TimeSignatureString } from '../../types/vocalPack.types';
-import type { VocalPatternItem, VocalAudioVariant } from '../../types/toadaProject.types';
+import type { ToadaProject, VocalPatternItem, VocalAudioVariant } from '../../types/toadaProject.types';
 import type { MetronomeEngine, ListeningMode } from '../../audio/MetronomeEngine';
 import type { VocalRecorderEngine } from '../../audio/VocalRecorderEngine';
 import { scheduleCuePatternAudio, type CuePlaybackHandle } from '../../audio/cueAudioHelper';
@@ -31,6 +31,7 @@ export interface UsePriseRecorderParams {
   updatePatternAndVariant?: (patternId: string, variantKey: string, p: Partial<VocalPatternItem>, v: Partial<VocalAudioVariant>) => void;
   recordedSampleRate: number; setRecordedSampleRate: (sr: number) => void; activeLivret: string;
   harmonyConfig?: import('../../types/harmony.types').HarmonyConfig; referencePitchHz?: number; extractionOpts?: ProjectExtractionOptions;
+  project?: ToadaProject; loadProject?: (p: ToadaProject) => void; language?: 'fr' | 'br';
   comfortPreset?: ComfortMonitoringPreset; comfortMix?: number; backingInHeadphones?: boolean; punchMeasureIndex?: number | null;
 }
 
@@ -40,6 +41,7 @@ export function usePriseRecorder(params: UsePriseRecorderParams) {
     timeSignature, measuresCount, hasAnacrusis, beatsPerMeasure, beatDuration, effectiveBpm, effectivePitch,
     listeningMode, selectedDeviceId, selectedOutputDeviceId, updateVariant, updatePattern, updatePatternAndVariant,
     recordedSampleRate, setRecordedSampleRate, activeLivret, harmonyConfig, referencePitchHz, extractionOpts,
+    project, loadProject, language,
     comfortPreset = 'off', comfortMix = 0.35, backingInHeadphones = true, punchMeasureIndex = null,
   } = params;
   const [isCycleActive, setIsCycleActive] = useState(false), [hasClipped, setHasClipped] = useState(false);
@@ -48,7 +50,7 @@ export function usePriseRecorder(params: UsePriseRecorderParams) {
   const comfortRef = useRef<ComfortMonitoringHandle | null>(null), backingRef = useRef<BackingTrackPlaybackHandle | null>(null);
   const punchLeadRef = useRef<{ stop: () => void } | null>(null), sessionTokenRef = useRef<number>(0);
   const isMountedRef = useRef<boolean>(true), activeLivretRef = useRef<string>(activeLivret);
-  activeLivretRef.current = activeLivret;
+  useEffect(() => { activeLivretRef.current = activeLivret; }, [activeLivret]);
   const setIsRecording = useVocalTransportStore((s) => s.setIsRecording);
 
   const stopAuxHandles = useCallback(() => {
@@ -64,9 +66,10 @@ export function usePriseRecorder(params: UsePriseRecorderParams) {
       rawCapturedPcm, sampleRate: sr, t1OffsetSec, totalRecordedSec, activePattern, activeVariant,
       punchMeasureIndex, effectiveBpm, effectivePitch, timeSignature, measuresCount, hasAnacrusis,
       beatsPerMeasure, beatDuration, ...extractionOpts, referencePitchHz: referencePitchHz ?? extractionOpts?.referencePitchHz,
+      project, loadProject, language,
       updateVariant, updatePattern, updatePatternAndVariant,
     });
-  }, [activePattern, activeVariant, punchMeasureIndex, effectiveBpm, effectivePitch, timeSignature, measuresCount, hasAnacrusis, beatsPerMeasure, beatDuration, extractionOpts, referencePitchHz, updatePatternAndVariant, updateVariant, updatePattern]);
+  }, [activePattern, activeVariant, punchMeasureIndex, effectiveBpm, effectivePitch, timeSignature, measuresCount, hasAnacrusis, beatsPerMeasure, beatDuration, extractionOpts, referencePitchHz, project, loadProject, language, updatePatternAndVariant, updateVariant, updatePattern]);
 
   const handleToggleRecord = useCallback(async () => {
     const measureDuration = beatsPerMeasure * beatDuration;
@@ -120,9 +123,16 @@ export function usePriseRecorder(params: UsePriseRecorderParams) {
 
   useEffect(() => {
     setIsRecording(isCycleActive);
-    if (activeLivret !== 'prise') { if (isCycleActive) abortCycle(); return; }
+    if (activeLivret !== 'prise') {
+      if (isCycleActive) {
+        sessionTokenRef.current += 1; engine.stop(); recorder.cleanup(); stopAuxHandles();
+        const tid = window.setTimeout(abortCycle, 0);
+        return () => window.clearTimeout(tid);
+      }
+      return;
+    }
     return useVocalTransportStore.getState().registerHandlers({ toggleRecord: handleToggleRecord, stop: () => { if (isCycleActive) abortCycle(); } });
-  }, [activeLivret, handleToggleRecord, isCycleActive, abortCycle, setIsRecording]);
+  }, [activeLivret, handleToggleRecord, isCycleActive, abortCycle, setIsRecording, engine, recorder, stopAuxHandles]);
   useEffect(() => { isMountedRef.current = true; return () => { isMountedRef.current = false; abortCycle(); }; }, [abortCycle]);
   const registerPeakListener = useCallback((fn: ((db: number | null) => void) | null) => { peakListenerRef.current = fn; if (fn) fn(peakDbRef.current); }, []);
   const resetClipIndicator = useCallback(() => { recorder.resetPeakHold(); peakDbRef.current = null; peakListenerRef.current?.(null); setHasClipped(false); }, [recorder]);

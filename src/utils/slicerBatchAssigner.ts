@@ -14,6 +14,7 @@ import { resolveFreshTimeAnchors } from './timeAnchorParser';
 import { resolveProjectExtractionOptions, buildPatternAnalysisFingerprint } from './projectExtractionOptions';
 import { applyUpdateVariant } from './variantContextOps';
 import { propagateSourceUpdatesToLinkedPatterns } from './patternMirrorHelper';
+import { autoDetectAndApplyACappellaScaleToProject } from '../audio/projectScaleAnalyzer';
 
 export interface BatchAssignOptions {
   project: ToadaProject; masterPCM: Float32Array; sampleRate: number; segments: SliceSegment[];
@@ -117,6 +118,7 @@ export function executeBatchAssign(options: BatchAssignOptions): BatchAssignResu
   const { jobs, workingProject: initProj, firstAssignedId } = prepareBatchJobs(options);
   let workingProject = initProj;
   jobs.forEach((job, idx) => { options.onProgress?.(idx + 1, jobs.length, job.targetPattern.name); workingProject = commitJobToProject(workingProject, job, extractPatternMelodicData(job.extractParams), options); });
+  if (jobs.length > 0) workingProject = autoDetectAndApplyACappellaScaleToProject(workingProject, 'fr');
   if (firstAssignedId) workingProject = { ...workingProject, activePatternId: firstAssignedId };
   options.loadProject?.(workingProject);
   return { processedCount: jobs.length, firstAssignedId, updatedProject: workingProject };
@@ -130,6 +132,7 @@ export async function executeBatchAssignAsync(options: BatchAssignOptions): Prom
     options.onProgress?.(idx + 1, jobs.length, job.targetPattern.name);
     workingProject = commitJobToProject(workingProject, job, await extractMelodicDataInWorker(job.extractParams), options);
   }
+  if (jobs.length > 0) workingProject = autoDetectAndApplyACappellaScaleToProject(workingProject, 'fr');
   if (firstAssignedId) workingProject = { ...workingProject, activePatternId: firstAssignedId };
   options.loadProject?.(workingProject);
   return { processedCount: jobs.length, firstAssignedId, updatedProject: workingProject };

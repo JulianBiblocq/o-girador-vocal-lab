@@ -24,7 +24,7 @@ const {
   clearBeatToSilence,
   toggleBeatSubdivision,
   analyzeBeatRhythmCell,
-} = await import('../src/components/livret-melodia/BeatRhythmPresetBar.tsx');
+} = await import('../src/components/livret-melodia/beatRhythmHelpers.ts');
 
 console.log('=== TEST 1 : EXPANSION PLEINE LARGEUR STUDIO & HAUTEUR PIANO ROLL ===');
 {

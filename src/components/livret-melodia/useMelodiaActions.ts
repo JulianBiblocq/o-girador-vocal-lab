@@ -23,7 +23,7 @@ interface UseMelodiaActionsParams {
   rawPCM: Float32Array; sampleRate: number; totalDurationSec: number;
   activePattern: VocalPatternItem; initialPack: VocalPackExport; beatsPerMeasure: number;
   measuresCount: number; hasAnac: boolean; t1OffsetSec: number; smoothingLevel: number;
-  tonic: string; scaleType: ScaleType; customPitchClasses?: number[] | null;
+  tonic: string; scaleType: ScaleType; customPitchClasses?: number[] | null; vocalTuningCents?: number;
   rawPitchCurve: PitchCurvePoint[]; allSteps: VocalStepData[];
   selectedRegion: MelodyneRegion | null; selectedRegionId: string | null; selectedStepIdx: number | null;
   clearAllRegions: () => void; deleteSelected: () => void;
@@ -68,6 +68,7 @@ export function useMelodiaActions(p: UseMelodiaActionsParams) {
       tessitura: p.activePattern.tessitura, vocalBounds: extractionOpts.vocalBounds, referencePitchHz: extractionOpts.referencePitchHz,
       gridStartSec: origin.gridStartSec, stepDurationSec: origin.beatDurationSec / resPerBeat, beatDurationSec: origin.beatDurationSec,
       tonic: ton, scaleType: sc, allowedPitchClasses: allowed ? Array.from(allowed) : null,
+      vocalTuningCents: p.vocalTuningCents ?? extractionOpts.vocalTuningCents,
       referenceMidiNotes: p.activePattern.referenceMidiNotes, timeAnchors: freshAnchors,
       t1Sec: origin.canonicalT1Sec, estimateGrooveInWorker: hasAnyPcm,
     }], { dedupeKey: `melodia_snap_${p.activePattern.id}` }).then((res) => {
@@ -119,7 +120,9 @@ export function useMelodiaActions(p: UseMelodiaActionsParams) {
         bpm, beatsPerMeasure: p.beatsPerMeasure, measuresCount: pat.measuresCount, hasAnacrusis: hasAnac, subdivPerBeat: resPerBeat,
         tessitura: pat.tessitura, vocalBounds: opts.vocalBounds, referencePitchHz: opts.referencePitchHz,
         gridStartSec: origin.gridStartSec, stepDurationSec: origin.beatDurationSec / resPerBeat, beatDurationSec: origin.beatDurationSec,
-        tonic: p.tonic, scaleType: p.scaleType, allowedPitchClasses: allowed, referenceMidiNotes: pat.referenceMidiNotes,
+        tonic: p.tonic, scaleType: p.scaleType, allowedPitchClasses: allowed,
+        vocalTuningCents: p.vocalTuningCents ?? opts.vocalTuningCents,
+        referenceMidiNotes: pat.referenceMidiNotes,
         timeAnchors: pat.timeAnchors, t1Sec: origin.canonicalT1Sec, estimateGrooveInWorker: hasAnyPcm,
       }];
     });
@@ -172,6 +175,7 @@ export function useMelodiaActions(p: UseMelodiaActionsParams) {
       trimEndSec: hasRecPcm ? p.activePattern.trimEndSec : p.totalDurationSec, t1OffsetSec: t1,
       referencePitch: p.activePattern.referencePitch || p.initialPack.metadata.referencePitch || 'C4',
       referencePitchHz: opts.referencePitchHz, tonic: p.tonic, scaleType: p.scaleType, allowedPitchClasses: allowed,
+      vocalTuningCents: p.vocalTuningCents ?? opts.vocalTuningCents,
       tessitura: p.activePattern.tessitura, vocalBounds: opts.vocalBounds, assignedLyricsText: p.activePattern.assignedLyricsText,
       timeAnchors: freshAnchors, lowCutEnabled: p.activePattern.lowCutEnabled !== false,
       enableTonePolish: p.activePattern.enableTonePolish !== false, referenceMidiNotes: p.activePattern.referenceMidiNotes,

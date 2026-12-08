@@ -10,20 +10,16 @@ import type { EffectiveVocalBounds } from '../../utils/ambitusStorage';
 import { reanalyzeSyllablesInWorker, isVocalDspCancelled } from '../../workers/vocalDspWorkerClient';
 import { useLanguage } from '../../i18n/LanguageContext';
 import {
-  MARACATU_BEAT_PRESETS, applyBeatRhythmPreset, clearBeatToSilence, toggleBeatSubdivision, analyzeBeatRhythmCell,
-  type BeatRhythmPreset, type SubdivVisualState,
+  applyBeatRhythmPreset, toggleBeatSubdivision, analyzeBeatRhythmCell, type SubdivVisualState,
 } from './beatRhythmHelpers';
 import { BeatRhythmPopover } from './BeatRhythmPopover';
-
-export { MARACATU_BEAT_PRESETS, applyBeatRhythmPreset, clearBeatToSilence, toggleBeatSubdivision, analyzeBeatRhythmCell };
-export type { BeatRhythmPreset };
 
 interface BeatRhythmPresetBarProps {
   allSteps: VocalStepData[]; gridWidth: number; resPerBeat?: number; readOnly?: boolean;
   pitchCurve?: PitchCurvePoint[]; rawPCM?: Float32Array; sampleRate?: number;
   gridStartSec?: number; stepDurationSec?: number; beatDurationSec?: number; t1OffsetSec?: number;
   vocalBounds?: Partial<EffectiveVocalBounds>; referenceMidiNotes?: number[] | null;
-  grooveOffsetSec?: number; alphaRubato?: number; referencePitchHz?: number; patternId?: string;
+  grooveOffsetSec?: number; alphaRubato?: number; referencePitchHz?: number; vocalTuningCents?: number; patternId?: string;
   tonic?: string; scaleType?: ScaleType; allowedPitchClasses?: Set<number> | null;
   onUpdateSteps: (newSteps: VocalStepData[], commit?: boolean) => void;
 }
@@ -37,7 +33,7 @@ function padClassName(state: SubdivVisualState): string {
 export const BeatRhythmPresetBar: React.FC<BeatRhythmPresetBarProps> = ({
   allSteps, gridWidth, resPerBeat = 4, readOnly = false,
   pitchCurve, rawPCM, sampleRate = 48000, gridStartSec = 0, stepDurationSec = 0.17, beatDurationSec, t1OffsetSec,
-  vocalBounds, referenceMidiNotes, grooveOffsetSec, alphaRubato, referencePitchHz, patternId,
+  vocalBounds, referenceMidiNotes, grooveOffsetSec, alphaRubato, referencePitchHz, vocalTuningCents = 0, patternId,
   tonic = 'C', scaleType = 'chromatic', allowedPitchClasses, onUpdateSteps,
 }) => {
   const { t, language } = useLanguage();
@@ -70,6 +66,7 @@ export const BeatRhythmPresetBar: React.FC<BeatRhythmPresetBarProps> = ({
       grooveOffsetSec,
       alphaRubato,
       referencePitchHz,
+      vocalTuningCents,
     }], { dedupeKey: `beat_rhythm_${patternId || 'active'}` })
       .then((res) => {
         const out = res.items[0];
@@ -81,7 +78,7 @@ export const BeatRhythmPresetBar: React.FC<BeatRhythmPresetBarProps> = ({
   }, [
     beatDurationSec, stepDurationSec, resPerBeat, rawPCM, pitchCurve, patternId, sampleRate,
     gridStartSec, tonic, scaleType, allowedPitchClasses, vocalBounds, referenceMidiNotes,
-    t1OffsetSec, grooveOffsetSec, alphaRubato, referencePitchHz, onUpdateSteps,
+    t1OffsetSec, grooveOffsetSec, alphaRubato, referencePitchHz, vocalTuningCents, onUpdateSteps,
   ]);
 
   const togglePopover = (bIdx: number, btn: HTMLButtonElement) => {

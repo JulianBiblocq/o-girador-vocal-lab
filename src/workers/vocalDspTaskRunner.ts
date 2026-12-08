@@ -12,6 +12,7 @@ import { reanalyzeNotesOnAlignedSyllables } from '../audio/syllableGuidedPitchRe
 import { computeCorrectedPitchCurve, correctAudioPitchWithMelodyne } from '../audio/melodynePitchCorrector';
 import { shiftVocalPitchFormantPreserved } from '../audio/formantPreservingPitchShifter';
 import { createPaddedPreviewBuffer, encodePcmToWavArrayBuffer } from '../utils/wavEncoder';
+import { sanitizeVocalTuningCents } from '../utils/projectExtractionOptions';
 import type {
   VocalDspTaskType,
   VocalDspPayloadMap,
@@ -134,6 +135,7 @@ function executeReanalyzeBatch(payload: ReanalyzeSyllablesTaskPayload): Reanalyz
       deltaT0Sec: effGroove,
       grooveOffsetSec: effGroove,
       alphaRubato: effAlpha,
+      vocalTuningCents: item.vocalTuningCents,
     });
     const curve = canonicalT1 !== undefined && audioCurve.length > 0
       ? projectPitchCurveToMetricGrid(audioCurve, canonicalT1, effGroove, effAlpha)
@@ -148,20 +150,25 @@ function executeRenderVoice(payload: RenderVoiceTaskPayload): RenderVoiceTaskRes
   const totalDur = payload.totalDurationSec ?? (pcm.length / Math.max(1, sampleRate));
   const curve = payload.rawPitchCurve || [], steps = payload.allSteps || [], regions = payload.regions || [];
   const shift = payload.shiftSemitones ?? 0;
+  const cents = sanitizeVocalTuningCents(payload.vocalTuningCents);
+  const tuningSt = Math.abs(cents) >= 3 ? cents / 100 : 0;
 
   if (mode === 'formant_shift') {
-    const shifted = shiftVocalPitchFormantPreserved(pcm, sampleRate, shift);
+    const shifted = shiftVocalPitchFormantPreserved(pcm, sampleRate, shift + tuningSt);
     return { processedPCM: ensureOwnedFloat32(shifted, pcm) };
   }
 
-  const melodyned = correctAudioPitchWithMelodyne(
-    pcm, sampleRate, totalDur, curve, steps, regions, payload.tGridStart, payload.gridDur
-  );
-  const correctedCurve = computeCorrectedPitchCurve(curve, steps, totalDur, regions, payload.tGridStart, payload.gridDur);
-  if (mode === 'melodyne_and_shift' && Math.abs(shift) >= 0.01) {
-    const shifted = shiftVocalPitchFormantPreserved(melodyned, sampleRate, shift);
+  const transpoSt = mode === 'melodyne_and_shift' ? shift : 0;
+  const correctedCurve = computeCorrectedPitchCurve(curve, steps, totalDur, regions, payload.tGridStart, payload.gridDur, { vocalTuningCents: cents });
+  if (curve.length === 0 && Math.abs(tuningSt + transpoSt) >= 0.025) {
+    const shifted = shiftVocalPitchFormantPreserved(pcm, sampleRate, tuningSt + transpoSt);
     return { processedPCM: ensureOwnedFloat32(shifted, pcm), correctedCurve };
   }
+
+  const melodyned = correctAudioPitchWithMelodyne(
+    pcm, sampleRate, totalDur, curve, steps, regions, payload.tGridStart, payload.gridDur, undefined, undefined,
+    { vocalTuningCents: cents, transpositionSemitones: transpoSt, referencePitchHz: payload.referencePitchHz }
+  );
   return { processedPCM: ensureOwnedFloat32(melodyned, pcm), correctedCurve };
 }
 

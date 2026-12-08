@@ -17,6 +17,7 @@ import { renderVoiceDspInWorker, encodeWavInWorker } from '../workers/vocalDspWo
 import { getPatternUsageCount, getUnusedPatternsSummary } from '../utils/unusedPatternsPurger';
 import { resolveActiveTenantContext } from './activeTenantResolver';
 import { sanitizePitchHz } from '../utils/pitchHzContract';
+import { sanitizeVocalTuningCents } from '../utils/projectExtractionOptions';
 import { VOCAL_GRAMMAR_VERSION } from '../utils/vocalGrammarV2';
 import { resolveCanonicalToadaPackId } from '../utils/toadaPackIdResolver';
 import { computeWavBufferFingerprint, extractStoragePathFromAudioUrl, purgeStalePackWavsFromStorage } from './cloudToadaStorageCleaner';
@@ -48,6 +49,7 @@ export function buildSequencerToadaPackDocument(
   const recordedAtPitchHz = sanitizePitchHz(project.recordedAtPitchHz ?? referencePitchHz);
   const projectBpm = Number(targetSequenciadorBpm || project.bpm || project.toadaMeta?.bpmDefaut || DEFAULT_TOADA_BPM);
   const dualScale = resolveProjectDualScale(project, 'fr'), shiftSt = dualScale.transpositionSemitones;
+  const vocalTuningCents = sanitizeVocalTuningCents(project.vocalTuningCents);
   const sequenciadorExportMode = project.sequenciadorExportMode ?? 'rhythm_only', ignoreMelodyPitch = sequenciadorExportMode === 'rhythm_only';
   const sourcePatterns = getActiveTimelinePatterns(project);
   const patterns = (processedPatterns ?? sourcePatterns.map((p) => {
@@ -61,15 +63,16 @@ export function buildSequencerToadaPackDocument(
     id: toadaId, documentId: project.toadaMeta?.id, title: project.title, groupId, bpm: projectBpm, timeSignature: project.timeSignature,
     grammarVersion: VOCAL_GRAMMAR_VERSION, referencePitchHz, recordedAtPitchHz, sequenciadorExportMode, ignoreMelodyPitch,
     sungKey: dualScale.sungScaleLabel, troupeKey: dualScale.troupeScaleLabel,
-    sungScaleRoot: dualScale.sungScaleRoot, sungScaleMode: dualScale.sungScaleMode, troupeScaleRoot: dualScale.troupeScaleRoot, transpositionSemitones: shiftSt,
+    sungScaleRoot: dualScale.sungScaleRoot, sungScaleMode: dualScale.sungScaleMode, troupeScaleRoot: dualScale.troupeScaleRoot,
+    transpositionSemitones: shiftSt, vocalTuningCents,
     project: {
       id: toadaId, title: project.title, groupId, bpm: projectBpm, timeSignature: project.timeSignature, grammarVersion: VOCAL_GRAMMAR_VERSION, referencePitchHz, recordedAtPitchHz, sequenciadorExportMode, ignoreMelodyPitch,
-      sungKey: dualScale.sungScaleLabel, troupeKey: dualScale.troupeScaleLabel, transpositionSemitones: shiftSt,
+      sungKey: dualScale.sungScaleLabel, troupeKey: dualScale.troupeScaleLabel, transpositionSemitones: shiftSt, vocalTuningCents,
       measuresCount: (project as any).measuresCount || 2, harmonyConfig: project.harmonyConfig ?? null, updatedAt: Date.now(),
     },
     metadata: {
       title: project.title, toada: project.title, groupId, bpm: projectBpm, timeSignature: project.timeSignature, grammarVersion: VOCAL_GRAMMAR_VERSION, vocalGrammarVersion: VOCAL_GRAMMAR_VERSION, referencePitchHz, recordedAtPitchHz, sequenciadorExportMode, ignoreMelodyPitch,
-      sungKey: dualScale.sungScaleLabel, troupeKey: dualScale.troupeScaleLabel, transpositionSemitones: shiftSt, publishedAt: Date.now(),
+      sungKey: dualScale.sungScaleLabel, troupeKey: dualScale.troupeScaleLabel, transpositionSemitones: shiftSt, vocalTuningCents, publishedAt: Date.now(),
     },
     toadaMeta: { ...(project.toadaMeta || {}), cantadorToadaId: toadaId, ...(groupId ? { groupId } : {}), grammarVersion: VOCAL_GRAMMAR_VERSION, referencePitchHz, bpmDefaut: projectBpm, tonaliteDefaut: dualScale.troupeScaleLabel, tonaliteChanteeOrigine: dualScale.sungScaleLabel, transpositionSemitones: shiftSt },
     patterns, arrangementSlots: project.slots || [], slots: project.slots || [],
@@ -85,6 +88,8 @@ export async function publishToadaToSequencer(
   const processedPatterns: Record<string, any>[] = [], uploadedByHash = new Map<string, { audioUrl: string; storagePath: string }>(), keptStoragePaths = new Set<string>();
   const projectBpm = Number(project.bpm || project.toadaMeta?.bpmDefaut || DEFAULT_TOADA_BPM), beatsPerMeasure = getBeatsPerMeasure(project.timeSignature);
   const dualScale = resolveProjectDualScale(project, 'fr'), shiftSt = dualScale.transpositionSemitones;
+  const vocalTuningCents = sanitizeVocalTuningCents(project.vocalTuningCents);
+  const referencePitchHz = sanitizePitchHz(project.referencePitchHz ?? project.toadaMeta?.referencePitchHz);
   const ignoreMelodyPitch = (project.sequenciadorExportMode ?? 'rhythm_only') === 'rhythm_only';
   const activePatterns = getActiveTimelinePatterns(normalizedProject), unusedSummary = getUnusedPatternsSummary(normalizedProject);
 
@@ -95,19 +100,32 @@ export async function publishToadaToSequencer(
     const masterVar = p.variants?.norm_norm || p.variants?.[p.activeVariantKey], rec = p.recordingResult ?? masterVar?.recordingResult;
     const recordedBpm = Number((p as any).recordedBpm || rec?.recordedBpm || p.baseBpm || p.bpm || projectBpm);
     const measureDurationSec = beatsPerMeasure * (60 / recordedBpm), sampleRate = rec?.sampleRate || p.pack?.audio?.sampleRate || 44100;
-    const useCorr = Boolean(p.correctedAudioSamples && p.correctedAudioSamples.length > 0), fullPcm = useCorr ? p.correctedAudioSamples : (rec?.pcm ?? p.rawAudioSamples);
+    const allPatSteps = [...(p.anacrusisSteps || []), ...(p.mainSteps || [])];
+    const hasMelodyneEdits = Boolean(p.melodyneRegions?.some((r) => (r.pitchCenterPct ?? 0) > 0 || (r.driftCorrectionPct ?? 0) > 0 || (r.flattenPct ?? 0) > 0) || allPatSteps.some((s) => s.active && s.note !== '───' && (s.melodynePullPct ?? 0) > 0));
+    const hasStudioTuning = Math.abs(vocalTuningCents) >= 3;
+    const rawBasePcm = p.rawAudioSamples ?? rec?.pcm;
+    const useSinglePassFromRaw = Boolean(rawBasePcm?.length && (hasStudioTuning || hasMelodyneEdits));
+    const useCorr = Boolean(!useSinglePassFromRaw && p.correctedAudioSamples && p.correctedAudioSamples.length > 0);
+    const fullPcm = useSinglePassFromRaw ? rawBasePcm : (useCorr ? p.correctedAudioSamples : (rec?.pcm ?? p.rawAudioSamples));
     const explicitT1 = p.t1OffsetSec ?? masterVar?.t1OffsetSec ?? rec?.t1OffsetSec;
-    const rawT1 = useCorr ? getPatternT1OffsetSec(p.hasAnacrusis, measureDurationSec) : getPatternT1OffsetSec(p.hasAnacrusis, measureDurationSec, explicitT1);
-    const rawTrimStart = useCorr ? (p.pack?.audio?.trim?.startSec ?? 0) : (p.trimStartSec ?? masterVar?.trimStartSec ?? 0);
-    const rawEnd = useCorr ? (p.pack?.audio?.trim?.endSec ?? 0) : (p.trimEndSec || masterVar?.trimEndSec || 0);
+    const rawT1 = useCorr || p.rawAudioSamples ? getPatternT1OffsetSec(p.hasAnacrusis, measureDurationSec) : getPatternT1OffsetSec(p.hasAnacrusis, measureDurationSec, explicitT1);
+    const rawTrimStart = useCorr || p.rawAudioSamples ? (p.pack?.audio?.trim?.startSec ?? 0) : (p.trimStartSec ?? masterVar?.trimStartSec ?? 0);
+    const rawEnd = useCorr || p.rawAudioSamples ? (p.pack?.audio?.trim?.endSec ?? 0) : (p.trimEndSec || masterVar?.trimEndSec || 0);
     const rawTrimEnd = rawEnd > 0 ? rawEnd : (fullPcm ? fullPcm.length / sampleRate : 0);
 
     if (fullPcm && fullPcm.length > 0) {
       try {
-        const sliced = slicePatternPcm(fullPcm, sampleRate, rawT1, rawTrimStart, rawTrimEnd);
+        let renderedFull = fullPcm;
+        if (useSinglePassFromRaw || shiftSt !== 0) {
+          renderedFull = (await renderVoiceDspInWorker({
+            mode: 'melodyne_and_shift', pcm: fullPcm, sampleRate, totalDurationSec: fullPcm.length / sampleRate,
+            rawPitchCurve: p.rawPitchCurve ?? p.pitchCurve, allSteps: allPatSteps, regions: p.melodyneRegions || [],
+            tGridStart: p.hasAnacrusis !== false ? 0 : rawT1, shiftSemitones: shiftSt, vocalTuningCents, referencePitchHz,
+          })).processedPCM;
+        }
+        const sliced = slicePatternPcm(renderedFull, sampleRate, rawT1, rawTrimStart, rawTrimEnd);
         slicedDurationSec = sliced.slicedDurationSec; exportedT1OffsetSec = sliced.exportedT1OffsetSec; startOffsetSec = sliced.startOffsetSec;
-        const troupePcm = shiftSt !== 0 ? (await renderVoiceDspInWorker({ mode: 'formant_shift', pcm: sliced.slicedPcm, sampleRate, shiftSemitones: shiftSt })).processedPCM : sliced.slicedPcm;
-        const { wavArrayBuffer } = await encodeWavInWorker({ pcm: troupePcm, sampleRate, targetSampleRate: EXPORT_WAV_SAMPLE_RATE });
+        const { wavArrayBuffer } = await encodeWavInWorker({ pcm: sliced.slicedPcm, sampleRate, targetSampleRate: EXPORT_WAV_SAMPLE_RATE });
         const fingerprint = computeWavBufferFingerprint(wavArrayBuffer), cached = uploadedByHash.get(fingerprint);
         if (cached) {
           audioUrl = cached.audioUrl; keptStoragePaths.add(cached.storagePath);

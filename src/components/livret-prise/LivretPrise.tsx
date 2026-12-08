@@ -3,7 +3,7 @@
  * Livret 2 : Cabine d'enregistrement autour de « A Fita — Cabine », Onde Live/Enregistrée,
  * Témoin Micro 1er plan, [▶ Réécouter] et tiroir d'options avancées (< 130 lignes).
  */
-import React, { useMemo, useCallback, useState, useEffect } from 'react';
+import React, { useMemo, useCallback, useState, useSyncExternalStore } from 'react';
 import { Compass } from 'lucide-react';
 import { useToadaProject } from '../../context/ToadaProjectContext';
 import { useAudioHardware } from '../../context/AudioHardwareContext';
@@ -32,20 +32,23 @@ import { resolveProjectExtractionOptions } from '../../utils/projectExtractionOp
 export const LivretPrise: React.FC = () => {
   const { project, activePattern, activeVariant, updatePattern, updateVariant, updatePatternAndVariant, cueMode, getPreviousConductorPattern, loadProject } = useToadaProject();
   const { engine, recorder, selectedDeviceId, selectedOutputDeviceId, listeningMode, recordedSampleRate, setRecordedSampleRate } = useAudioHardware();
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const activeLivret = useVocalTransportStore((s) => s.activeLivret), setActiveLivret = useVocalTransportStore((s) => s.setActiveLivret);
 
   const [comfortPreset, setComfortPreset] = useState<ComfortMonitoringPreset>('off');
   const [comfortMix, setComfortMix] = useState<number>(0.35);
   const [backingInHeadphones, setBackingInHeadphones] = useState<boolean>(true);
-  const [punchMeasureIndex, setPunchMeasureIndex] = useState<number | null>(null);
-  const [hasBackingTrack, setHasBackingTrack] = useState<boolean>(() => Boolean(getActiveBackingTrack(project.id)?.enabled));
-
-  useEffect(() => {
-    setHasBackingTrack(Boolean(getActiveBackingTrack(project.id)?.enabled));
-    return subscribeBackingTrack(() => setHasBackingTrack(Boolean(getActiveBackingTrack(project.id)?.enabled)));
-  }, [project.id]);
-  useEffect(() => { setPunchMeasureIndex(null); }, [activePattern.id]);
+  const [punchState, setPunchState] = useState<{ patternId: string; index: number | null }>({ patternId: activePattern.id, index: null });
+  const punchMeasureIndex = punchState.patternId === activePattern.id ? punchState.index : null;
+  const setPunchMeasureIndex = useCallback(
+    (index: number | null) => setPunchState({ patternId: activePattern.id, index }),
+    [activePattern.id]
+  );
+  const hasBackingTrack = useSyncExternalStore(
+    subscribeBackingTrack,
+    () => Boolean(getActiveBackingTrack(project.id)?.enabled),
+    () => false
+  );
 
   const bpm = activePattern.bpm ?? activePattern.baseBpm ?? project.bpm ?? 88, referencePitch = activePattern.referencePitch ?? 'C4';
   const timeSignature = project.timeSignature, measuresCount = activePattern.measuresCount, hasAnacrusis = activePattern.hasAnacrusis !== false;
@@ -60,6 +63,7 @@ export const LivretPrise: React.FC = () => {
     beatsPerMeasure, beatDuration, effectiveBpm, effectivePitch, listeningMode,
     selectedDeviceId, selectedOutputDeviceId, updateVariant, updatePattern, updatePatternAndVariant, recordedSampleRate,
     setRecordedSampleRate, activeLivret, harmonyConfig: project.harmonyConfig, referencePitchHz: project.referencePitchHz, extractionOpts,
+    project, loadProject, language,
     comfortPreset, comfortMix, backingInHeadphones, punchMeasureIndex,
   });
 

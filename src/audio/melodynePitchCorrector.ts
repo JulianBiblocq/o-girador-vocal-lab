@@ -10,10 +10,26 @@ import {
   foldOctaveDistance, resolveMelodyneGridGeometry, computeIntervalMedianPitch, buildNoteBrickSpans,
   resolveLocalBrickTargetAtTime, decomposePitchAtTime, computeTargetMidiAtTime, type NoteBrickSpan,
 } from './melodynePitchDecomposer';
+import { sanitizeVocalTuningCents } from '../utils/projectExtractionOptions';
 import { analyzeVoicingAndEpochs, type TdPsolaAnalysis } from './tdPsolaEpochDetector';
 import { applyTdPsolaPitchCorrection, smoothShiftFramesZeroPhase, type TdPsolaRegionTarget } from './tdPsolaPitchShifter';
 
 export { foldOctaveDistance };
+
+export interface MelodyneGlobalTuningOptions {
+  vocalTuningCents?: number;
+  transpositionSemitones?: number;
+  referencePitchHz?: number;
+}
+
+export function shiftPitchCurveBySemitones(curve: PitchCurvePoint[], shiftSemitones: number): PitchCurvePoint[] {
+  if (!curve?.length || Math.abs(shiftSemitones) < 0.005) return curve;
+  return curve.map((pt) => {
+    if (pt.voiced === false || pt.isBridge === true || pt.midi === null || pt.midiFloat <= 0) return pt;
+    const m = Math.round((pt.midiFloat + shiftSemitones) * 1000) / 1000;
+    return { ...pt, midiFloat: m, midi: m };
+  });
+}
 
 export interface BrickPitchOffset {
   startSec: number; endSec: number; holdStartSec: number;
@@ -73,30 +89,32 @@ function hermiteBorderWeight(t: number, s: number, e: number, ramp = 0.025, hasP
 
 export function computeCorrectedPitchCurve(
   rawPitchCurve: PitchCurvePoint[], allSteps: VocalStepData[], totalDurationSec: number,
-  regions: MelodyneRegion[] = [], tGridStart?: number, gridDur?: number
+  regions: MelodyneRegion[] = [], tGridStart?: number, gridDur?: number, globalOpts?: MelodyneGlobalTuningOptions
 ): PitchCurvePoint[] {
   if (!rawPitchCurve?.length) return rawPitchCurve;
-  const isWarped = rawPitchCurve.some((p) => p.audioTimeSec !== undefined && Math.abs(p.audioTimeSec - p.timeSec) > 0.006);
+  const tuningSt = sanitizeVocalTuningCents(globalOpts?.vocalTuningCents) / 100;
+  const tunedCurve = shiftPitchCurveBySemitones(rawPitchCurve, tuningSt);
+  const isWarped = tunedCurve.some((p) => p.audioTimeSec !== undefined && Math.abs(p.audioTimeSec - p.timeSec) > 0.006);
   const stepsForCurve = isWarped
     ? allSteps.map((s) => ({ ...s, audioStartSec: undefined, audioEndSec: undefined, physicalOnsetSec: undefined, pCenterSec: undefined }))
     : allSteps;
   const activeRegions = [...buildBrickVariAudioRegions(stepsForCurve, totalDurationSec, tGridStart, gridDur, isWarped), ...(regions || [])].filter(isRegionActive);
-  if (!activeRegions.length) return rawPitchCurve;
-  const bricks = buildNoteBrickSpans(stepsForCurve, rawPitchCurve, totalDurationSec, tGridStart, gridDur);
-  const rawShifts = new Float32Array(rawPitchCurve.length), activeMask = new Uint8Array(rawPitchCurve.length);
-  for (let i = 0; i < rawPitchCurve.length; i++) {
-    const pt = rawPitchCurve[i];
+  if (!activeRegions.length) return tunedCurve;
+  const bricks = buildNoteBrickSpans(stepsForCurve, tunedCurve, totalDurationSec, tGridStart, gridDur);
+  const rawShifts = new Float32Array(tunedCurve.length), activeMask = new Uint8Array(tunedCurve.length);
+  for (let i = 0; i < tunedCurve.length; i++) {
+    const pt = tunedCurve[i];
     if (!isVoicedPitchPoint(pt)) continue;
     const r = activeRegions.find((reg) => pt.timeSec >= reg.startSec && pt.timeSec <= reg.endSec);
     if (!r) continue;
     activeMask[i] = 1;
     const hasPrev = activeRegions.some((o) => o !== r && Math.abs(o.endSec - r.startSec) <= 0.035);
     const hasNext = activeRegions.some((o) => o !== r && Math.abs(o.startSec - r.endSec) <= 0.035);
-    const decomp = decomposePitchAtTime(rawPitchCurve, bricks, pt.timeSec, Math.round(pt.midiFloat), r.targetMidiOverride);
+    const decomp = decomposePitchAtTime(tunedCurve, bricks, pt.timeSec, Math.round(pt.midiFloat), r.targetMidiOverride);
     rawShifts[i] = computeTargetMidiAtTime(decomp, r).shiftSemitones * hermiteBorderWeight(pt.timeSec, r.startSec, r.endSec, 0.025, hasPrev, hasNext);
   }
   const smoothed = smoothShiftFramesZeroPhase(rawShifts, 1);
-  return rawPitchCurve.map((pt, i) => {
+  return tunedCurve.map((pt, i) => {
     if (!isVoicedPitchPoint(pt) || !activeMask[i]) return pt;
     const m = Math.round((pt.midiFloat + smoothed[i]) * 100) / 100;
     return { ...pt, midiFloat: m, midi: m, voiced: true };
@@ -106,24 +124,46 @@ export function computeCorrectedPitchCurve(
 export function correctAudioPitchWithMelodyne(
   rawAudio: Float32Array, sampleRate: number, totalDurationSec: number,
   rawPitchCurve: PitchCurvePoint[], allSteps: VocalStepData[], regions: MelodyneRegion[],
-  tGridStart?: number, gridDur?: number, precomputedAnalysis?: TdPsolaAnalysis, precomputedBricks?: NoteBrickSpan[]
+  tGridStart?: number, gridDur?: number, precomputedAnalysis?: TdPsolaAnalysis, precomputedBricks?: NoteBrickSpan[],
+  globalOpts?: MelodyneGlobalTuningOptions
 ): Float32Array {
   if (!rawAudio?.length) return new Float32Array(rawAudio);
   const audioCurve = rawPitchCurve.some((p) => p.audioTimeSec !== undefined)
     ? rawPitchCurve.map((p) => (p.audioTimeSec !== undefined ? { ...p, timeSec: p.audioTimeSec } : p))
     : rawPitchCurve;
+  const cents = sanitizeVocalTuningCents(globalOpts?.vocalTuningCents);
+  const tuningSt = Math.abs(cents) >= 3 ? cents / 100 : 0;
+  const constShiftSt = tuningSt + (globalOpts?.transpositionSemitones ?? 0);
+  const hasConstShift = Math.abs(constShiftSt) >= 0.025;
   const activeRegions = [...buildBrickVariAudioRegions(allSteps, totalDurationSec, tGridStart, gridDur), ...(regions || [])].filter(isRegionActive);
-  if (!activeRegions.length) return new Float32Array(rawAudio);
-  const bricks = precomputedBricks ?? buildNoteBrickSpans(allSteps, audioCurve, totalDurationSec, tGridStart, gridDur);
-  const analysis = precomputedAnalysis ?? analyzeVoicingAndEpochs(rawAudio, sampleRate, audioCurve, bricks);
-  const targets: TdPsolaRegionTarget[] = activeRegions.map((r) => {
-    const hasPrev = activeRegions.some((o) => o !== r && Math.abs(o.endSec - r.startSec) <= 0.035);
-    const hasNext = activeRegions.some((o) => o !== r && Math.abs(o.startSec - r.endSec) <= 0.035);
-    return {
-      startSec: r.startSec, endSec: r.endSec,
-      shiftSemitonesAt: (tSec: number) => computeTargetMidiAtTime(decomposePitchAtTime(audioCurve, bricks, tSec, 60, r.targetMidiOverride), r).shiftSemitones * hermiteBorderWeight(tSec, r.startSec, r.endSec, 0.025, hasPrev, hasNext),
-    };
-  });
+  if (!activeRegions.length && !hasConstShift) return new Float32Array(rawAudio);
+  const tunedAudioCurve = shiftPitchCurveBySemitones(audioCurve, tuningSt);
+  const bricks = precomputedBricks ?? buildNoteBrickSpans(allSteps, tunedAudioCurve, totalDurationSec, tGridStart, gridDur);
+  const analysis = precomputedAnalysis ?? analyzeVoicingAndEpochs(rawAudio, sampleRate, audioCurve, bricks, globalOpts?.referencePitchHz);
+  const regionMeta = activeRegions.map((r) => ({
+    r,
+    hasPrev: activeRegions.some((o) => o !== r && Math.abs(o.endSec - r.startSec) <= 0.035),
+    hasNext: activeRegions.some((o) => o !== r && Math.abs(o.startSec - r.endSec) <= 0.035),
+  }));
+  const evalMelShift = (r: MelodyneRegion, hasPrev: boolean, hasNext: boolean, tSec: number) =>
+    computeTargetMidiAtTime(decomposePitchAtTime(tunedAudioCurve, bricks, tSec, 60, r.targetMidiOverride), r).shiftSemitones *
+    hermiteBorderWeight(tSec, r.startSec, r.endSec, 0.025, hasPrev, hasNext);
+  const targets: TdPsolaRegionTarget[] = hasConstShift
+    ? [{
+        startSec: -0.05, endSec: totalDurationSec + 0.05,
+        shiftSemitonesAt: (tSec: number) => {
+          let mel = 0;
+          for (let k = regionMeta.length - 1; k >= 0; k--) {
+            const { r, hasPrev, hasNext } = regionMeta[k];
+            if (tSec >= r.startSec && tSec <= r.endSec) { mel = evalMelShift(r, hasPrev, hasNext, tSec); break; }
+          }
+          return constShiftSt + mel;
+        },
+      }]
+    : regionMeta.map(({ r, hasPrev, hasNext }) => ({
+        startSec: r.startSec, endSec: r.endSec,
+        shiftSemitonesAt: (tSec: number) => evalMelShift(r, hasPrev, hasNext, tSec),
+      }));
   return applyTdPsolaPitchCorrection(rawAudio, sampleRate, analysis, targets);
 }
 

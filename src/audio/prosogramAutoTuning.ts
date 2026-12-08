@@ -12,6 +12,8 @@ import {
 } from './prosogramKernelCore';
 import { integrateProsogramNucleus, prepareProsogramCurve } from './prosogramPitchIntegrator';
 
+export const PROSOGRAM_RESIDUAL_TUNING_MAX_ST = 0.12;
+
 export interface ProsogramTuningOptions {
   windows?: Array<{ startSec: number; endSec: number }>;
   pcm?: Float32Array | null;
@@ -19,6 +21,7 @@ export interface ProsogramTuningOptions {
   pCenterProfile?: PhoneticPCenterProfile;
   allowedPitchClasses?: Set<number> | number[] | null;
   prepared?: ProsogramPreparedCurve;
+  maxOffsetSt?: number;
 }
 
 function buildAutoTuningWindows(prepared: ProsogramPreparedCurve): Array<{ startSec: number; endSec: number }> {
@@ -90,7 +93,7 @@ export function estimateProsogramTuningOffset(
 
   for (const w of windows) {
     const est = integrateProsogramNucleus(prepared, w.startSec, w.endSec, 0);
-    if (!est || est.durationSec < 0.050 || est.avgConfidence < 0.42) continue;
+    if (!est || est.durationSec < 0.050 || est.avgConfidence < 0.20) continue;
     const weight = est.durationSec * est.avgConfidence * est.avgConfidence * Math.sqrt(Math.max(1e-4, est.meanVowelEnergy));
     const angle = 2 * Math.PI * est.perceivedMidiFloat;
     sumSin += weight * Math.sin(angle);
@@ -105,10 +108,11 @@ export function estimateProsogramTuningOffset(
   const deltaRaw = Math.atan2(sumSin, sumCos) / (2 * Math.PI);
   const cohFactor = rCoh >= 0.55 ? 1 : (rCoh <= 0.28 ? 0 : (rCoh - 0.28) / (0.55 - 0.28));
   const durFactor = totalDur >= 0.140 ? 1 : (totalDur <= 0.050 ? 0 : (totalDur - 0.050) / (0.140 - 0.050));
+  const effMax = Math.max(0, Math.min(PROSOGRAM_MAX_TUNING_OFFSET_ST, options.maxOffsetSt ?? PROSOGRAM_MAX_TUNING_OFFSET_ST));
   let offset = clampProsogramValue(
     deltaRaw * cohFactor * durFactor,
-    -PROSOGRAM_MAX_TUNING_OFFSET_ST,
-    PROSOGRAM_MAX_TUNING_OFFSET_ST
+    -effMax,
+    effMax
   );
 
   const scaleSet = options.allowedPitchClasses instanceof Set
@@ -124,8 +128,8 @@ export function estimateProsogramTuningOffset(
     if (errOffset > errZero + 0.05 * totalWeight) {
       const flipped = clampProsogramValue(
         offset > 0 ? offset - 1 : offset + 1,
-        -PROSOGRAM_MAX_TUNING_OFFSET_ST,
-        PROSOGRAM_MAX_TUNING_OFFSET_ST
+        -effMax,
+        effMax
       );
       let errFlip = 0;
       for (const nuc of nuclei) errFlip += nuc.weight * scaleDistance(nuc.midiHat - flipped, scaleSet);

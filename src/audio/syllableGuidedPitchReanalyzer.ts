@@ -8,7 +8,9 @@ import { midiToNoteName } from '../utils/noteUtils';
 import { getEffectiveVocalBounds, type EffectiveVocalBounds } from '../utils/ambitusStorage';
 import { buildAllowedPitchClasses, type ScaleType } from './scaleQuantizer';
 import { cleanConsonantDipsInPitchCurve } from './vowelCorePitchEstimator';
-import { estimateProsogramTuningOffset, prepareProsogramCurve } from './prosogramPitchIntegrator';
+import { estimateProsogramTuningOffset, prepareProsogramCurve, PROSOGRAM_RESIDUAL_TUNING_MAX_ST } from './prosogramPitchIntegrator';
+import { shiftPitchCurveBySemitones } from './melodynePitchCorrector';
+import { sanitizeVocalTuningCents } from '../utils/projectExtractionOptions';
 import { alignSyllablesWithVocalDtw } from './syllableVocalDtwAligner';
 import { decodeSyllableNotesViterbi } from './syllableNoteViterbiDecoder';
 import { computeAnalyticalPhraseModalMidi } from './globalViterbiF0Tracker';
@@ -32,6 +34,7 @@ export interface ReanalyzeSyllablesOptions {
   deltaT0Sec?: number;
   grooveOffsetSec?: number;
   alphaRubato?: number;
+  vocalTuningCents?: number;
 }
 
 export function reanalyzeNotesOnAlignedSyllables(options: ReanalyzeSyllablesOptions): VocalStepData[] {
@@ -52,10 +55,13 @@ export function reanalyzeNotesOnAlignedSyllables(options: ReanalyzeSyllablesOpti
     deltaT0Sec = 0,
     grooveOffsetSec,
     alphaRubato = 1,
+    vocalTuningCents,
   } = options;
   const effGroove = grooveOffsetSec ?? deltaT0Sec ?? 0;
   const effBeatDur = beatDurationSec ?? ((stepDurationSec ?? 0.15) * 4);
   if (!steps || steps.length === 0 || effBeatDur <= 0) return steps;
+  const effTuningCents = sanitizeVocalTuningCents(vocalTuningCents);
+  const hasGlobalTuning = Math.abs(effTuningCents) >= 1;
 
   const isAnalyticalAnnotated = (pitchCurve || []).some((p) => p.vocalState !== undefined);
   const cleanCurve = isAnalyticalAnnotated
@@ -106,25 +112,27 @@ export function reanalyzeNotesOnAlignedSyllables(options: ReanalyzeSyllablesOpti
       ? new Set(allowedPitchClasses)
       : scaleType !== 'chromatic' ? buildAllowedPitchClasses(tonic, scaleType, null) : null;
 
-  const preparedProsogram = prepareProsogramCurve(cleanCurve, pcm, sampleRate);
+  const decodingCurve = hasGlobalTuning ? shiftPitchCurveBySemitones(cleanCurve, effTuningCents / 100) : cleanCurve;
+  const preparedProsogram = prepareProsogramCurve(decodingCurve, pcm, sampleRate);
   const voicedWindows = alignedWindows
     .filter((w) => w.hasVoicedIsland)
     .map((w) => ({ startSec: w.audioStartSec, endSec: w.audioEndSec }));
-  const tuningOffset = estimateProsogramTuningOffset(cleanCurve, {
+  const tuningOffset = estimateProsogramTuningOffset(decodingCurve, {
     windows: voicedWindows,
     prepared: preparedProsogram,
     allowedPitchClasses: scaleSet,
+    ...(hasGlobalTuning ? { maxOffsetSt: PROSOGRAM_RESIDUAL_TUNING_MAX_ST } : {}),
   });
 
   const baseBounds = getEffectiveVocalBounds();
   const minMidi = Math.max(36, Math.round((vocalBounds?.minMidi ?? baseBounds.minMidi) - 6));
   const maxMidi = Math.min(96, Math.round((vocalBounds?.maxMidi ?? baseBounds.maxMidi) + 6));
-  const phraseModal = computeAnalyticalPhraseModalMidi(cleanCurve);
+  const phraseModal = computeAnalyticalPhraseModalMidi(decodingCurve);
   const comfortMidi = Math.round(phraseModal ?? vocalBounds?.comfortMidi ?? baseBounds.comfortMidi ?? 60);
 
   const decoded = decodeSyllableNotesViterbi({
     windows: alignedWindows,
-    pitchCurve: cleanCurve,
+    pitchCurve: decodingCurve,
     tuningOffset,
     scaleSet,
     preparedProsogram,

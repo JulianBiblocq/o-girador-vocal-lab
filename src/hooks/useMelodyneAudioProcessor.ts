@@ -6,6 +6,7 @@
 import { useState, useMemo, useCallback, useRef, useEffect } from 'react';
 import type { PitchCurvePoint, VocalStepData, MelodyneRegion } from '../types/vocalPack.types';
 import { computeCorrectedPitchCurve, ensureRegionForMovedBrick } from '../audio/melodynePitchCorrector';
+import { sanitizeVocalTuningCents } from '../utils/projectExtractionOptions';
 import { createNewMelodyneRegion, updateRegionBounds, deleteMelodyneRegion } from '../components/livret-melodia/melodyneRegionInteractions';
 import { renderVoiceDspInWorker, isVocalDspCancelled } from '../workers/vocalDspWorkerClient';
 
@@ -19,12 +20,20 @@ interface UseMelodyneOptions {
   allSteps: VocalStepData[];
   tGridStart?: number;
   gridDur?: number;
+  vocalTuningCents?: number;
+  referencePitchHz?: number;
+  hasExistingCorrectedAudio?: boolean;
   onRegionsChanged?: (regions: MelodyneRegion[]) => void;
   onAudioUpdated: (pcm: Float32Array | null, regions: MelodyneRegion[]) => void;
 }
 
 export function useMelodyneAudioProcessor(options: UseMelodyneOptions) {
-  const { patternId = 'default', initialRegions = [], rawAudio, sampleRate, totalDurationSec, rawPitchCurve, allSteps, tGridStart, gridDur, onRegionsChanged, onAudioUpdated } = options;
+  const {
+    patternId = 'default', initialRegions = [], rawAudio, sampleRate, totalDurationSec,
+    rawPitchCurve, allSteps, tGridStart, gridDur, vocalTuningCents = 0, referencePitchHz,
+    hasExistingCorrectedAudio = false, onRegionsChanged, onAudioUpdated,
+  } = options;
+  const effTuningCents = sanitizeVocalTuningCents(vocalTuningCents);
   const [regions, setRegions] = useState<MelodyneRegion[]>(initialRegions);
   const [selectedRegionId, setSelectedRegionId] = useState<string | null>(initialRegions[0]?.id ?? null);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -41,14 +50,18 @@ export function useMelodyneAudioProcessor(options: UseMelodyneOptions) {
   }, [initialRegions]);
 
   const selectedRegion = useMemo(() => regions.find((r) => r.id === selectedRegionId) ?? null, [regions, selectedRegionId]);
-  const displayedCurve = useMemo(() => computeCorrectedPitchCurve(rawPitchCurve, allSteps, totalDurationSec, regions, tGridStart, gridDur), [rawPitchCurve, allSteps, totalDurationSec, regions, tGridStart, gridDur]);
+  const displayedCurve = useMemo(
+    () => computeCorrectedPitchCurve(rawPitchCurve, allSteps, totalDurationSec, regions, tGridStart, gridDur, { vocalTuningCents: effTuningCents }),
+    [rawPitchCurve, allSteps, totalDurationSec, regions, tGridStart, gridDur, effTuningCents]
+  );
 
   const triggerAudioProcessing = useCallback((updatedRegions: MelodyneRegion[], stepsOverride?: VocalStepData[]) => {
     if (debounceTimerRef.current) window.clearTimeout(debounceTimerRef.current);
     const targetSteps = stepsOverride ?? allSteps;
     const hasRegionActive = updatedRegions.length > 0 && updatedRegions.some((r) => (r.pitchCenterPct ?? 0) > 0 || (r.driftCorrectionPct ?? 0) > 0 || (r.flattenPct ?? 0) > 0);
     const hasBrickPull = targetSteps.some((s) => s.active && s.note !== '───' && (s.melodynePullPct ?? 0) > 0);
-    if ((!hasRegionActive && !hasBrickPull) || !rawAudio || rawAudio.length === 0) {
+    const hasGlobalTuning = Math.abs(effTuningCents) >= 3;
+    if ((!hasRegionActive && !hasBrickPull && !hasGlobalTuning) || !rawAudio || rawAudio.length === 0) {
       jobTokenRef.current += 1;
       setIsProcessing(false);
       onAudioUpdated(null, updatedRegions);
@@ -60,6 +73,7 @@ export function useMelodyneAudioProcessor(options: UseMelodyneOptions) {
       renderVoiceDspInWorker({
         mode: 'melodyne', pcm: rawAudio, sampleRate, totalDurationSec,
         rawPitchCurve, allSteps: targetSteps, regions: updatedRegions, tGridStart, gridDur,
+        vocalTuningCents: effTuningCents, referencePitchHz,
       }, { dedupeKey: `melodyne_preview_${patternId}` }).then((res) => {
         if (jobTokenRef.current !== token) return;
         onAudioUpdated(res.processedPCM, updatedRegions);
@@ -68,7 +82,7 @@ export function useMelodyneAudioProcessor(options: UseMelodyneOptions) {
         if (!isVocalDspCancelled(err) && jobTokenRef.current === token) setIsProcessing(false);
       });
     }, 60);
-  }, [patternId, rawAudio, sampleRate, totalDurationSec, rawPitchCurve, allSteps, tGridStart, gridDur, onAudioUpdated]);
+  }, [patternId, rawAudio, sampleRate, totalDurationSec, rawPitchCurve, allSteps, tGridStart, gridDur, effTuningCents, referencePitchHz, onAudioUpdated]);
 
   const commitUserRegions = useCallback((next: MelodyneRegion[], stepsOverride?: VocalStepData[]) => {
     lastEmittedRegionsRef.current = next;
@@ -126,9 +140,17 @@ export function useMelodyneAudioProcessor(options: UseMelodyneOptions) {
   }, [onRegionsChanged, onAudioUpdated]);
 
   const prevStepsRef = useRef<VocalStepData[]>(allSteps);
+  const prevTuningRef = useRef<number>(effTuningCents);
   useEffect(() => {
-    if (prevStepsRef.current !== allSteps) { prevStepsRef.current = allSteps; triggerAudioProcessing(regions, allSteps); }
-  }, [allSteps, regions, triggerAudioProcessing]);
+    const stepsChanged = prevStepsRef.current !== allSteps;
+    const tuningChanged = prevTuningRef.current !== effTuningCents;
+    const needsInitialTuningRender = Math.abs(effTuningCents) >= 3 && !hasExistingCorrectedAudio && rawAudio.length > 0;
+    if (stepsChanged || tuningChanged || needsInitialTuningRender) {
+      prevStepsRef.current = allSteps;
+      prevTuningRef.current = effTuningCents;
+      triggerAudioProcessing(regions, allSteps);
+    }
+  }, [allSteps, effTuningCents, hasExistingCorrectedAudio, rawAudio.length, regions, triggerAudioProcessing]);
   useEffect(() => () => { if (debounceTimerRef.current) window.clearTimeout(debounceTimerRef.current); jobTokenRef.current += 1; }, []);
 
   return {

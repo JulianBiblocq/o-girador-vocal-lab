@@ -13,6 +13,7 @@ import { pitchDialTranslationsFr } from './pitchDialTranslationsFr';
 import { phaseBRecoveryTranslationsFr } from './phaseBRecoveryTranslationsFr';
 import { exportCleanupTranslationsFr } from './exportCleanupTranslationsFr';
 import { finishingPolishTranslationsFr } from './finishingPolishTranslationsFr';
+import { scaleTuningTranslationsFr } from './scaleTuningTranslationsFr';
 
 export const translationsFr: VocalLabTranslations = {
   appTitle: 'O Girador — Cantador', appSubtitle: 'Atelier Vocal - Prosodie & Chant Maracatu', themeToggle: 'Changer de thème (Clair / Sombre)',
@@ -125,5 +126,5 @@ export const translationsFr: VocalLabTranslations = {
   pwaInstallBtn: 'Installer',
 
   ...cloudToadaTranslationsFr, ...lexiconTranslationsFr, ...livretNavTranslationsFr, ...uiPolishTranslationsFr, ...fitaBandeirolasTranslationsFr, ...pitchDialTranslationsFr, ...phaseBRecoveryTranslationsFr, ...exportCleanupTranslationsFr, ...finishingPolishTranslationsFr,
-  ...slicerTranslationsFr, ...toadaSheetTranslationsFr, ...treinoSubTranslationsFr, ...variantTranslationsFr, ...tessituraTranslationsFr, ...harmonyTranslationsFr,
+  ...slicerTranslationsFr, ...toadaSheetTranslationsFr, ...treinoSubTranslationsFr, ...variantTranslationsFr, ...tessituraTranslationsFr, ...harmonyTranslationsFr, ...scaleTuningTranslationsFr,
 };

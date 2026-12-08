@@ -3,7 +3,7 @@
  * Gestion du modèle à Double Tonalité (Prise chantée sungScaleRoot vs Tonalité Troupe troupeScaleRoot
  * avec décalage transpositionSemitones -6..+6 st) et transposition des pas MIDI (< 125 lignes).
  */
-import type { ToadaProject } from '../types/toadaProject.types';
+import type { ProjectScaleSuggestion, ToadaProject } from '../types/toadaProject.types';
 import type { VocalStepData } from '../types/vocalPack.types';
 import { getTonicSemitone, type ScaleType } from '../audio/scaleQuantizer';
 import {
@@ -90,7 +90,7 @@ export function resolveProjectDualScale(
   const octMatch = patRef.match(/(\d+)$/);
   const sungReferencePitch = `${cleanSungRoot}${octMatch ? octMatch[1] : '3'}`;
   const troupeReferencePitch = transposePitchNote(sungReferencePitch, transpositionSemitones);
-  const isLocked = sungScaleMode !== 'chromatic' && Boolean(project.toadaMeta?.tonaliteDefaut || project.sungScaleRoot || hasAnalysis);
+  const isLocked = project.scaleLockEnabled !== false && sungScaleMode !== 'chromatic' && Boolean(project.toadaMeta?.tonaliteDefaut || project.sungScaleRoot || hasAnalysis);
 
   return {
     sungScaleRoot: cleanSungRoot, sungScaleMode, sungScaleLabel, sungSolfegeRoot,
@@ -100,8 +100,18 @@ export function resolveProjectDualScale(
 }
 
 export function applyDualScaleToProject(
-  project: ToadaProject, sungRoot: string, sungMode: ScaleType,
-  transpositionSemitones: number, referencePitch?: string, lang: 'fr' | 'br' = 'fr'
+  project: ToadaProject,
+  sungRoot: string,
+  sungMode: ScaleType,
+  transpositionSemitones: number,
+  referencePitch?: string,
+  lang: 'fr' | 'br' = 'fr',
+  options?: {
+    vocalTuningCents?: number;
+    scaleLockEnabled?: boolean;
+    pendingScaleConfirmation?: boolean;
+    pendingScaleSuggestion?: ProjectScaleSuggestion | null;
+  }
 ): ToadaProject {
   const clampedSt = clampTranspositionSemitones(transpositionSemitones);
   const cleanSungRoot = NOTE_NAMES[getTonicSemitone(sungRoot)] || 'A';
@@ -109,7 +119,7 @@ export function applyDualScaleToProject(
   const sungLabelFr = formatProjectScaleLabel(cleanSungRoot, sungMode, 'fr');
   const troupeLabelFr = formatProjectScaleLabel(troupeRoot, sungMode, 'fr');
 
-  const baseUpdated = applyDetectedScaleToProject(project, cleanSungRoot, sungMode, referencePitch, lang);
+  const baseUpdated = applyDetectedScaleToProject(project, cleanSungRoot, sungMode, referencePitch, lang, options);
   return {
     ...baseUpdated,
     sungScaleRoot: cleanSungRoot, sungScaleMode: sungMode, transpositionSemitones: clampedSt, troupeScaleRoot: troupeRoot,

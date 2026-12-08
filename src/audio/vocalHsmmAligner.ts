@@ -14,8 +14,10 @@ import { findLastTiedStepIndex, getStepTimeWindowSec } from '../utils/tripletBea
 import type { PhoneticPCenterProfile } from './pCenterPhoneticDetector';
 import type { VocalAcousticEvent } from './vocalEventTypes';
 import { buildQuantizerGridSlots, projectVocalEventsFreeMode } from './vocalEventGridProjector';
-import { buildAllowedPitchClasses, snapMidiToScale, type ScaleType } from './scaleQuantizer';
-import { estimateProsogramTuningOffset, prepareProsogramCurve } from './prosogramPitchIntegrator';
+import { buildAllowedPitchClasses, type ScaleType } from './scaleQuantizer';
+import { estimateProsogramTuningOffset, prepareProsogramCurve, PROSOGRAM_RESIDUAL_TUNING_MAX_ST } from './prosogramPitchIntegrator';
+import { shiftPitchCurveBySemitones } from './melodynePitchCorrector';
+import { sanitizeVocalTuningCents } from '../utils/projectExtractionOptions';
 import { decodeSyllableNotesViterbi } from './syllableNoteViterbiDecoder';
 import { computeAnalyticalPhraseModalMidi } from './globalViterbiF0Tracker';
 import { alignStepsWithReferenceMidiNotes } from './forcedMelodyAligner';
@@ -49,6 +51,7 @@ export interface VocalHsmmAlignParams {
   timeAnchors?: TimeAnchor[];
   assignedLyricsText?: string;
   pitchOffsetSemitones?: number;
+  vocalTuningCents?: number;
 }
 
 export interface VocalHsmmAlignResult {
@@ -108,7 +111,11 @@ export function alignAndDecodeVocalHsmm(params: VocalHsmmAlignParams): VocalHsmm
     timeAnchors = [],
     assignedLyricsText,
     pitchOffsetSemitones = 0,
+    vocalTuningCents,
   } = params;
+  const effTuningCents = sanitizeVocalTuningCents(vocalTuningCents);
+  const hasGlobalTuning = Math.abs(effTuningCents) >= 1;
+  const decodingCurve = hasGlobalTuning ? shiftPitchCurveBySemitones(analyticalCurve, effTuningCents / 100) : analyticalCurve;
 
   const beatDuration = 60 / Math.max(30, bpm || 88);
   const measureDuration = beatsPerMeasure * beatDuration;
@@ -129,14 +136,15 @@ export function alignAndDecodeVocalHsmm(params: VocalHsmmAlignParams): VocalHsmm
       beatResolutions,
       hasAnacrusis,
     });
-    const tuningFree = estimateProsogramTuningOffset(analyticalCurve, {
+    const tuningFree = estimateProsogramTuningOffset(decodingCurve, {
       windows: vocalEvents.map((ev) => ({ startSec: ev.pCenterSec, endSec: ev.vowelEndSec })),
       pcm,
       sampleRate,
       allowedPitchClasses: scaleSet,
+      ...(hasGlobalTuning ? { maxOffsetSt: PROSOGRAM_RESIDUAL_TUNING_MAX_ST } : {}),
     });
     steps = projectVocalEventsFreeMode({
-      events: vocalEvents,
+      events: vocalEvents.map((ev) => (hasGlobalTuning ? { ...ev, preliminaryMidiFloat: ev.preliminaryMidiFloat + effTuningCents / 100 } : ev)),
       slots,
       audioToGrid,
       trimStartSec,
@@ -168,13 +176,13 @@ export function alignAndDecodeVocalHsmm(params: VocalHsmmAlignParams): VocalHsmm
     steps = placeAlignedBricksOnGrid({
       alignedBricks,
       beatSlots,
-      analyticalCurve,
+      analyticalCurve: decodingCurve,
       audioToGrid,
       hasTimeAnchors: timeAnchors.length > 0,
       gridStartSec,
       beatDurationSec: beatDuration,
       trimEndSec,
-      pitchOffsetSemitones,
+      pitchOffsetSemitones: pitchOffsetSemitones + effTuningCents / 100,
     });
   }
 
@@ -219,21 +227,22 @@ export function alignAndDecodeVocalHsmm(params: VocalHsmmAlignParams): VocalHsmm
   }
 
   if (windows.length > 0) {
-    const preparedProsogram = prepareProsogramCurve(analyticalCurve, pcm, sampleRate, pCenterProfile);
+    const preparedProsogram = prepareProsogramCurve(decodingCurve, pcm, sampleRate, pCenterProfile);
     const voicedWins = windows.filter((w) => w.hasVoicedIsland).map((w) => ({ startSec: w.audioStartSec, endSec: w.audioEndSec }));
-    const tuningOffset = estimateProsogramTuningOffset(analyticalCurve, {
+    const tuningOffset = estimateProsogramTuningOffset(decodingCurve, {
       windows: voicedWins,
       prepared: preparedProsogram,
       allowedPitchClasses: scaleSet,
+      ...(hasGlobalTuning ? { maxOffsetSt: PROSOGRAM_RESIDUAL_TUNING_MAX_ST } : {}),
     });
     const baseBounds = getEffectiveVocalBounds();
     const minMidi = Math.max(36, Math.round((vocalBounds?.minMidi ?? baseBounds.minMidi) - 6));
     const maxMidi = Math.min(96, Math.round((vocalBounds?.maxMidi ?? baseBounds.maxMidi) + 6));
-    const phraseModal = computeAnalyticalPhraseModalMidi(analyticalCurve);
+    const phraseModal = computeAnalyticalPhraseModalMidi(decodingCurve);
     const comfortMidi = Math.round(phraseModal ?? vocalBounds?.comfortMidi ?? baseBounds.comfortMidi ?? 60);
     const decoded = decodeSyllableNotesViterbi({
       windows,
-      pitchCurve: analyticalCurve,
+      pitchCurve: decodingCurve,
       tuningOffset: tuningOffset - pitchOffsetSemitones,
       scaleSet,
       preparedProsogram,
@@ -246,7 +255,7 @@ export function alignAndDecodeVocalHsmm(params: VocalHsmmAlignParams): VocalHsmm
     for (let k = 0; k < windows.length; k++) {
       const w = windows[k];
       const dec = decoded[k];
-      const chosen = isScaleLocked ? snapMidiToScale(dec.chosenMidi, tonic, scaleType, scaleSet) : dec.chosenMidi;
+      const chosen = dec.chosenMidi;
       steps[w.rootIndex] = {
         ...steps[w.rootIndex],
         midiNumber: chosen,

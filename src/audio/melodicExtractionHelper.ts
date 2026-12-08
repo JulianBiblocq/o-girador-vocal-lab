@@ -37,6 +37,7 @@ export interface ExtractMelodicParams {
   scaleType?: ScaleType;
   allowedPitchClasses?: Set<number> | number[] | null;
   pitchShiftSemitones?: number;
+  vocalTuningCents?: number;
   tessitura?: TessituraRange;
   vocalBounds?: Partial<EffectiveVocalBounds>;
   assignedLyricsText?: string;
@@ -247,6 +248,7 @@ export function extractPatternMelodicData(params: ExtractMelodicParams): Extract
     timeAnchors: effectiveAnchors,
     assignedLyricsText,
     pitchOffsetSemitones: pitchShiftSemitones,
+    vocalTuningCents: params.vocalTuningCents,
   });
 
   const alignment = computeAlignmentMeta(cleanT1OffsetSec, cleanTrimStart, cleanTrimEnd, bpm, hasAnacrusis);

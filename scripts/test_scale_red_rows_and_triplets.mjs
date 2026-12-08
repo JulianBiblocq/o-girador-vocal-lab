@@ -33,7 +33,7 @@ const {
 } = await import('../src/utils/tripletBeatHelper.ts');
 const {
   applyBeatRhythmPreset,
-} = await import('../src/components/livret-melodia/BeatRhythmPresetBar.tsx');
+} = await import('../src/components/livret-melodia/beatRhythmHelpers.ts');
 const {
   reanalyzeNotesOnAlignedSyllables,
 } = await import('../src/audio/syllableGuidedPitchReanalyzer.ts');

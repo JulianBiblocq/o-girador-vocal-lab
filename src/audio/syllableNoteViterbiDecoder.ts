@@ -103,7 +103,7 @@ export function decodeSyllableNotesViterbi(params: {
       sumL += baseL;
     }
 
-    const frankChromatic = !inScale(center) && Math.abs(mCal - center) < 0.20 && est.voicedCount >= 3 && est.avgConfidence >= 0.62;
+    const frankChromatic = !inScale(center) && Math.abs(mCal - center) < 0.20 && est.voicedCount >= 3 && est.avgConfidence >= 0.30;
     const logEmits = cands.map((m) => {
       let score = Math.log(Math.max(1e-6, (rawLikes.get(m) ?? 0) / Math.max(1e-9, sumL)));
       if (hasScale && !frankChromatic && inScale(m)) score += 0.62;
@@ -173,26 +173,48 @@ export function decodeSyllableNotesViterbi(params: {
     }
 
     const mCal = em.calibratedMidiFloat;
+    const acousticMidi = Math.max(minMidi, Math.min(maxMidi, Math.round(mCal)));
     const stepDir: 1 | -1 = mCal >= chosenMidi ? 1 : -1;
-    let altMidi = Math.max(minMidi, Math.min(maxMidi, chosenMidi + stepDir));
-    if (hasScale && !inScale(altMidi) && Math.abs(mCal - Math.round(mCal)) >= 0.20) {
-      altMidi = [chosenMidi + stepDir, chosenMidi + 2 * stepDir, chosenMidi - stepDir, chosenMidi - 2 * stepDir].find(
-        (c) => c !== chosenMidi && c >= minMidi && c <= maxMidi && inScale(c)
-      ) ?? altMidi;
-    }
     const est = estList[k]!;
-    const lChosen = em.rawLikes.get(chosenMidi) ?? est.semitoneLikelihood(chosenMidi, tuningOffset);
-    const lAlt = em.rawLikes.get(altMidi) ?? est.semitoneLikelihood(altMidi, tuningOffset);
-    const ratio = lChosen / Math.max(1e-9, lChosen + lAlt);
-    const isUncertain = ratio < UNCERTAIN_PROB_RATIO_THRESHOLD;
+    const pulledOffAcoustic = hasScale && chosenMidi !== acousticMidi;
+    const frankOutOfScale = hasScale && !inScale(chosenMidi);
+
+    let altMidi = Math.max(minMidi, Math.min(maxMidi, chosenMidi + stepDir));
+    let isUncertain: boolean;
+    let doubtReason: DoubtReason | undefined;
+    let certaintyRatio = 1;
+
+    if (pulledOffAcoustic) {
+      altMidi = acousticMidi;
+      isUncertain = true;
+      doubtReason = 'out_of_scale';
+      const lChosen = em.rawLikes.get(chosenMidi) ?? est.semitoneLikelihood(chosenMidi, tuningOffset);
+      const lAlt = em.rawLikes.get(altMidi) ?? est.semitoneLikelihood(altMidi, tuningOffset);
+      certaintyRatio = lChosen / Math.max(1e-9, lChosen + lAlt);
+    } else if (frankOutOfScale) {
+      const scaleNeighbor = [chosenMidi + stepDir, chosenMidi - stepDir, chosenMidi + 2 * stepDir, chosenMidi - 2 * stepDir]
+        .find((c) => c >= minMidi && c <= maxMidi && inScale(c));
+      altMidi = scaleNeighbor ?? altMidi;
+      isUncertain = true;
+      doubtReason = 'out_of_scale';
+      const lChosen = em.rawLikes.get(chosenMidi) ?? est.semitoneLikelihood(chosenMidi, tuningOffset);
+      const lAlt = em.rawLikes.get(altMidi) ?? est.semitoneLikelihood(altMidi, tuningOffset);
+      certaintyRatio = lChosen / Math.max(1e-9, lChosen + lAlt);
+    } else {
+      const lChosen = em.rawLikes.get(chosenMidi) ?? est.semitoneLikelihood(chosenMidi, tuningOffset);
+      const lAlt = em.rawLikes.get(altMidi) ?? est.semitoneLikelihood(altMidi, tuningOffset);
+      certaintyRatio = lChosen / Math.max(1e-9, lChosen + lAlt);
+      isUncertain = certaintyRatio < UNCERTAIN_PROB_RATIO_THRESHOLD;
+      doubtReason = isUncertain ? 'between_notes' : undefined;
+    }
 
     return {
       chosenMidi,
       altMidi,
       originalVoiceMidi: Math.round(em.perceivedMidiFloat * 100) / 100,
       isUncertain,
-      pitchConfidence: Math.round(Math.min(1, Math.max(0.18, ratio * em.avgConfidence)) * 100) / 100,
-      doubtReason: isUncertain ? 'between_notes' : undefined,
+      pitchConfidence: Math.round(Math.min(1, Math.max(0.18, certaintyRatio * em.avgConfidence)) * 100) / 100,
+      doubtReason,
     };
   });
 }
