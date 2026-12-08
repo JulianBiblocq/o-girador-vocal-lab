@@ -91,6 +91,20 @@ export function applySilentProjectUpdate(
   return next === state.current ? state : { ...state, current: next };
 }
 
+export function commitPendingGestureSnapshot(
+  state: ProjectHistoryState,
+  now = Date.now()
+): ProjectHistoryState {
+  if (state.pendingGestureSnapshot === null) return state;
+  return {
+    current: state.current,
+    past: pushCappedSnapshot(state.past, state.pendingGestureSnapshot),
+    future: [],
+    pendingGestureSnapshot: null,
+    lastMutationTime: now,
+  };
+}
+
 export function applyHistoryUndo(state: ProjectHistoryState): ProjectHistoryState {
   if (state.pendingGestureSnapshot !== null) {
     return {

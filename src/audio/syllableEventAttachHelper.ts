@@ -1,13 +1,12 @@
 /**
  * syllableEventAttachHelper.ts
  * Attachement monotone par programmation dynamique entre briques syllabiques manuelles/ancrées
- * et événements acoustiques continus `VocalAcousticEvent[]` (Lot 7) :
- * - Décale les attentes selon `(t1Sec, grooveOffsetSec, alphaRubato)`
- * - Capture fidèlement les levées *laid-back* (ex. 4e double-croche de T4 débordant sur T1)
- *   sans jamais retomber sur la queue de la syllabe précédente.
+ * et événements acoustiques continus `VocalAcousticEvent[]` (Lot 7c) :
+ * - Capture infaillible des arches vocales et battues `/ɾ/`, liquides, nasales, hiatus (`legato_melisma`)
+ * - Score de recouvrement temporel (`overlapRatio`) et coût d'abandon proportionnel à la saillance vocale.
  */
 import type { PitchCurvePoint, VocalStepData } from '../types/vocalPack.types';
-import type { PhoneticPCenterProfile } from './pCenterPhoneticDetector';
+import { classifySyllablePhoneticOnset, type PhoneticPCenterProfile } from './pCenterPhoneticDetector';
 import { segmentVocalAcousticEvents } from './vocalEventSegmenter';
 import type { VocalAcousticEvent } from './vocalEventTypes';
 import type { AlignedSyllableWindow } from './syllableVocalDtwAligner';
@@ -24,10 +23,32 @@ export interface DtwBrickDescriptor {
 
 type AttachAction = '1:1' | '1:0' | '0:1';
 
+/**
+ * Indique si l'attaque syllabique commence par une voyelle, battue `/ɾ/`, liquide ou sonante douce
+ * pouvant légitimement s'enchaîner en `legato_melisma` sans rupture consonantique sourde.
+ */
+export function isSoftLegatoSyllableOnset(syllableText?: string | null): boolean {
+  const cls = classifySyllablePhoneticOnset(syllableText).onsetClass;
+  return cls === 'vowel' || cls === 'voiced_stop_flap' || cls === 'voiced_sonorant_fricative';
+}
+
+/**
+ * Calcule la saillance vocale normalisée `[0, 1]` d'un événement acoustique (énergie, durée, confiance).
+ */
+export function computeVocalEventSalience(ev: VocalAcousticEvent, maxPeakE: number): number {
+  const durSec = Math.max(0, ev.vowelEndSec - ev.pCenterSec);
+  const durNorm = Math.min(1, durSec / 0.16);
+  const energyNorm = Math.min(1, ev.peakVowelEnergy / Math.max(1e-4, maxPeakE));
+  const confNorm = Math.min(1, Math.max(0, ev.meanConfidence));
+  return Math.min(1, 0.45 * energyNorm + 0.40 * durNorm + 0.15 * confNorm);
+}
+
 function scoreBrickToEvent(
   brick: DtwBrickDescriptor,
   ev: VocalAcousticEvent,
   beatDurationSec: number,
+  maxPeakE: number,
+  hasOverlappingEvent: boolean,
   syllableText?: string
 ): number {
   const nomDur = Math.max(0.03, brick.nomEnd - brick.nomStart);
@@ -39,7 +60,6 @@ function scoreBrickToEvent(
 
   let timeCost: number;
   if (isShortPickup) {
-    // Tolérance généreuse en retard laid-back (+215 ms), frein si on remonte dans la syllabe précédente
     timeCost = dt >= -0.045
       ? 0.55 * Math.pow(dt / 0.14, 2)
       : 1.65 * Math.pow((dt + 0.045) / 0.08, 2) + 0.25;
@@ -49,12 +69,27 @@ function scoreBrickToEvent(
 
   const isExplicitMel = (syllableText || '').trim() === '_';
   let kindCost = 0;
-  if (ev.onsetKind === 'legato_melisma' && !isExplicitMel) kindCost = 1.45;
-  else if (ev.onsetKind === 'legato_melisma' && isExplicitMel) kindCost = -0.35;
-  else if (ev.onsetKind !== 'legato_melisma' && !isExplicitMel) kindCost = -0.30;
+  if (ev.onsetKind === 'legato_melisma' && !isExplicitMel) {
+    kindCost = isSoftLegatoSyllableOnset(syllableText) || Math.abs(dt) <= 0.11 ? 0.08 : 0.35;
+  } else if (ev.onsetKind === 'legato_melisma' && isExplicitMel) {
+    kindCost = -0.35;
+  } else if (ev.onsetKind !== 'legato_melisma' && !isExplicitMel) {
+    kindCost = -0.30;
+  }
 
-  const salienceReward = -0.32 * Math.min(1.1, ev.meanConfidence + 0.25) - 0.18 * Math.min(1.0, ev.peakVowelEnergy * 4);
-  return timeCost + kindCost + salienceReward;
+  const expDur = Math.max(0.03, brick.expEnd - brick.expStart);
+  const overlapSec = Math.max(
+    0,
+    Math.min(brick.expEnd, ev.vowelEndSec) - Math.max(brick.expStart, ev.pCenterSec)
+  );
+  const overlapRatio = Math.min(1, overlapSec / expDur);
+  const overlapReward = -0.55 * overlapRatio;
+  const endedBeforeStartPenalty =
+    hasOverlappingEvent && ev.vowelEndSec <= brick.expStart + 0.015 ? 2.40 : 0;
+
+  const salience = computeVocalEventSalience(ev, maxPeakE);
+  const salienceReward = -0.65 * salience - 0.20 * Math.min(1, ev.meanConfidence);
+  return timeCost + kindCost + overlapReward + endedBeforeStartPenalty + salienceReward;
 }
 
 /**
@@ -78,6 +113,11 @@ export function alignBricksToVocalEventsMonotone(params: {
 
   const N = bricks.length;
   const M = events.length;
+  const maxPeakE = Math.max(1e-4, ...events.map((e) => e.peakVowelEnergy));
+  const hasOverlappingEvent = bricks.map((b) =>
+    events.some((e) => Math.min(b.expEnd, e.vowelEndSec) - Math.max(b.expStart, e.pCenterSec) > 0.015)
+  );
+
   const dp: number[][] = Array.from({ length: N + 1 }, () => new Array<number>(M + 1).fill(Infinity));
   const act: AttachAction[][] = Array.from({ length: N + 1 }, () => new Array<AttachAction>(M + 1).fill('1:0'));
   dp[0][0] = 0;
@@ -88,7 +128,14 @@ export function alignBricksToVocalEventsMonotone(params: {
       if (!Number.isFinite(cur)) continue;
 
       if (i < N && j < M) {
-        const matchCost = scoreBrickToEvent(bricks[i], events[j], beatDurationSec, steps[bricks[i].rootIndex]?.syllable);
+        const matchCost = scoreBrickToEvent(
+          bricks[i],
+          events[j],
+          beatDurationSec,
+          maxPeakE,
+          hasOverlappingEvent[i],
+          steps[bricks[i].rootIndex]?.syllable
+        );
         if (Number.isFinite(matchCost) && cur + matchCost < dp[i + 1][j + 1]) {
           dp[i + 1][j + 1] = cur + matchCost;
           act[i + 1][j + 1] = '1:1';
@@ -102,7 +149,8 @@ export function alignBricksToVocalEventsMonotone(params: {
         }
       }
       if (j < M) {
-        const skipCost = events[j].onsetKind === 'legato_melisma' ? 0.40 : 1.15;
+        const salience = computeVocalEventSalience(events[j], maxPeakE);
+        const skipCost = 0.55 + 1.85 * salience;
         if (cur + skipCost < dp[i][j + 1]) {
           dp[i][j + 1] = cur + skipCost;
           act[i][j + 1] = '0:1';
@@ -150,10 +198,10 @@ export function alignBricksToVocalEventsMonotone(params: {
     }
     const ev = events[evIdx];
     let endSec = ev.vowelEndSec;
-    // Rattache les continuations `legato_melisma` contiguës non consommées (ex. scoop d'attaque)
     for (let m = evIdx + 1; m < M; m++) {
       if (claimedEvent[m] || events[m].onsetKind !== 'legato_melisma') break;
       if (events[m].pCenterSec - endSec > 0.025) break;
+      if (Math.abs(events[m].preliminaryMidiFloat - ev.preliminaryMidiFloat) >= 0.80) break;
       endSec = Math.max(endSec, events[m].vowelEndSec);
     }
     return {

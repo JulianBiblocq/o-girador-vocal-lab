@@ -159,7 +159,7 @@ export function resetLivret1MelodicData(params: ResetLivret1Params): ResetLivret
 export function normalizePatternDisplaySteps(params: {
   rawDefaultSteps: VocalStepData[];
   expectedStepsCount: number;
-  activePattern: VocalPatternItem;
+  activePattern: Pick<VocalPatternItem, 'anacrusisSteps' | 'mainSteps'>;
   beatsPerMeasure: number;
   hasAnac: boolean;
   resPerBeat: number;

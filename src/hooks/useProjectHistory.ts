@@ -2,7 +2,7 @@
  * useProjectHistory.ts
  * Hook React d'historique global du projet Toada (12 pas) avec sécurité audio et micro (< 95 lignes).
  */
-import { useState, useCallback, useRef, type SetStateAction } from 'react';
+import { useState, useCallback, useRef, useEffect, type SetStateAction } from 'react';
 import type { ToadaProject } from '../types/toadaProject.types';
 import {
   MAX_HISTORY_STEPS,
@@ -10,6 +10,7 @@ import {
   createProjectHistoryState,
   applyHistoryMutation,
   applySilentProjectUpdate,
+  commitPendingGestureSnapshot,
   applyHistoryUndo,
   applyHistoryRedo,
   type ProjectHistoryState,
@@ -23,7 +24,9 @@ export { MAX_HISTORY_STEPS, HISTORY_COALESCE_MS, type HistoryMutationOptions };
 export function useProjectHistory(initialFactory: () => ToadaProject) {
   const [history, setHistory] = useState<ProjectHistoryState>(() => createProjectHistoryState(initialFactory()));
   const stateRef = useRef(history);
-  stateRef.current = history;
+  useEffect(() => {
+    stateRef.current = history;
+  }, [history]);
 
   const setProjectWithHistory = useCallback(
     (updater: SetStateAction<ToadaProject>, options?: HistoryMutationOptions) => {
@@ -67,7 +70,26 @@ export function useProjectHistory(initialFactory: () => ToadaProject) {
     setHistory(applyHistoryRedo);
   }, []);
 
-  const undoCount = history.past.length + (history.pendingGestureSnapshot ? 1 : 0);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onPointerEnd = () => {
+      if (stateRef.current.pendingGestureSnapshot === null) return;
+      queueMicrotask(() => {
+        setHistory((prev) => commitPendingGestureSnapshot(prev));
+      });
+    };
+    window.addEventListener('pointerup', onPointerEnd);
+    window.addEventListener('pointercancel', onPointerEnd);
+    return () => {
+      window.removeEventListener('pointerup', onPointerEnd);
+      window.removeEventListener('pointercancel', onPointerEnd);
+    };
+  }, []);
+
+  const undoCount = Math.min(
+    MAX_HISTORY_STEPS,
+    history.past.length + (history.pendingGestureSnapshot ? 1 : 0)
+  );
   const redoCount = history.future.length;
 
   return {

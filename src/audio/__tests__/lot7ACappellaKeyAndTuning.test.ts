@@ -15,6 +15,7 @@ import { createDefaultToadaProject, createDefaultVocalPattern } from '../../type
 import { midiToFrequency } from '../../utils/noteUtils';
 import { extractTimeAnchors } from '../../utils/timeAnchorParser';
 import { resolveEffectivePatternTuningCents } from '../../utils/projectExtractionOptions';
+import { buildMelodyneRenderSignature } from '../../utils/melodyneRenderSignature';
 import { extractContinuousPitchCurve } from '../pitchExtractor';
 import { analyzeProjectACappellaKeyAndTuning } from '../aCappellaKeyAndTuningAnalyzer';
 import { applyDetectedScaleToProject, autoDetectAndApplyACappellaScaleToProject } from '../projectScaleAnalyzer';
@@ -35,6 +36,7 @@ import {
   SYNC_BPM,
   buildSyncedMinorPattern,
   buildToadasMinorTake,
+  buildViRaDoFlapTake,
   makeDoubtCurve,
   makeDoubtSteps,
   measureMeanCentsErrorOnNotes,
@@ -163,7 +165,7 @@ describe('Lot 7 & 7b — Détection Conjointe A Cappella, Dérive Inter-Phrases 
 
     const dOut = withEmptyLocalStorage(() =>
       reanalyzeNotesOnAlignedSyllables({
-        steps: makeDoubtSteps(), pitchCurve: makeDoubtCurve(52.44), gridStartSec: 0.15, stepDurationSec: 0.15,
+        steps: makeDoubtSteps(), pitchCurve: makeDoubtCurve(52.18), gridStartSec: 0.15, stepDurationSec: 0.15,
         beatDurationSec: 0.60, tonic: 'D', scaleType: 'pentatonic_minor',
         allowedPitchClasses: buildAllowedPitchClasses('D', 'pentatonic_minor'), vocalTuningCents: 1,
       })
@@ -275,5 +277,47 @@ describe('Lot 7 & 7b — Détection Conjointe A Cappella, Dérive Inter-Phrases 
       pcm: snapPcm, sampleRate: SR, bpm: bpm88, timeAnchors, hasAnacrusis: true, beatsPerMeasure: 4, expectedT1Sec: 2.46,
     });
     assert.ok(Math.abs(snappedT1 - 2.46) <= 0.035, `autoSnapT1 sur attaque à 1.44s attendu ≈ 2.46s, reçu ${snappedT1}s`);
+  });
+
+  it('5. Non-boucle buildMelodyneRenderSignature : signature identique après écriture de correctedAudioSamples', () => {
+    const baseSteps = makeDoubtSteps();
+    const sigBefore = buildMelodyneRenderSignature({
+      patternId: 'pat-negro', rawPcmLength: 264600, sampleRate: 44100, vocalTuningCents: 46,
+      referencePitchHz: 440, tGridStart: 0, gridDur: 4.09, totalDurationSec: 4.34,
+      regions: [{ id: 'r1', startSec: 0.2, endSec: 1.4, pitchCenterPct: 75, driftCorrectionPct: 60, flattenPct: 10 }],
+      allSteps: baseSteps,
+    });
+    const clonedSteps = baseSteps.map((s) => ({ ...s, isUncertain: !s.isUncertain, alternativeNote: 'G3', syllable: `${s.syllable}*` }));
+    const sigAfterRefChange = buildMelodyneRenderSignature({
+      patternId: 'pat-negro', rawPcmLength: 264600, sampleRate: 44100, vocalTuningCents: 46,
+      referencePitchHz: 440, tGridStart: 0, gridDur: 4.09, totalDurationSec: 4.34,
+      regions: [{ id: 'r1', startSec: 0.2, endSec: 1.4, pitchCenterPct: 75, driftCorrectionPct: 60, flattenPct: 10 }],
+      allSteps: clonedSteps,
+    });
+    assert.equal(sigAfterRefChange, sigBefore, 'Changer les références ou métadonnées UI ne doit jamais relancer le Worker');
+    const changedSteps = baseSteps.map((s, idx) => (idx === 0 ? { ...s, midiNumber: 52 } : s));
+    const sigMidiChanged = buildMelodyneRenderSignature({
+      patternId: 'pat-negro', rawPcmLength: 264600, sampleRate: 44100, vocalTuningCents: 46,
+      referencePitchHz: 440, tGridStart: 0, gridDur: 4.09, totalDurationSec: 4.34,
+      regions: [{ id: 'r1', startSec: 0.2, endSec: 1.4, pitchCenterPct: 75, driftCorrectionPct: 60, flattenPct: 10 }],
+      allSteps: changedSteps,
+    });
+    assert.notEqual(sigMidiChanged, sigBefore);
+  });
+
+  it('6. Capture arche vi-ra-do (/ɾ/ battu legato_melisma -> A3 sur ra) & 0 faux doute à +25 cents en Ré Mineur', () => {
+    const { pcm, steps, beatDur, t1 } = buildViRaDoFlapTake();
+    const curve = withEmptyLocalStorage(() => extractContinuousPitchCurve(pcm, { sampleRate: SR, totalDurationSec: pcm.length / SR }));
+    const out = withEmptyLocalStorage(() =>
+      reanalyzeNotesOnAlignedSyllables({
+        steps, pitchCurve: curve, gridStartSec: t1, stepDurationSec: beatDur / 4, beatDurationSec: beatDur,
+        tonic: 'D', scaleType: 'natural_minor', allowedPitchClasses: buildAllowedPitchClasses('D', 'natural_minor'),
+        pcm, sampleRate: SR, t1Sec: t1,
+      })
+    );
+    assert.equal(out[3].midiNumber, 53, 'vi capte F3 (53)');
+    assert.equal(out[4].midiNumber, 57, 'ra sur battue /ɾ/ legato_melisma capte 100 % du temps A3 (57), jamais F3 (53)');
+    assert.equal(out[6].midiNumber, 52, 'do à +25 cents de E3 reste E3 (52)');
+    assert.equal(out[6].isUncertain, false, 'Note à 25 cents d un degré de Ré Mineur ne lève aucun faux doute');
   });
 });

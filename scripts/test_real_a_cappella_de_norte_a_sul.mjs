@@ -145,13 +145,13 @@ const doc = normalizeToadaDoc('de-norte-a-sul', {
 const parsed = parseToadaDocument(doc, 'puxador');
 const baseProj = generateToadaFromSheet(createDefaultToadaProject(), parsed, { bpm: 88 });
 const detected = detectVocalPhrases(pcm, sampleRate);
-const gridOffset = calculateInitialMasterGridOffsetSec(baseProj.patterns, 'puxador', 88, detected, baseProj.slots);
+const gridOffset = calculateInitialMasterGridOffsetSec(baseProj.patterns, 'puxador', 88, detected, baseProj.slots, 4, pcm, sampleRate, 'with_gaps');
 const firstPux = baseProj.patterns.find((p) => p.role === 'puxador');
 const expectedEntrySec = computeExpectedVocalEntryOffsetSec(88, firstPux.timeAnchors, true, 4);
 const expectedEntryBeats = expectedEntrySec / (60 / 88);
 console.log(`⏱️  Calage structurel Organizador (88 BPM) : T1 Maître = ${gridOffset.toFixed(2)} s | entrée anacrouse = ${expectedEntryBeats.toFixed(2)} temps`);
 assert.ok(Math.abs(expectedEntryBeats - (-1.5)) < 0.01, `Entrée [3]0 Negro attendue à -1.5 temps, reçu ${expectedEntryBeats}`);
-assert.ok(Math.abs(gridOffset - 2.46) <= 0.05, `T1 Maître attendu ≈ 2.46 s, reçu ${gridOffset}`);
+assert.ok(gridOffset >= 2.63 && gridOffset <= 2.73, `T1 Maître attendu ∈ [2.63, 2.73] s, reçu ${gridOffset}`);
 
 const slices = buildOrganizadorSlices(baseProj.patterns, 'puxador', 88, detected, gridOffset, baseProj.slots, pcm, sampleRate, 'with_gaps');
 
@@ -207,8 +207,16 @@ const negroPat = tunedProject.patterns.find((p) => p.name === 'Negro');
 const trouxePat = tunedProject.patterns.find((p) => p.name === 'Trouxe');
 const maracaPat = tunedProject.patterns.find((p) => p.name === 'A');
 
+const negroBricks = formatBricks(negroPat);
 console.log(`\n📋 PHRASE 1 — Negro vem de Luanda... (T1 = ${gridOffset.toFixed(2)} s, phraseTuning = ${negroPat.phraseTuningCents >= 0 ? '+' : ''}${negroPat.phraseTuningCents}c) :`);
-console.table(formatBricks(negroPat));
+console.table(negroBricks);
+
+const anBrick = negroBricks.find((b) => b.stepIndex === 0 && b.syllable === 'an');
+const raBrick = negroBricks.find((b) => b.stepIndex === 16 && b.syllable === 'ra');
+const negroDoubtsCount = negroBricks.filter((b) => b.isUncertain).length;
+assert.ok(anBrick && anBrick.midiNumber === 57, `"an" (M1•T1) attendu sur A3 (57), reçu ${anBrick?.note} (${anBrick?.midiNumber})`);
+assert.ok(raBrick && raBrick.midiNumber === 57, `"ra" (M2•T1) attendu sur A3 (57), reçu ${raBrick?.note} (${raBrick?.midiNumber})`);
+assert.ok(negroDoubtsCount <= 3, `Phrase 1 doit avoir <= 3 doutes légitimes, reçu ${negroDoubtsCount}`);
 
 // Simulation retouche manuelle du rythme : `vi` placé en 4e double-croche de M1•T4 (stepIndex 31) puis `◎ Cadrer`
 const negroSteps = [...negroPat.anacrusisSteps, ...negroPat.mainSteps];
@@ -234,6 +242,7 @@ const queRow = viManualCadrer.find((s, i) => i >= 28 && i < 31 && s.active && !s
 const viRow = viManualCadrer[31];
 assert.ok(viRow.active && (viRow.syllable || '').trim().startsWith('vi'), 'vi présent sur la 4e double-croche de M1•T4');
 assert.ok((viRow.audioStartSec ?? 0) > (queRow.audioEndSec ?? 0), 'vi ne retombe pas sur la fenêtre audio de -que');
+assert.equal(viManualCadrer[32].midiNumber, 57, 'ra après retouche manuelle doit rester sur A3 (57)');
 console.log(`\n🎯 Retouche manuelle M1•T4 (que -> vi -> ra) après ◎ Cadrer : que=${queRow.note}(${queRow.originalVoiceMidi}) | vi=${viRow.note}(${viRow.originalVoiceMidi}) | ra=${viManualCadrer[32].note}(${viManualCadrer[32].originalVoiceMidi})`);
 
 console.log(`\n📋 PHRASE 3 — Trouxe a caixa, Trouxe o gonguê (phraseTuning = ${trouxePat.phraseTuningCents >= 0 ? '+' : ''}${trouxePat.phraseTuningCents}c) :`);

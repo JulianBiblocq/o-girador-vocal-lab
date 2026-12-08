@@ -3,7 +3,8 @@
  */
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Music, Compass, Loader2 } from 'lucide-react';
-import type { PitchCurvePoint, VocalPackExport, VocalStepData } from '../../types/vocalPack.types';
+import type { MelodyneRegion, PitchCurvePoint, VocalPackExport, VocalStepData } from '../../types/vocalPack.types';
+import { EMPTY_MELODYNE_REGIONS } from '../../utils/melodyneRenderSignature';
 import { useToadaProject } from '../../context/ToadaProjectContext';
 import { useMelodyneAudioProcessor } from '../../hooks/useMelodyneAudioProcessor';
 import { useAsyncTroupePlaybackPcm } from '../../hooks/useAsyncTroupePlaybackPcm';
@@ -70,13 +71,31 @@ export const LivretMelodiaWorkspace: React.FC<LivretMelodiaWorkspaceProps> = ({
   const expectedStepsCount = ((hasAnac ? beatsPerMeasure : 0) + measuresCount * beatsPerMeasure + 1) * resPerBeat;
   const rawTxtCode = useMemo(() => extractProjectRawLyricsSource(project, activePattern), [project, activePattern]);
   const allSteps = useMemo(() => normalizePatternDisplaySteps({
-    rawDefaultSteps, expectedStepsCount, activePattern, beatsPerMeasure, hasAnac, resPerBeat, stepDur: beatDurationSec / resPerBeat,
-  }), [rawDefaultSteps, expectedStepsCount, activePattern, beatsPerMeasure, hasAnac, resPerBeat, beatDurationSec]);
+    rawDefaultSteps, expectedStepsCount,
+    activePattern: { anacrusisSteps: activePattern.anacrusisSteps, mainSteps: activePattern.mainSteps },
+    beatsPerMeasure, hasAnac, resPerBeat, stepDur: beatDurationSec / resPerBeat,
+  }), [
+    activePattern.anacrusisSteps, activePattern.mainSteps,
+    rawDefaultSteps, expectedStepsCount, beatsPerMeasure, hasAnac, resPerBeat, beatDurationSec,
+  ]);
+  const patternRegions = activePattern.melodyneRegions ?? EMPTY_MELODYNE_REGIONS;
+  const handleMelodyneRegionsChanged = useCallback(
+    (updatedRegions: MelodyneRegion[], meta?: { silent?: boolean }) => {
+      updatePattern(activePattern.id, { melodyneRegions: updatedRegions }, meta?.silent ? { silent: true } : undefined);
+    },
+    [activePattern.id, updatePattern]
+  );
+  const handleMelodyneAudioUpdated = useCallback(
+    (pcm: Float32Array | null) => {
+      updatePattern(activePattern.id, { correctedAudioSamples: pcm }, { silent: true });
+    },
+    [activePattern.id, updatePattern]
+  );
 
   const tGridStart = hasAnac ? 0 : t1OffsetSec;
   const gridDur = ((allSteps.length || expectedStepsCount) / resPerBeat) * beatDurationSec;
   const { playbackPCM, isDspBusy } = useAsyncTroupePlaybackPcm(activePattern.id, activePCM, sampleRate, listenTarget, transpositionSemitones, {
-    rawPCM, rawPitchCurve, allSteps, regions: activePattern.melodyneRegions || [], totalDurationSec,
+    rawPCM, rawPitchCurve, allSteps, regions: patternRegions, totalDurationSec,
     tGridStart, gridDur, vocalTuningCents: scaleCtrl.vocalTuningCents, referencePitchHz: extractionOpts.referencePitchHz,
   });
   const upgradedLegacyIdsRef = useRef<Set<string>>(new Set());
@@ -124,11 +143,11 @@ export const LivretMelodiaWorkspace: React.FC<LivretMelodiaWorkspaceProps> = ({
     return () => { cancelled = true; };
   }, [activePattern, allSteps, rawPitchCurve, rawPCM, beatsPerMeasure, hasAnac, rawTxtCode, sampleRate, totalDurationSec, effectiveBpm, measuresCount, resPerBeat, extractionOpts, tGridStart, beatDurationSec, tonic, scaleType, allowedPitchClasses, scaleCtrl.vocalTuningCents, t1OffsetSec, initialPack, anacLen, updatePattern]);
   const { regions, selectedRegionId, selectedRegion, displayedCurve, isProcessing: melodyneBusy, syncMovedBrickRegion, deleteSelected, clearAllRegions } = useMelodyneAudioProcessor({
-    patternId: activePattern.id, initialRegions: activePattern.melodyneRegions || [], rawAudio: rawPCM, sampleRate, totalDurationSec, rawPitchCurve, allSteps, tGridStart, gridDur,
+    patternId: activePattern.id, initialRegions: patternRegions, rawAudio: rawPCM, sampleRate, totalDurationSec, rawPitchCurve, allSteps, tGridStart, gridDur,
     vocalTuningCents: scaleCtrl.vocalTuningCents, referencePitchHz: extractionOpts.referencePitchHz,
     hasExistingCorrectedAudio: Boolean(activePattern.correctedAudioSamples?.length),
-    onRegionsChanged: (updatedRegions) => updatePattern(activePattern.id, { melodyneRegions: updatedRegions }),
-    onAudioUpdated: (pcm) => updatePattern(activePattern.id, { correctedAudioSamples: pcm }, { silent: true }),
+    onRegionsChanged: handleMelodyneRegionsChanged,
+    onAudioUpdated: handleMelodyneAudioUpdated,
   });
   const tunedBaseCurve = useMemo(() => shiftPitchCurveBySemitones(rawPitchCurve, scaleCtrl.vocalTuningCents / 100), [rawPitchCurve, scaleCtrl.vocalTuningCents]);
 

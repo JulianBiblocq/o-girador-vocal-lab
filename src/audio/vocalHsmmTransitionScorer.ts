@@ -12,6 +12,7 @@ import {
 } from '../utils/ptBrSynalephaHelper';
 import type { VocalAcousticEvent } from './vocalEventTypes';
 import type { HsmmAlignedBrick, HsmmSyllableToken } from './vocalHsmmTokenBuilder';
+import { computeVocalEventSalience, isSoftLegatoSyllableOnset } from './syllableEventAttachHelper';
 
 type HsmmAction = '1:1' | '2:1' | '1:0' | '0:1_melisma' | '0:1_skip';
 
@@ -69,6 +70,22 @@ export function runVocalHsmmDp(params: {
 
   const maxPeakE = Math.max(1e-4, ...events.map((e) => e.peakVowelEnergy));
   const refs = buildRefTargetsForTokens(S, events, referenceMidiNotes);
+  const tokenExpEndSec = tokens.map((tok, idx) => {
+    if (tok.expectedGridSec === undefined) return undefined;
+    const nextExp = idx + 1 < S ? tokens[idx + 1]?.expectedGridSec : undefined;
+    return nextExp !== undefined && nextExp > tok.expectedGridSec
+      ? nextExp
+      : tok.expectedGridSec + beatDurationSec * 0.5;
+  });
+  const tokenHasOverlap = tokens.map((tok, idx) => {
+    if (tok.expectedGridSec === undefined || tokenExpEndSec[idx] === undefined) return false;
+    const expEnd = tokenExpEndSec[idx]!;
+    return events.some((ev) => {
+      const gP = audioToGrid(ev.pCenterSec);
+      const gEnd = audioToGrid(ev.vowelEndSec);
+      return Math.min(expEnd, gEnd) - Math.max(tok.expectedGridSec!, gP) > 0.015;
+    });
+  });
 
   const dp: number[][] = Array.from({ length: S + 1 }, () => new Array<number>(E + 1).fill(Infinity));
   const act: HsmmAction[][] = Array.from({ length: S + 1 }, () => new Array<HsmmAction>(E + 1).fill('1:0'));
@@ -76,6 +93,7 @@ export function runVocalHsmmDp(params: {
 
   const eventMatchCost = (tok: HsmmSyllableToken, ev: VocalAcousticEvent, tokIdx: number): number => {
     const gP = audioToGrid(ev.pCenterSec);
+    const gEnd = audioToGrid(ev.vowelEndSec);
     const timeCost = tok.expectedGridSec !== undefined ? huberTimeCost(Math.abs(gP - tok.expectedGridSec)) : 0;
     const beatStartSec =
       tok.expectedGridSec !== undefined ? tok.expectedGridSec - (tok.expectedSubdiv * beatDurationSec) / 4 : gP;
@@ -83,14 +101,36 @@ export function runVocalHsmmDp(params: {
       tok.expectedGridSec !== undefined && gP >= beatStartSec - 0.06 && gP <= beatStartSec + beatDurationSec + 0.06
         ? -0.25
         : 0;
-    const salience = -0.35 * Math.min(1.2, ev.peakVowelEnergy / maxPeakE + 0.25) - 0.25 * ev.meanConfidence;
+    const evSalience = computeVocalEventSalience(ev, maxPeakE);
+    const salience = -0.65 * evSalience - 0.25 * ev.meanConfidence;
     const refM = refs[tokIdx];
     const refCost = refM !== null ? mod12Dist(ev.preliminaryMidiFloat, refM) * 0.45 : 0;
+
+    let overlapCost = 0;
+    if (tok.expectedGridSec !== undefined && tokenExpEndSec[tokIdx] !== undefined) {
+      const expStart = tok.expectedGridSec;
+      const expEnd = tokenExpEndSec[tokIdx]!;
+      const overlapSec = Math.max(0, Math.min(expEnd, gEnd) - Math.max(expStart, gP));
+      const overlapRatio = Math.min(1, overlapSec / Math.max(0.03, expEnd - expStart));
+      overlapCost = -0.55 * overlapRatio;
+      if (tokenHasOverlap[tokIdx] && gEnd <= expStart + 0.015) {
+        overlapCost += 0.90;
+      }
+    }
+
     let melCost = 0;
-    if (ev.onsetKind === 'legato_melisma' && !tok.isExplicitMelisma) melCost = 1.7;
-    else if (ev.onsetKind === 'legato_melisma' && tok.isExplicitMelisma) melCost = -0.55;
-    else if (ev.onsetKind !== 'legato_melisma' && tok.isExplicitMelisma) melCost = 0.65;
-    return timeCost + beatBonus + salience + refCost + melCost;
+    if (ev.onsetKind === 'legato_melisma' && !tok.isExplicitMelisma) {
+      melCost =
+        isSoftLegatoSyllableOnset(tok.text) ||
+        (tok.expectedGridSec !== undefined && Math.abs(gP - tok.expectedGridSec) <= 0.11)
+          ? 0.08
+          : 0.45;
+    } else if (ev.onsetKind === 'legato_melisma' && tok.isExplicitMelisma) {
+      melCost = -0.55;
+    } else if (ev.onsetKind !== 'legato_melisma' && tok.isExplicitMelisma) {
+      melCost = 0.65;
+    }
+    return timeCost + beatBonus + salience + refCost + overlapCost + melCost;
   };
 
   for (let i = 0; i <= S; i++) {
@@ -121,9 +161,19 @@ export function runVocalHsmmDp(params: {
                     huberTimeCost(Math.abs(gP - 0.5 * (tokA.expectedGridSec + tokB.expectedGridSec)))
                   )
                 : 0;
-            const salience = -0.35 * Math.min(1.2, ev.peakVowelEnergy / maxPeakE + 0.25) - 0.25 * ev.meanConfidence;
+            const evSalience = computeVocalEventSalience(ev, maxPeakE);
+            const salience = -0.65 * evSalience - 0.25 * ev.meanConfidence;
+            let overlapCost = 0;
+            if (tokA.expectedGridSec !== undefined && tokenExpEndSec[i + 1] !== undefined) {
+              const expStart = tokA.expectedGridSec;
+              const expEnd = tokenExpEndSec[i + 1]!;
+              const gEnd = audioToGrid(ev.vowelEndSec);
+              const overlapSec = Math.max(0, Math.min(expEnd, gEnd) - Math.max(expStart, gP));
+              const overlapRatio = Math.min(1, overlapSec / Math.max(0.03, expEnd - expStart));
+              overlapCost = -0.55 * overlapRatio;
+            }
             const baseSynCost = synEval.kind === 'vv_pure' ? 0.25 : 0.45;
-            const c21 = cur + baseSynCost + tCost + salience;
+            const c21 = cur + baseSynCost + tCost + salience + overlapCost;
             if (c21 < dp[i + 2][j + 1]) {
               dp[i + 2][j + 1] = c21;
               act[i + 2][j + 1] = '2:1';
@@ -143,7 +193,7 @@ export function runVocalHsmmDp(params: {
       if (i < S) {
         const tok = tokens[i];
         const isWeakFinal = isPtBrWeakFinalAtoneSyllable(tok.text, tok.prevWasWordEnd);
-        const dropCost = tok.isExplicitMelisma ? 1.40 : isWeakFinal ? (tok.isPhraseFinal ? 2.75 : 3.05) : 5.20;
+        const dropCost = tok.isExplicitMelisma ? 1.40 : isWeakFinal ? (tok.isPhraseFinal ? 2.75 : 3.05) : 7.20;
         const c10 = cur + dropCost;
         if (c10 < dp[i + 1][j]) {
           dp[i + 1][j] = c10;
@@ -152,7 +202,8 @@ export function runVocalHsmmDp(params: {
       }
 
       if (j < E) {
-        const c01 = cur + 3.20;
+        const evSalience = computeVocalEventSalience(events[j], maxPeakE);
+        const c01 = cur + 2.10 + 1.90 * evSalience;
         if (c01 < dp[i][j + 1]) {
           dp[i][j + 1] = c01;
           act[i][j + 1] = '0:1_skip';

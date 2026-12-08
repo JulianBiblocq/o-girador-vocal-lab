@@ -8,7 +8,7 @@ import { midiToNoteName } from '../utils/noteUtils';
 import { getEffectiveVocalBounds, type EffectiveVocalBounds } from '../utils/ambitusStorage';
 import { buildAllowedPitchClasses, type ScaleType } from './scaleQuantizer';
 import { cleanConsonantDipsInPitchCurve } from './vowelCorePitchEstimator';
-import { estimateProsogramTuningOffset, prepareProsogramCurve, PROSOGRAM_RESIDUAL_TUNING_MAX_ST } from './prosogramPitchIntegrator';
+import { estimateProsogramTuningOffset, prepareProsogramCurve } from './prosogramPitchIntegrator';
 import { shiftPitchCurveBySemitones } from './melodynePitchCorrector';
 import { sanitizeVocalTuningCents } from '../utils/projectExtractionOptions';
 import { alignSyllablesWithVocalDtw } from './syllableVocalDtwAligner';
@@ -117,12 +117,13 @@ export function reanalyzeNotesOnAlignedSyllables(options: ReanalyzeSyllablesOpti
   const voicedWindows = alignedWindows
     .filter((w) => w.hasVoicedIsland)
     .map((w) => ({ startSec: w.audioStartSec, endSec: w.audioEndSec }));
-  const tuningOffset = estimateProsogramTuningOffset(decodingCurve, {
-    windows: voicedWindows,
-    prepared: preparedProsogram,
-    allowedPitchClasses: scaleSet,
-    ...(hasGlobalTuning ? { maxOffsetSt: PROSOGRAM_RESIDUAL_TUNING_MAX_ST } : {}),
-  });
+  const tuningOffset = hasGlobalTuning
+    ? 0
+    : estimateProsogramTuningOffset(decodingCurve, {
+        windows: voicedWindows,
+        prepared: preparedProsogram,
+        allowedPitchClasses: scaleSet,
+      });
 
   const baseBounds = getEffectiveVocalBounds();
   const minMidi = Math.max(36, Math.round((vocalBounds?.minMidi ?? baseBounds.minMidi) - 6));

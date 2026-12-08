@@ -15,7 +15,7 @@ import type { PhoneticPCenterProfile } from './pCenterPhoneticDetector';
 import type { VocalAcousticEvent } from './vocalEventTypes';
 import { buildQuantizerGridSlots, projectVocalEventsFreeMode } from './vocalEventGridProjector';
 import { buildAllowedPitchClasses, type ScaleType } from './scaleQuantizer';
-import { estimateProsogramTuningOffset, prepareProsogramCurve, PROSOGRAM_RESIDUAL_TUNING_MAX_ST } from './prosogramPitchIntegrator';
+import { estimateProsogramTuningOffset, prepareProsogramCurve } from './prosogramPitchIntegrator';
 import { shiftPitchCurveBySemitones } from './melodynePitchCorrector';
 import { sanitizeVocalTuningCents } from '../utils/projectExtractionOptions';
 import { decodeSyllableNotesViterbi } from './syllableNoteViterbiDecoder';
@@ -136,13 +136,14 @@ export function alignAndDecodeVocalHsmm(params: VocalHsmmAlignParams): VocalHsmm
       beatResolutions,
       hasAnacrusis,
     });
-    const tuningFree = estimateProsogramTuningOffset(decodingCurve, {
-      windows: vocalEvents.map((ev) => ({ startSec: ev.pCenterSec, endSec: ev.vowelEndSec })),
-      pcm,
-      sampleRate,
-      allowedPitchClasses: scaleSet,
-      ...(hasGlobalTuning ? { maxOffsetSt: PROSOGRAM_RESIDUAL_TUNING_MAX_ST } : {}),
-    });
+    const tuningFree = hasGlobalTuning
+      ? 0
+      : estimateProsogramTuningOffset(decodingCurve, {
+          windows: vocalEvents.map((ev) => ({ startSec: ev.pCenterSec, endSec: ev.vowelEndSec })),
+          pcm,
+          sampleRate,
+          allowedPitchClasses: scaleSet,
+        });
     steps = projectVocalEventsFreeMode({
       events: vocalEvents.map((ev) => (hasGlobalTuning ? { ...ev, preliminaryMidiFloat: ev.preliminaryMidiFloat + effTuningCents / 100 } : ev)),
       slots,
@@ -229,12 +230,13 @@ export function alignAndDecodeVocalHsmm(params: VocalHsmmAlignParams): VocalHsmm
   if (windows.length > 0) {
     const preparedProsogram = prepareProsogramCurve(decodingCurve, pcm, sampleRate, pCenterProfile);
     const voicedWins = windows.filter((w) => w.hasVoicedIsland).map((w) => ({ startSec: w.audioStartSec, endSec: w.audioEndSec }));
-    const tuningOffset = estimateProsogramTuningOffset(decodingCurve, {
-      windows: voicedWins,
-      prepared: preparedProsogram,
-      allowedPitchClasses: scaleSet,
-      ...(hasGlobalTuning ? { maxOffsetSt: PROSOGRAM_RESIDUAL_TUNING_MAX_ST } : {}),
-    });
+    const tuningOffset = hasGlobalTuning
+      ? 0
+      : estimateProsogramTuningOffset(decodingCurve, {
+          windows: voicedWins,
+          prepared: preparedProsogram,
+          allowedPitchClasses: scaleSet,
+        });
     const baseBounds = getEffectiveVocalBounds();
     const minMidi = Math.max(36, Math.round((vocalBounds?.minMidi ?? baseBounds.minMidi) - 6));
     const maxMidi = Math.min(96, Math.round((vocalBounds?.maxMidi ?? baseBounds.maxMidi) + 6));

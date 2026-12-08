@@ -1,11 +1,16 @@
 /**
  * useAsyncTroupePlaybackPcm.ts
  * Hook d'écoute transposée `troupeKey` non-bloquante en une seule passe TD-PSOLA/LPC via Web Worker DSP
- * (combinée à `vocalTuningCents` et Melodyne depuis `rawPCM` intact, sans double passe) (< 85 lignes).
+ * avec signature par valeur pour éviter toute relance Worker sur changement de référence d'objet.
  */
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import type { PitchCurvePoint, VocalStepData, MelodyneRegion } from '../types/vocalPack.types';
 import { sanitizeVocalTuningCents } from '../utils/projectExtractionOptions';
+import {
+  EMPTY_MELODYNE_REGIONS,
+  buildMelodyneRenderSignature,
+  hasActiveMelodyneRenderWork,
+} from '../utils/melodyneRenderSignature';
 import { peekCachedTroupePCM, storeCachedTroupePCM } from '../audio/formantPreservingPitchShifter';
 import { renderVoiceDspInWorker, subscribeVocalDspBusy, isVocalDspCancelled } from '../workers/vocalDspWorkerClient';
 
@@ -21,6 +26,8 @@ export interface TroupePlaybackSinglePassOptions {
   referencePitchHz?: number;
 }
 
+const EMPTY_STEPS: VocalStepData[] = [];
+
 export function useAsyncTroupePlaybackPcm(
   patternId: string,
   activePCM: Float32Array,
@@ -31,68 +38,130 @@ export function useAsyncTroupePlaybackPcm(
 ): { playbackPCM: Float32Array; isDspBusy: boolean } {
   const [isDspBusy, setIsDspBusy] = useState(false);
   const cents = sanitizeVocalTuningCents(singlePassOpts?.vocalTuningCents);
-  const hasMelodyneEdits = Boolean(
-    singlePassOpts?.regions?.some((r) => (r.pitchCenterPct ?? 0) > 0 || (r.driftCorrectionPct ?? 0) > 0 || (r.flattenPct ?? 0) > 0) ||
-    singlePassOpts?.allSteps?.some((s) => s.active && s.note !== '───' && (s.melodynePullPct ?? 0) > 0)
-  );
-  const useSinglePass = Boolean(singlePassOpts?.rawPCM?.length && (Math.abs(cents) >= 3 || hasMelodyneEdits));
+  const steps = singlePassOpts?.allSteps ?? EMPTY_STEPS;
+  const regions = singlePassOpts?.regions ?? EMPTY_MELODYNE_REGIONS;
+  const rawPcmLen = singlePassOpts?.rawPCM?.length ?? 0;
 
-  const renderKey = `${patternId}|${sampleRate}|${transpositionSemitones}|${useSinglePass ? 1 : 0}|${cents}|${activePCM.length}|${singlePassOpts?.rawPCM?.length ?? 0}`;
+  const useSinglePass = Boolean(
+    rawPcmLen > 0 && hasActiveMelodyneRenderWork(cents, regions, steps)
+  );
+
+  const renderKey = useMemo(() => {
+    const spSig = buildMelodyneRenderSignature({
+      patternId,
+      rawPcmLength: rawPcmLen,
+      sampleRate,
+      vocalTuningCents: cents,
+      transpositionSemitones,
+      referencePitchHz: singlePassOpts?.referencePitchHz,
+      tGridStart: singlePassOpts?.tGridStart,
+      gridDur: singlePassOpts?.gridDur,
+      totalDurationSec: singlePassOpts?.totalDurationSec,
+      regions,
+      allSteps: steps,
+    });
+    return `${useSinglePass ? 1 : 0}|${activePCM.length}|${spSig}`;
+  }, [
+    patternId,
+    rawPcmLen,
+    sampleRate,
+    cents,
+    transpositionSemitones,
+    singlePassOpts?.referencePitchHz,
+    singlePassOpts?.tGridStart,
+    singlePassOpts?.gridDur,
+    singlePassOpts?.totalDurationSec,
+    regions,
+    steps,
+    useSinglePass,
+    activePCM.length,
+  ]);
+
   const [shiftedResult, setShiftedResult] = useState<{ key: string; pcm: Float32Array } | null>(null);
+  const lastRenderedKeyRef = useRef<string | null>(null);
+  const inFlightKeyRef = useRef<string | null>(null);
+  const latestRef = useRef({ activePCM, singlePassOpts });
+  useEffect(() => {
+    latestRef.current = { activePCM, singlePassOpts };
+  });
 
   useEffect(() => subscribeVocalDspBusy((count) => setIsDspBusy(count > 0)), []);
 
   useEffect(() => {
-    if (listenTarget !== 'troupe' || transpositionSemitones === 0 || !activePCM?.length) {
+    const snap = latestRef.current;
+    if (listenTarget !== 'troupe' || transpositionSemitones === 0 || !snap.activePCM?.length) {
       return;
     }
-    if (!useSinglePass && peekCachedTroupePCM(activePCM, sampleRate, transpositionSemitones)) {
+    if (!useSinglePass && peekCachedTroupePCM(snap.activePCM, sampleRate, transpositionSemitones)) {
+      lastRenderedKeyRef.current = renderKey;
       return;
     }
+    if (lastRenderedKeyRef.current === renderKey || inFlightKeyRef.current === renderKey) {
+      return;
+    }
+
     let cancelled = false;
-    const req = useSinglePass && singlePassOpts?.rawPCM
-      ? {
-          mode: 'melodyne_and_shift' as const,
-          pcm: singlePassOpts.rawPCM,
-          sampleRate,
-          totalDurationSec: singlePassOpts.totalDurationSec,
-          rawPitchCurve: singlePassOpts.rawPitchCurve,
-          allSteps: singlePassOpts.allSteps,
-          regions: singlePassOpts.regions,
-          tGridStart: singlePassOpts.tGridStart,
-          gridDur: singlePassOpts.gridDur,
-          shiftSemitones: transpositionSemitones,
-          vocalTuningCents: cents,
-          referencePitchHz: singlePassOpts.referencePitchHz,
-        }
-      : {
-          mode: 'formant_shift' as const,
-          pcm: activePCM,
-          sampleRate,
-          shiftSemitones: transpositionSemitones,
-        };
+    inFlightKeyRef.current = renderKey;
+
+    const opts = snap.singlePassOpts;
+    const req =
+      useSinglePass && opts?.rawPCM
+        ? {
+            mode: 'melodyne_and_shift' as const,
+            pcm: opts.rawPCM,
+            sampleRate,
+            totalDurationSec: opts.totalDurationSec,
+            rawPitchCurve: opts.rawPitchCurve,
+            allSteps: opts.allSteps,
+            regions: opts.regions,
+            tGridStart: opts.tGridStart,
+            gridDur: opts.gridDur,
+            shiftSemitones: transpositionSemitones,
+            vocalTuningCents: cents,
+            referencePitchHz: opts.referencePitchHz,
+          }
+        : {
+            mode: 'formant_shift' as const,
+            pcm: snap.activePCM,
+            sampleRate,
+            shiftSemitones: transpositionSemitones,
+          };
 
     renderVoiceDspInWorker(req, { dedupeKey: `troupe_preview_${patternId}` })
       .then((res) => {
         if (cancelled) return;
-        if (!useSinglePass) storeCachedTroupePCM(activePCM, sampleRate, transpositionSemitones, res.processedPCM);
+        lastRenderedKeyRef.current = renderKey;
+        if (inFlightKeyRef.current === renderKey) {
+          inFlightKeyRef.current = null;
+        }
+        if (!useSinglePass) {
+          storeCachedTroupePCM(snap.activePCM, sampleRate, transpositionSemitones, res.processedPCM);
+        }
         setShiftedResult({ key: renderKey, pcm: res.processedPCM });
       })
       .catch((err) => {
-        if (!isVocalDspCancelled(err)) console.warn('[useAsyncTroupePlaybackPcm] Worker error:', err);
+        if (inFlightKeyRef.current === renderKey) {
+          inFlightKeyRef.current = null;
+        }
+        if (!isVocalDspCancelled(err)) {
+          console.warn('[useAsyncTroupePlaybackPcm] Worker error:', err);
+        }
       });
-    return () => { cancelled = true; };
-  }, [
-    renderKey, patternId, activePCM, sampleRate, listenTarget, transpositionSemitones, useSinglePass, cents,
-    singlePassOpts?.rawPCM, singlePassOpts?.totalDurationSec, singlePassOpts?.rawPitchCurve,
-    singlePassOpts?.allSteps, singlePassOpts?.regions, singlePassOpts?.tGridStart,
-    singlePassOpts?.gridDur, singlePassOpts?.referencePitchHz,
-  ]);
+
+    return () => {
+      cancelled = true;
+      if (inFlightKeyRef.current === renderKey) {
+        inFlightKeyRef.current = null;
+      }
+    };
+  }, [renderKey, patternId, sampleRate, listenTarget, transpositionSemitones, useSinglePass, cents]);
 
   const matchedShifted = shiftedResult?.key === renderKey ? shiftedResult.pcm : null;
   const playbackPCM =
     listenTarget === 'troupe' && transpositionSemitones !== 0
-      ? (matchedShifted ?? (!useSinglePass ? peekCachedTroupePCM(activePCM, sampleRate, transpositionSemitones) : null) ?? activePCM)
+      ? (matchedShifted ??
+          (!useSinglePass ? peekCachedTroupePCM(activePCM, sampleRate, transpositionSemitones) : null) ??
+          activePCM)
       : activePCM;
 
   return { playbackPCM, isDspBusy };

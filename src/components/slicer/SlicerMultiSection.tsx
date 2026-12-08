@@ -41,14 +41,23 @@ export const SlicerMultiSection: React.FC<SlicerMultiSectionProps> = ({
   const [gridOffsetSec, setGridOffsetSec] = useState(initialGridOffsetSec ?? 0.1), [cascadeMove, setCascadeMove] = useState(true);
   const [gapMode, setGapMode] = useState<SlicerGapMode>('with_gaps'), [isSyncing, setIsSyncing] = useState(false);
   const [slicerBpm, setSlicerBpm] = useState(project.bpm || 88);
+  const [prevInitOff, setPrevInitOff] = useState(initialGridOffsetSec);
+  const [prevProjBpm, setPrevProjBpm] = useState(project.bpm);
+  if (typeof initialGridOffsetSec === 'number' && initialGridOffsetSec !== prevInitOff) {
+    setPrevInitOff(initialGridOffsetSec);
+    setGridOffsetSec(initialGridOffsetSec);
+  }
+  if (project.bpm && project.bpm !== prevProjBpm) {
+    setPrevProjBpm(project.bpm);
+    setSlicerBpm(project.bpm);
+  }
   const bpm = slicerBpm, beatDur = 60 / bpm, measureDur = beatDur * 4;
-  useEffect(() => { if (typeof initialGridOffsetSec === 'number') setGridOffsetSec(initialGridOffsetSec); }, [initialGridOffsetSec]);
   useEffect(() => {
-    if (project.bpm && project.bpm !== slicerBpm) { setSlicerBpm(project.bpm); if (metronomeActive) engine.setMetronome(true, project.bpm, gridOffsetSec); }
-  }, [project.bpm, slicerBpm, metronomeActive, engine, gridOffsetSec]);
+    if (metronomeActive) engine.setMetronome(true, slicerBpm, gridOffsetSec);
+  }, [slicerBpm, metronomeActive, engine, gridOffsetSec]);
   const applyAlignment = useCallback((mode: SlicerGapMode, customOffset?: number) => {
     const detected = detectVocalPhrases(audio.pcm, audio.sampleRate);
-    const effOff = typeof customOffset === 'number' ? customOffset : calculateInitialMasterGridOffsetSec(patterns, defaultRole, bpm, detected, project.slots);
+    const effOff = typeof customOffset === 'number' ? customOffset : calculateInitialMasterGridOffsetSec(patterns, defaultRole, bpm, detected, project.slots, 4, audio.pcm, audio.sampleRate, mode);
     setGridOffsetSec(effOff);
     onSegmentsChange(buildOrganizadorSlices(patterns, defaultRole, bpm, detected, effOff, project.slots, audio.pcm, audio.sampleRate, mode), effOff);
   }, [patterns, defaultRole, bpm, audio, project.slots, onSegmentsChange]);
@@ -61,7 +70,7 @@ export const SlicerMultiSection: React.FC<SlicerMultiSectionProps> = ({
       if (res) {
         const freshBpm = res.updatedProject.bpm || 88;
         const detected = detectVocalPhrases(audio.pcm, audio.sampleRate);
-        const autoOff = calculateInitialMasterGridOffsetSec(res.updatedProject.patterns, defaultRole, freshBpm, detected, res.updatedProject.slots);
+        const autoOff = calculateInitialMasterGridOffsetSec(res.updatedProject.patterns, defaultRole, freshBpm, detected, res.updatedProject.slots, 4, audio.pcm, audio.sampleRate, gapMode);
         setSlicerBpm(freshBpm); setGridOffsetSec(autoOff); if (metronomeActive) engine.setMetronome(true, freshBpm, autoOff);
         onProjectUpdate?.(res.updatedProject);
         onSegmentsChange(buildOrganizadorSlices(res.updatedProject.patterns, defaultRole, freshBpm, detected, autoOff, res.updatedProject.slots, audio.pcm, audio.sampleRate, gapMode), autoOff);
@@ -102,7 +111,7 @@ export const SlicerMultiSection: React.FC<SlicerMultiSectionProps> = ({
         canUndo={canUndo} canRedo={canRedo} undoCount={undoCount} redoCount={redoCount} onUndo={onUndo} onRedo={onRedo}
         onSelectRoleSession={onSelectRoleSession} onLoadRoleFile={onLoadRoleFile} onCloseModal={onCloseModal}
         onToggleMetronome={() => { const n = !metronomeActive; setMetronomeActive(n); engine.setMetronome(n, bpm, gridOffsetSec); }}
-        onBpmChange={(nb) => { const det = detectVocalPhrases(audio.pcm, audio.sampleRate), off = calculateInitialMasterGridOffsetSec(patterns, defaultRole, nb, det, project.slots); setSlicerBpm(nb); setGridOffsetSec(off); if (metronomeActive) engine.setMetronome(true, nb, off); onSegmentsChange(buildOrganizadorSlices(patterns, defaultRole, nb, det, off, project.slots, audio.pcm, audio.sampleRate, gapMode), off); onProjectUpdate?.({ ...project, bpm: nb, toadaMeta: project.toadaMeta ? { ...project.toadaMeta, bpmDefaut: nb } : project.toadaMeta, patterns: (project.patterns || []).map((p) => ({ ...p, bpm: nb, baseBpm: nb })) }); }}
+        onBpmChange={(nb) => { const det = detectVocalPhrases(audio.pcm, audio.sampleRate), off = calculateInitialMasterGridOffsetSec(patterns, defaultRole, nb, det, project.slots, 4, audio.pcm, audio.sampleRate, gapMode); setSlicerBpm(nb); setGridOffsetSec(off); if (metronomeActive) engine.setMetronome(true, nb, off); onSegmentsChange(buildOrganizadorSlices(patterns, defaultRole, nb, det, off, project.slots, audio.pcm, audio.sampleRate, gapMode), off); onProjectUpdate?.({ ...project, bpm: nb, toadaMeta: project.toadaMeta ? { ...project.toadaMeta, bpmDefaut: nb } : project.toadaMeta, patterns: (project.patterns || []).map((p) => ({ ...p, bpm: nb, baseBpm: nb })) }); }}
         onNudgeOffset={(d) => { const nextOff = Math.max(0, Math.round((gridOffsetSec + d) * 100) / 100); applyAlignment(gapMode, nextOff); }} onToggleCascade={() => setCascadeMove((v) => !v)}
         onAlignOrganizador={() => applyAlignment(gapMode)} onSyncOrganizador={handleSyncOrganizador}
         onDetectSilences={() => onSegmentsChange(buildDetectedRmsSlices(audio, patterns, defaultRole, bpm, gridOffsetSec), gridOffsetSec)}

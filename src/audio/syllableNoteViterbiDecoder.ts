@@ -1,18 +1,21 @@
 /**
  * syllableNoteViterbiDecoder.ts
  * Étage 4 : Décodage conjoint des N notes façon *Tony* (Viterbi au niveau Syllabe + Noyau
- * psychoacoustique Prosogram `sigma = 0.18 st` démodulé du vibrato + Prieur doux de Gamme Active
- * + Cohérence d'ambitus anti-octave + Doute strict ratio < 0.68).
+ * psychoacoustique Prosogram `sigma = 0.18 st` démodulé du vibrato + Prieur de Gamme Active
+ * + Cohérence d'ambitus anti-octave + Doute strict limité à 3 cas musicaux réels).
  */
 import type { PitchCurvePoint, DoubtReason } from '../types/vocalPack.types';
 import type { AlignedSyllableWindow } from './syllableVocalDtwAligner';
 import {
+  PROSOGRAM_INTONATION_TWO_SIGMA_SQ,
   integrateProsogramNucleus,
   prepareProsogramCurve,
   type ProsogramNucleusEstimate,
   type ProsogramPreparedCurve,
 } from './prosogramPitchIntegrator';
 import { UNCERTAIN_PROB_RATIO_THRESHOLD } from './vowelCorePitchEstimator';
+
+const SCALE_PRIOR_LOG_BONUS = 1.75;
 
 export interface DecodedSyllableNote {
   chosenMidi: number;
@@ -29,6 +32,28 @@ function transitionLogScore(prevMidi: number, nextMidi: number): number {
   if (diff <= 9) return -0.16 - 0.06 * (diff - 4);
   if (diff >= 11) return -2.65 - 0.25 * (diff - 11);
   return -0.60;
+}
+
+function findNearestScaleCandidate(
+  targetFloat: number,
+  excludeMidi: number,
+  minMidi: number,
+  maxMidi: number,
+  inScale: (m: number) => boolean
+): number | null {
+  let best: number | null = null;
+  let bestDist = Infinity;
+  const lo = Math.max(minMidi, excludeMidi - 3);
+  const hi = Math.min(maxMidi, excludeMidi + 3);
+  for (let c = lo; c <= hi; c++) {
+    if (c === excludeMidi || !inScale(c)) continue;
+    const dist = Math.abs(targetFloat - c);
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = c;
+    }
+  }
+  return best;
 }
 
 export function decodeSyllableNotesViterbi(params: {
@@ -84,29 +109,45 @@ export function decodeSyllableNotesViterbi(params: {
         perceivedMidiFloat: fb,
         calibratedMidiFloat: fb,
         avgConfidence: 0.2,
+        twoSigmaSq: PROSOGRAM_INTONATION_TWO_SIGMA_SQ,
+        frankChromatic: false,
         cands: [fb],
-        rawLikes: new Map([[fb, 1]]),
         logEmits: [-0.5],
       };
     }
 
     const mCal = est.calibratedMidiFloat;
+    let weightedVar = 0;
+    for (let i = 0; i < est.frameDemodMidis.length; i++) {
+      const d = Math.min(1.5, Math.abs((est.frameDemodMidis[i] - tuningOffset) - mCal));
+      weightedVar += est.frameWeights[i] * d * d;
+    }
+    const twoSigmaSq = PROSOGRAM_INTONATION_TWO_SIGMA_SQ + 0.35 * Math.min(0.45, weightedVar);
+
     const center = Math.max(minMidi, Math.min(maxMidi, Math.round(mCal)));
     const candSet = new Set<number>();
     for (let m = Math.max(minMidi, center - 3); m <= Math.min(maxMidi, center + 3); m++) candSet.add(m);
     const cands = Array.from(candSet).sort((a, b) => a - b);
+
+    const frankChromatic =
+      hasScale &&
+      !inScale(center) &&
+      Math.abs(mCal - center) <= 0.12 &&
+      est.durationSec >= 0.085 &&
+      est.avgConfidence >= 0.45;
+
     const rawLikes = new Map<number, number>();
     let sumL = 0;
     for (const m of cands) {
-      const baseL = est.semitoneLikelihood(m, tuningOffset);
+      const scaleFactor = hasScale && !frankChromatic && inScale(m) ? Math.exp(SCALE_PRIOR_LOG_BONUS) : 1;
+      const diff = mCal - m;
+      const baseL = Math.exp(-(diff * diff) / twoSigmaSq) * scaleFactor;
       rawLikes.set(m, baseL);
       sumL += baseL;
     }
 
-    const frankChromatic = !inScale(center) && Math.abs(mCal - center) < 0.20 && est.voicedCount >= 3 && est.avgConfidence >= 0.30;
     const logEmits = cands.map((m) => {
-      let score = Math.log(Math.max(1e-6, (rawLikes.get(m) ?? 0) / Math.max(1e-9, sumL)));
-      if (hasScale && !frankChromatic && inScale(m)) score += 0.62;
+      let score = Math.log(Math.max(1e-9, (rawLikes.get(m) ?? 0) / Math.max(1e-12, sumL)));
       const ambDev = Math.abs(m - phraseAnchor);
       if (ambDev > 8.5) score -= (ambDev - 8.5) * 0.22;
       return score;
@@ -117,8 +158,9 @@ export function decodeSyllableNotesViterbi(params: {
       perceivedMidiFloat: est.perceivedMidiFloat,
       calibratedMidiFloat: mCal,
       avgConfidence: est.avgConfidence,
+      twoSigmaSq,
+      frankChromatic,
       cands,
-      rawLikes,
       logEmits,
     };
   });
@@ -176,7 +218,19 @@ export function decodeSyllableNotesViterbi(params: {
     const acousticMidi = Math.max(minMidi, Math.min(maxMidi, Math.round(mCal)));
     const stepDir: 1 | -1 = mCal >= chosenMidi ? 1 : -1;
     const est = estList[k]!;
-    const pulledOffAcoustic = hasScale && chosenMidi !== acousticMidi;
+    const evalPosteriorLike = (m: number): number => {
+      const scaleFactor = hasScale && !em.frankChromatic && inScale(m) ? Math.exp(SCALE_PRIOR_LOG_BONUS) : 1;
+      const diff = mCal - m;
+      return Math.exp(-(diff * diff) / em.twoSigmaSq) * scaleFactor;
+    };
+
+    const isCrispChromaticOut =
+      hasScale &&
+      !inScale(acousticMidi) &&
+      chosenMidi !== acousticMidi &&
+      Math.abs(mCal - acousticMidi) <= 0.22 &&
+      est.durationSec >= 0.085 &&
+      est.avgConfidence >= 0.45;
     const frankOutOfScale = hasScale && !inScale(chosenMidi);
 
     let altMidi = Math.max(minMidi, Math.min(maxMidi, chosenMidi + stepDir));
@@ -184,27 +238,28 @@ export function decodeSyllableNotesViterbi(params: {
     let doubtReason: DoubtReason | undefined;
     let certaintyRatio = 1;
 
-    if (pulledOffAcoustic) {
+    if (isCrispChromaticOut) {
       altMidi = acousticMidi;
       isUncertain = true;
       doubtReason = 'out_of_scale';
-      const lChosen = em.rawLikes.get(chosenMidi) ?? est.semitoneLikelihood(chosenMidi, tuningOffset);
-      const lAlt = em.rawLikes.get(altMidi) ?? est.semitoneLikelihood(altMidi, tuningOffset);
+      const lChosen = evalPosteriorLike(chosenMidi);
+      const lAlt = evalPosteriorLike(altMidi);
       certaintyRatio = lChosen / Math.max(1e-9, lChosen + lAlt);
     } else if (frankOutOfScale) {
-      const scaleNeighbor = [chosenMidi + stepDir, chosenMidi - stepDir, chosenMidi + 2 * stepDir, chosenMidi - 2 * stepDir]
-        .find((c) => c >= minMidi && c <= maxMidi && inScale(c));
-      altMidi = scaleNeighbor ?? altMidi;
+      altMidi = findNearestScaleCandidate(mCal, chosenMidi, minMidi, maxMidi, inScale) ?? altMidi;
       isUncertain = true;
       doubtReason = 'out_of_scale';
-      const lChosen = em.rawLikes.get(chosenMidi) ?? est.semitoneLikelihood(chosenMidi, tuningOffset);
-      const lAlt = em.rawLikes.get(altMidi) ?? est.semitoneLikelihood(altMidi, tuningOffset);
+      const lChosen = evalPosteriorLike(chosenMidi);
+      const lAlt = evalPosteriorLike(altMidi);
       certaintyRatio = lChosen / Math.max(1e-9, lChosen + lAlt);
     } else {
-      const lChosen = em.rawLikes.get(chosenMidi) ?? est.semitoneLikelihood(chosenMidi, tuningOffset);
-      const lAlt = em.rawLikes.get(altMidi) ?? est.semitoneLikelihood(altMidi, tuningOffset);
+      if (hasScale) {
+        altMidi = findNearestScaleCandidate(mCal, chosenMidi, minMidi, maxMidi, inScale) ?? altMidi;
+      }
+      const lChosen = evalPosteriorLike(chosenMidi);
+      const lAlt = evalPosteriorLike(altMidi);
       certaintyRatio = lChosen / Math.max(1e-9, lChosen + lAlt);
-      isUncertain = certaintyRatio < UNCERTAIN_PROB_RATIO_THRESHOLD;
+      isUncertain = certaintyRatio < UNCERTAIN_PROB_RATIO_THRESHOLD && Math.abs(mCal - chosenMidi) > 0.36;
       doubtReason = isUncertain ? 'between_notes' : undefined;
     }
 

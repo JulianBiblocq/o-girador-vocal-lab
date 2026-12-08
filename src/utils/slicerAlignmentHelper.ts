@@ -8,6 +8,10 @@ import type { SliceSegment } from '../types/slicerSegments.types';
 import { resolveFreshTimeAnchors, computeMeasuresCountFromAnchors } from './timeAnchorParser';
 import { computePatternVocalOffsetsBeats } from './subbeatAnchorHelper';
 import { findOptimalAcousticCutSec, findOptimalMasterGridOffsetSec, findVocalTailExtinctionSec } from './slicerBoundaryOptimizer';
+import {
+  computeGapMeasuresInSlots,
+  refineMasterT1ByMultiPhrasePCenter,
+} from './slicerMasterT1Refiner';
 export { findOptimalAcousticCutSec, findOptimalMasterGridOffsetSec, findVocalTailExtinctionSec };
 export type SlicerGapMode = 'with_gaps' | 'chained';
 function windowRms(pcm: Float32Array, sampleRate: number, t0: number, t1: number): number {
@@ -65,41 +69,43 @@ export function mergeAdjacentSliceSegments(segA: SliceSegment, segB: SliceSegmen
   return { ...segA, startSec, endSec, metricT1Sec, measuresCount };
 }
 
-function resolvePatMeasures(pat: VocalPatternItem | undefined): number {
-  if (!pat) return 0;
-  const anchors = resolveFreshTimeAnchors(pat.rawLineCode, pat.timeAnchors, 4, pat.hasAnacrusis === false, pat.assignedLyricsText);
-  const isThetic = Boolean(anchors?.length && anchors[0].beat === 1 && anchors[0].measureOffset === 0);
-  return computeMeasuresCountFromAnchors(anchors, isThetic ? false : pat.hasAnacrusis !== false, pat.measuresCount ?? 1);
-}
-
-function computeGapMeasuresInSlots(slots: ToadaArrangementSlot[] | undefined, allPatterns: VocalPatternItem[], prevPatId: string | null, curPatId: string): number {
-  if (!slots || slots.length === 0) return 0;
-  const i1 = prevPatId ? slots.findIndex((s) => s.puxadorPatternId === prevPatId || s.coroPatternId === prevPatId) : -1;
-  const i2 = slots.findIndex((s, idx) => idx > i1 && (s.puxadorPatternId === curPatId || s.coroPatternId === curPatId));
-  if (i2 < 0) return 0;
-  let gapM = 0;
-  for (let k = i1 + 1; k < i2; k++) {
-    const pux = slots[k].puxadorPatternId ? allPatterns.find((p) => p.id === slots[k].puxadorPatternId) : undefined;
-    const cor = slots[k].coroPatternId ? allPatterns.find((p) => p.id === slots[k].coroPatternId) : undefined;
-    gapM += Math.max(resolvePatMeasures(pux), resolvePatMeasures(cor), pux || cor ? 1 : Math.max(1, Math.min(8, slots[k].advanceMeasures ?? 1)));
-  }
-  return gapM;
-}
-
-export function calculateInitialMasterGridOffsetSec(patterns: VocalPatternItem[], defaultRole: VocalRole, bpm: number, detected: SliceSegment[], slots?: ToadaArrangementSlot[], beatsPerMeasure = 4): number {
+export function calculateInitialMasterGridOffsetSec(
+  patterns: VocalPatternItem[],
+  defaultRole: VocalRole,
+  bpm: number,
+  detected: SliceSegment[],
+  slots?: ToadaArrangementSlot[],
+  beatsPerMeasure = 4,
+  pcm?: Float32Array | null,
+  sampleRate = 44100,
+  gapMode: SlicerGapMode = 'with_gaps'
+): number {
   const beatDur = 60 / (bpm || 88), rolePats = patterns.filter((p) => p.role === (defaultRole === 'coro' ? 'coro' : 'puxador')), targetList = rolePats.length > 0 ? rolePats : patterns;
   if (targetList.length === 0 || !detected || detected.length === 0) return 0.1;
   const firstPat = targetList[0], anchors = resolveFreshTimeAnchors(firstPat.rawLineCode, firstPat.timeAnchors, beatsPerMeasure, firstPat.hasAnacrusis === false, firstPat.assignedLyricsText);
   const isThetic = Boolean(anchors?.length && anchors[0].beat === 1 && anchors[0].measureOffset === 0), hasAna = isThetic ? false : firstPat.hasAnacrusis !== false;
   const { firstVocalOffsetBeats } = computePatternVocalOffsetsBeats(anchors, hasAna, beatsPerMeasure, computeMeasuresCountFromAnchors(anchors, hasAna, firstPat.measuresCount ?? 1));
   const initialGapMeasures = computeGapMeasuresInSlots(slots, patterns, null, firstPat.id), firstAudioOnsetSec = detected[0].onsetSec ?? detected[0].startSec ?? 0.8;
-  return Math.round(Math.max(0, firstAudioOnsetSec - (initialGapMeasures * beatsPerMeasure + firstVocalOffsetBeats) * beatDur) * 100) / 100;
+  const rawOffsetSec = Math.round(Math.max(0, firstAudioOnsetSec - (initialGapMeasures * beatsPerMeasure + firstVocalOffsetBeats) * beatDur) * 100) / 100;
+  if (pcm && pcm.length > 0 && sampleRate > 0 && gapMode === 'with_gaps') {
+    return refineMasterT1ByMultiPhrasePCenter({
+      pcm,
+      sampleRate,
+      initialOffsetSec: rawOffsetSec,
+      patterns,
+      defaultRole,
+      bpm,
+      slots,
+      beatsPerMeasure,
+    });
+  }
+  return rawOffsetSec;
 }
 export function buildOrganizadorSlices(
   patterns: VocalPatternItem[], defaultRole: VocalRole, bpm: number, detected: SliceSegment[],
   gridOffsetSec?: number, slots?: ToadaArrangementSlot[], pcm?: Float32Array | null, sampleRate = 44100, gapMode: SlicerGapMode = 'with_gaps'
 ): SliceSegment[] {
-  const effGridOffset = typeof gridOffsetSec === 'number' ? gridOffsetSec : calculateInitialMasterGridOffsetSec(patterns, defaultRole, bpm, detected, slots, 4);
+  const effGridOffset = typeof gridOffsetSec === 'number' ? gridOffsetSec : calculateInitialMasterGridOffsetSec(patterns, defaultRole, bpm, detected, slots, 4, pcm, sampleRate, gapMode);
   const beatDur = 60 / (bpm || 88), measureDur = beatDur * 4, maxDurSec = pcm && sampleRate > 0 ? Math.round((pcm.length / sampleRate) * 100) / 100 : Infinity;
   const rolePats = patterns.filter((p) => p.role === (defaultRole === 'coro' ? 'coro' : 'puxador')), targetList = rolePats.length > 0 ? rolePats : patterns;
   if (targetList.length === 0) return [];

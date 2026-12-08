@@ -130,3 +130,27 @@ export function measureMeanCentsErrorOnNotes(
   });
   return count > 0 ? errSum / count : Infinity;
 }
+
+export function buildViRaDoFlapTake(): {
+  pcm: Float32Array;
+  steps: VocalStepData[];
+  beatDur: number;
+  t1: number;
+} {
+  const bpm = 88;
+  const beatDur = 60 / bpm;
+  const stepDur = beatDur / 4;
+  const t1 = 0.15;
+  const totalSec = t1 + 3 * beatDur + 0.35;
+  const pcm = new Float32Array(Math.ceil(totalSec * SR));
+  // `vi` (F3=53) en 4e double-croche de M1•T4 -> `/ɾ/` battu sans coupure sourde -> `ra` (A3=57) en M2•T1 -> `do` (E3=52)
+  synthHumanVowel(pcm, { startSec: t1 + 3 * stepDur, endSec: t1 + 4 * stepDur - 0.004, f0Hz: midiToFrequency(53), amp: 0.24 });
+  synthHumanVowel(pcm, { startSec: t1 + 4 * stepDur, endSec: t1 + 6 * stepDur - 0.015, f0Hz: midiToFrequency(57), amp: 0.25 });
+  synthHumanVowel(pcm, { startSec: t1 + 6 * stepDur, endSec: t1 + 8 * stepDur, f0Hz: midiToFrequency(52.25), amp: 0.22 });
+
+  const steps = Array.from({ length: 12 }, (_, idx) => makeBenchmarkStep(idx, false, '', 0, '', stepDur));
+  steps[3] = makeBenchmarkStep(3, true, 'vi ', 53, 'F3', stepDur);
+  steps[4] = makeBenchmarkStep(4, true, 'ra', 53, 'F3', stepDur);
+  steps[6] = makeBenchmarkStep(6, true, 'do', 52, 'E3', stepDur);
+  return { pcm, steps, beatDur, t1 };
+}

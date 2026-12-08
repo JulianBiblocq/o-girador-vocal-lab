@@ -38,7 +38,7 @@ export const MasterTakeSlicerModal: React.FC<SlicerModalProps> = ({ isOpen, onCl
 
   const loadAudioWithAutoSlices = useCallback((aud: DecodedAudioResult, targetRole: VocalRole) => {
     setActiveRole(targetRole); setPostAssignBanner(null); setAudio(aud); single.resetForLoadedAudio(aud, targetRole);
-    const detected = detectVocalPhrases(aud.pcm, aud.sampleRate), autoOff = calculateInitialMasterGridOffsetSec(project.patterns, targetRole, project.bpm || 88, detected, project.slots);
+    const detected = detectVocalPhrases(aud.pcm, aud.sampleRate), autoOff = calculateInitialMasterGridOffsetSec(project.patterns, targetRole, project.bpm || 88, detected, project.slots, 4, aud.pcm, aud.sampleRate, 'with_gaps');
     const nextSegs = buildOrganizadorSlices(project.patterns, targetRole, project.bpm || 88, detected, autoOff, project.slots, aud.pcm, aud.sampleRate);
     setGridOffsetSec(autoOff); resetSegments(nextSegs); setRoleSlicerSession(project.id, targetRole, { audio: aud, segments: nextSegs, gridOffsetSec: autoOff });
   }, [project.id, project.patterns, project.bpm, project.slots, resetSegments, single]);
@@ -69,11 +69,19 @@ export const MasterTakeSlicerModal: React.FC<SlicerModalProps> = ({ isOpen, onCl
   useEffect(() => {
     if (!isOpen) return;
     stopAllActiveAudioEngines('slicer-player');
-    if (initialAudio && (!audio || audio.pcm !== initialAudio.pcm)) { loadAudioWithAutoSlices(initialAudio, defaultRole); return; }
-    if (!audio) {
-      const saved = getRoleSlicerSession(project.id, activeRole) ?? getRoleSlicerSession(project.id, defaultRole);
-      if (saved) { setAudio(saved.audio); resetSegments(saved.segments); setGridOffsetSec(saved.gridOffsetSec); }
-    }
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      if (initialAudio && (!audio || audio.pcm !== initialAudio.pcm)) {
+        loadAudioWithAutoSlices(initialAudio, defaultRole);
+        return;
+      }
+      if (!audio) {
+        const saved = getRoleSlicerSession(project.id, activeRole) ?? getRoleSlicerSession(project.id, defaultRole);
+        if (saved) { setAudio(saved.audio); resetSegments(saved.segments); setGridOffsetSec(saved.gridOffsetSec); }
+      }
+    });
+    return () => { cancelled = true; };
   }, [isOpen, initialAudio, audio, activeRole, defaultRole, project.id, loadAudioWithAutoSlices, resetSegments]);
   useEffect(() => () => { engine.stop(); }, [engine]);
 
