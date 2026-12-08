@@ -29,7 +29,7 @@ export const ToadaProjectProvider: React.FC<{ children: React.ReactNode }> = ({ 
   } = useProjectHistory(createDefaultToadaProject);
   const [cueMode, setCueMode] = useState<string>('auto_previous');
 
-  useProjectAutoSave(project, resetHistory);
+  useProjectAutoSave(project, resetHistory, setProjectSilent);
   const patternIds = useMemo(() => project.patterns.map((p) => p.id), [project.patterns]);
   const { applyScope, setApplyScope, selectedPatternIds, toggleSelectPattern, selectAllPatterns, clearSelectedPatterns } = usePatternSelection(patternIds);
 
@@ -111,10 +111,10 @@ export const ToadaProjectProvider: React.FC<{ children: React.ReactNode }> = ({ 
     project, activePattern, activeVariant, cueMode, undo, redo, canUndo, canRedo, undoCount, redoCount, resetHistory,
     setActivePatternId, setActiveVariantKey, updateVariant, updatePatternAndVariant, ensureVariantExists,
     addPattern, updatePattern, removePattern, mirrorPatternToRole, injectPatternIntoTarget, unlinkPattern: handleUnlink,
-    loadProject: loadProjectWithHistory, addSlot, insertSlotAt, removeSlot, updateSlot, reorderSlots, setCueMode,
+    loadProject: loadProjectWithHistory, setProjectSilent, addSlot, insertSlotAt, removeSlot, updateSlot, reorderSlots, setCueMode,
     getPreviousConductorPattern, swapAllRoles, duplicateVariation, applyScope, setApplyScope, selectedPatternIds,
     toggleSelectPattern, selectAllPatterns, clearSelectedPatterns, ...batchActions,
-  }), [project, activePattern, activeVariant, cueMode, undo, redo, canUndo, canRedo, undoCount, redoCount, resetHistory, setActivePatternId, setActiveVariantKey, updateVariant, updatePatternAndVariant, ensureVariantExists, addPattern, updatePattern, removePattern, mirrorPatternToRole, injectPatternIntoTarget, handleUnlink, loadProjectWithHistory, addSlot, insertSlotAt, removeSlot, updateSlot, reorderSlots, getPreviousConductorPattern, swapAllRoles, duplicateVariation, applyScope, setApplyScope, selectedPatternIds, toggleSelectPattern, selectAllPatterns, clearSelectedPatterns, batchActions]);
+  }), [project, activePattern, activeVariant, cueMode, undo, redo, canUndo, canRedo, undoCount, redoCount, resetHistory, setActivePatternId, setActiveVariantKey, updateVariant, updatePatternAndVariant, ensureVariantExists, addPattern, updatePattern, removePattern, mirrorPatternToRole, injectPatternIntoTarget, handleUnlink, loadProjectWithHistory, setProjectSilent, addSlot, insertSlotAt, removeSlot, updateSlot, reorderSlots, getPreviousConductorPattern, swapAllRoles, duplicateVariation, applyScope, setApplyScope, selectedPatternIds, toggleSelectPattern, selectAllPatterns, clearSelectedPatterns, batchActions]);
 
   return <ToadaContext.Provider value={value}>{children}</ToadaContext.Provider>;
 };

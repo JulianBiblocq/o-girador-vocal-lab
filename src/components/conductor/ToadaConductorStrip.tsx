@@ -8,6 +8,7 @@ import { Layers } from 'lucide-react';
 import { useToadaProject } from '../../context/ToadaProjectContext';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { batchUpdateProjectBpm } from '../../utils/projectBatchOps';
+import { isProjectDrivenBySequenciador } from '../../utils/sequenciadorMasterLock';
 import { ToadaPlayerEngine } from './ToadaPlayerEngine';
 import { ConductorWaveformTimeline } from './ConductorWaveformTimeline';
 import { ConductorBackingAndLoopBar, type ConductorLoopRange } from './ConductorBackingAndLoopBar';
@@ -55,7 +56,8 @@ export const ToadaConductorStrip: React.FC<StripProps> = ({ outputDeviceId, isMa
         </span>
         <ConductorStripActions
           liveBpm={liveBpm} projectBpm={project.bpm || 88} isPlaying={isPlaying} onTogglePlay={handleTogglePlay}
-          onBpmChange={(nb) => { setLiveBpm(nb); player.setLiveBpm(nb); }} onApplyBpm={(nb) => loadProject(batchUpdateProjectBpm(project, 'all', [], nb))}
+          onBpmChange={(nb) => { setLiveBpm(nb); player.setLiveBpm(nb); }}
+          onApplyBpm={isProjectDrivenBySequenciador(project) ? undefined : (nb) => loadProject(batchUpdateProjectBpm(project, 'all', [], nb))}
           onAddBlock={() => void guarded(() => addSlot())} onAddPause={() => void guarded(() => addSlot(2))}
         />
       </div>

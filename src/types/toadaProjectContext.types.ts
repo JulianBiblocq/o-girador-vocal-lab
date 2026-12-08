@@ -1,3 +1,4 @@
+import type { Dispatch, SetStateAction } from 'react';
 import type {
   ToadaProject, VocalPatternItem, VocalRole, VocalAudioVariant, SequenciadorExportMode, PatternStepStatus,
 } from './toadaProject.types';
@@ -38,6 +39,7 @@ export interface ToadaProjectContextValue {
   injectPatternIntoTarget: (sourceId: string, targetId: string) => void;
   unlinkPattern: (patternId: string) => void;
   loadProject: (newProject: ToadaProject) => void;
+  setProjectSilent: Dispatch<SetStateAction<ToadaProject>>;
   addSlot: (advanceMeasures?: number) => void;
   insertSlotAt: (index: number, advanceMeasures?: number) => void;
   removeSlot: (slotId: string) => void;

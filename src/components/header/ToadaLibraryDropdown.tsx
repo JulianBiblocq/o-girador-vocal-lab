@@ -9,6 +9,7 @@ import { useVocalTransportStore } from '../../stores/useVocalTransportStore';
 import { listSavedToadas, loadToadaFromLibrary, deleteToadaFromLibrary, type SavedToadaSummary } from '../../utils/toadaLibraryStorage';
 import { createDefaultToadaProject } from '../../types/toadaProject.types';
 import { isLegacyDefaultToadaId, resolveCanonicalToadaPackId } from '../../utils/toadaPackIdResolver';
+import { scheduleSilentCloudMasterReconcile } from '../../services/cloudMasterSyncService';
 import { confirmAsync } from '../../stores/useCordelDialogStore';
 import { FolderKanban, ChevronDown, Plus, Scroll, Trash2 } from 'lucide-react';
 
@@ -18,7 +19,7 @@ interface Props {
 }
 
 export const ToadaLibraryDropdown: React.FC<Props> = ({ onOpenOrganizador, groupName }) => {
-  const { project, loadProject } = useToadaProject();
+  const { project, loadProject, setProjectSilent } = useToadaProject();
   const { t } = useLanguage();
   const viewRoleMode = useVocalTransportStore((s) => s.viewRoleMode);
   const [isOpen, setIsOpen] = useState(false);
@@ -66,7 +67,9 @@ export const ToadaLibraryDropdown: React.FC<Props> = ({ onOpenOrganizador, group
     if (loaded) {
       const upgraded = isLegacyDefaultToadaId(loaded.id) ? { ...loaded, id: resolveCanonicalToadaPackId(loaded) } : loaded;
       if (isLegacyDefaultToadaId(loaded.id)) void deleteToadaFromLibrary(id);
-      loadProject(upgraded); setIsOpen(false);
+      loadProject(upgraded);
+      scheduleSilentCloudMasterReconcile(upgraded, setProjectSilent);
+      setIsOpen(false);
     }
   };
 

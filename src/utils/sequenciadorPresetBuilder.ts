@@ -4,8 +4,8 @@
  * Garantit : 1) le maintien du BPM maître de Sequenciador, 2) la continuité du Baque sur totalMeasures,
  * et 3) la préservation stricte de `recordedBpm` sur chaque tranche audio (< 130 lignes).
  */
-import type { ToadaProject, VocalPatternItem } from '../types/toadaProject.types';
-import { resolvePatternRecordedBpm } from './patternAudioGeometry';
+import type { ToadaProject } from '../types/toadaProject.types';
+import { freezePatternRecordedBpm, hasPatternRecordedAudio } from './sequenciadorMasterLock';
 import { sanitizeVocalStepsInvariants } from './vocalStepInvariants';
 
 export interface SamambaiaMorceauSummary {
@@ -124,44 +124,13 @@ export function injectToadaPackIntoSequenciadorPreset(
   };
 }
 
-function hasPatternRecordedAudio(p: VocalPatternItem): boolean {
-  if (p.rawAudioSamples?.length || p.recordingResult?.pcm?.length) {
-    return true;
-  }
-  return Object.values(p.variants || {}).some((v) => Boolean(v?.recordingResult?.pcm?.length));
-}
-
 export function applySequenciadorBpmBackToProject(
   project: ToadaProject,
   sequenciadorBpm: number,
   linkedMorceauId: string
 ): ToadaProject {
   const targetBpm = Math.max(30, Math.round(Number(sequenciadorBpm || project.bpm || 88)));
-  const projectHasAudio = (project.patterns || []).some(hasPatternRecordedAudio);
-
-  if (projectHasAudio) {
-    return {
-      ...project,
-      sequenciadorSyncedAt: Date.now(),
-      toadaMeta: {
-        ...(project.toadaMeta || {}),
-        lienSequenceurId: linkedMorceauId,
-        repertoireId: project.toadaMeta?.repertoireId || linkedMorceauId,
-      },
-      patterns: project.patterns.map((p) => {
-        const hasAudio = hasPatternRecordedAudio(p);
-        if (!hasAudio) return p;
-        const physicalRecBpm = resolvePatternRecordedBpm(p, project.bpm || targetBpm);
-        return {
-          ...p,
-          recordedBpm: physicalRecBpm,
-          recordingResult: p.recordingResult
-            ? { ...p.recordingResult, recordedBpm: physicalRecBpm }
-            : p.recordingResult,
-        };
-      }),
-    };
-  }
+  const fallbackBpm = project.bpm || targetBpm;
 
   return {
     ...project,
@@ -173,10 +142,20 @@ export function applySequenciadorBpmBackToProject(
       lienSequenceurId: linkedMorceauId,
       repertoireId: project.toadaMeta?.repertoireId || linkedMorceauId,
     },
-    patterns: project.patterns.map((p) => ({
-      ...p,
-      bpm: targetBpm,
-      baseBpm: targetBpm,
-    })),
+    patterns: (project.patterns || []).map((p) => {
+      if (hasPatternRecordedAudio(p)) {
+        const frozen = freezePatternRecordedBpm(p, fallbackBpm);
+        return {
+          ...frozen,
+          bpm: targetBpm,
+          baseBpm: targetBpm,
+        };
+      }
+      return {
+        ...p,
+        bpm: targetBpm,
+        baseBpm: targetBpm,
+      };
+    }),
   };
 }

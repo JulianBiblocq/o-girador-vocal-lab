@@ -11,9 +11,9 @@ import { useAudioHardware } from '../../context/AudioHardwareContext';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { resolveProjectDualScale } from '../../utils/scaleTranspositionHelper';
 import { cleanHtmlText } from '../../utils/htmlLyricsHelper';
-import { resolvePatternAudioSource } from '../../utils/patternStatusHelper';
+import { resolvePatternPlaybackBuffer } from '../../utils/patternAudioGeometry';
 import { getOrComputeTroupeTransposedPCM } from '../../audio/formantPreservingPitchShifter';
-import { timeStretchConstantPitch } from '../../audio/wsolaTimeStretcher';
+import { computeStudentWsolaRatios, stretchPcmWsola } from '../../audio/wsolaTimeStretcher';
 import { getSharedAudioContext, registerAudioKillSwitch, stopAllActiveAudioEngines } from '../../audio/sharedAudioContext';
 import { CulturalInsightCard } from './CulturalInsightCard';
 import { StudentToadaQuizCard } from './StudentToadaQuizCard';
@@ -41,7 +41,7 @@ export const StudentToadaSheetPanel: React.FC = () => {
   const srcRef = useRef<AudioBufferSourceNode | null>(null);
 
   const dualScale = useMemo(() => resolveProjectDualScale(project, language), [project, language]);
-  const bpm = project.toadaMeta?.bpmDefaut || project.bpm || 88;
+  const bpm = project.bpm || project.toadaMeta?.bpmDefaut || 88;
   const measureSuffix = isBr ? 'C' : 'M';
 
   const stopPhrase = () => {
@@ -62,13 +62,17 @@ export const StudentToadaSheetPanel: React.FC = () => {
     const key = `${pat.id}_${speedRatio}`;
     if (playingKey === key) { stopPhrase(); return; }
     stopPhrase(); stopAllActiveAudioEngines('student-sheet-player');
-    const { pcm: basePcm, sampleRate } = resolvePatternAudioSource(pat, recordedSampleRate);
-    if (!basePcm || basePcm.length === 0) return;
-    const startIdx = Math.max(0, Math.floor((pat.trimStartSec || 0) * sampleRate));
-    const endIdx = pat.trimEndSec && pat.trimEndSec > (pat.trimStartSec || 0) ? Math.min(basePcm.length, Math.floor(pat.trimEndSec * sampleRate)) : basePcm.length;
+    const resolved = resolvePatternPlaybackBuffer(pat, bpm, { fallbackSampleRate: recordedSampleRate });
+    if (!resolved || resolved.pcm.length === 0) return;
+    const { pcm: basePcm, sampleRate, trimStartSec, trimEndSec, recordedBpm } = resolved;
+    const startIdx = Math.max(0, Math.floor(trimStartSec * sampleRate));
+    const endIdx = trimEndSec > trimStartSec ? Math.min(basePcm.length, Math.floor(trimEndSec * sampleRate)) : basePcm.length;
     const sliced = basePcm.subarray(startIdx, Math.max(startIdx + 1, endIdx));
     const troupePcm = dualScale.transpositionSemitones !== 0 ? getOrComputeTroupeTransposedPCM(sliced, sampleRate, dualScale.transpositionSemitones) : sliced;
-    const finalPcm = speedRatio < 1 ? timeStretchConstantPitch(troupePcm, sampleRate, speedRatio) : troupePcm;
+    const { timeScaleRatio } = computeStudentWsolaRatios(recordedBpm, bpm, speedRatio);
+    const finalPcm = Math.abs(timeScaleRatio - 1.0) >= 0.002
+      ? stretchPcmWsola(troupePcm, sampleRate, timeScaleRatio, 0.005)
+      : troupePcm;
     const ctx = await getSharedAudioContext();
     const buf = ctx.createBuffer(1, finalPcm.length, sampleRate);
     buf.getChannelData(0).set(finalPcm);
@@ -108,7 +112,7 @@ export const StudentToadaSheetPanel: React.FC = () => {
         <div className="flex flex-col gap-2 pt-1">
           {project.patterns.map((pat) => {
             const isPux = pat.role === 'puxador', cleanText = formatCleanLyric(pat.assignedLyricsText, pat.name);
-            const hasAudio = Boolean(resolvePatternAudioSource(pat, recordedSampleRate).pcm?.length);
+            const hasAudio = Boolean(resolvePatternPlaybackBuffer(pat, bpm, { fallbackSampleRate: recordedSampleRate })?.pcm?.length);
             const isPlay100 = playingKey === `${pat.id}_1`, isPlay75 = playingKey === `${pat.id}_0.75`;
             return (
               <div key={pat.id} className="cordel-card-sm p-2.5 rounded flex flex-wrap items-center justify-between gap-2.5">

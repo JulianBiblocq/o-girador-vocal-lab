@@ -67,4 +67,8 @@ export interface FitaBandeirolasTranslations {
   resetAllProjectTakesBtn: string;
   resetAllProjectTakesConfirm: string;
   resetAllProjectTakesToast: string;
+  sequenciadorMasterLockBadge: string;
+  sequenciadorMasterBpmHint: string;
+  sequenciadorMasterTroupeKeyHint: string;
+  sequenciadorOpenPresetBtn: string;
 }

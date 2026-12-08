@@ -7,15 +7,19 @@ import type { PitchCurvePoint, VocalStepData } from '../../types/vocalPack.types
 import { midiToNoteName } from '../../utils/noteUtils';
 import { getStepHorizontalBoundsPx, findLastTiedStepIndex } from '../../utils/tripletBeatHelper';
 import { foldStudentPitchToTargetOctave } from '../../audio/studentPitchAnalyzer';
+import { NO_ANACRUSIS_PRE_MARGIN_SEC } from '../../utils/anacrusisTimingHelper';
+import { scaleMestrePitchCurveForPlayback } from '../../utils/studentHighwayTiming';
 
 export interface MelodicHighwayCanvasProps {
   allSteps: VocalStepData[]; mestrePitchCurve?: PitchCurvePoint[]; studentPitchCurve: PitchCurvePoint[];
   getLiveStudentCurve?: () => PitchCurvePoint[];
   totalDurationSec: number; beatsPerMeasure: number; hasAnacrusis: boolean; isPlaying: boolean; getPlayheadSec: () => number;
+  recordedBpm?: number; playbackBpm?: number; mestreOriginSec?: number;
 }
 
 export const MelodicHighwayCanvas: React.FC<MelodicHighwayCanvasProps> = ({
   allSteps, mestrePitchCurve = [], studentPitchCurve, getLiveStudentCurve, totalDurationSec, beatsPerMeasure, hasAnacrusis, isPlaying, getPlayheadSec,
+  recordedBpm, playbackBpm, mestreOriginSec,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null), rafRef = useRef<number | null>(null);
   const activeMidis = allSteps.filter((s) => s.active && (s.midiNumber ?? 0) > 0).map((s) => s.midiNumber as number);
@@ -77,13 +81,20 @@ export const MelodicHighwayCanvas: React.FC<MelodicHighwayCanvasProps> = ({
       i = endIdx;
     }
 
-    // 4. Courbe de référence f0(t) du Mestre (pointillés dorés)
-    if (mestrePitchCurve.length > 1 && totalDurationSec > 0) {
+    // 4. Courbe de référence f0(t) du Mestre (pointillés dorés) mise à l'échelle par recordedBpm / playbackBpm
+    const originSec = mestreOriginSec ?? (hasAnacrusis ? 0 : NO_ANACRUSIS_PRE_MARGIN_SEC);
+    const scaledMestreCurve = scaleMestrePitchCurveForPlayback(
+      mestrePitchCurve,
+      recordedBpm ?? playbackBpm ?? 88,
+      playbackBpm ?? recordedBpm ?? 88,
+      originSec
+    );
+    if (scaledMestreCurve.length > 1 && totalDurationSec > 0) {
       ctx.strokeStyle = isLight ? 'rgba(180, 83, 9, 0.5)' : 'rgba(253, 224, 71, 0.45)';
       ctx.lineWidth = 1.5; ctx.setLineDash([3, 3]);
-      for (let k = 0; k < mestrePitchCurve.length - 1; k++) {
-        const p1 = mestrePitchCurve[k], p2 = mestrePitchCurve[k + 1];
-        if (Math.abs(p2.timeSec - p1.timeSec) > 0.05) continue;
+      for (let k = 0; k < scaledMestreCurve.length - 1; k++) {
+        const p1 = scaledMestreCurve[k], p2 = scaledMestreCurve[k + 1];
+        if (p1.timeSec < 0 || p2.timeSec < 0 || Math.abs(p2.timeSec - p1.timeSec) > 0.08) continue;
         const x1 = leftPad + (p1.timeSec / totalDurationSec) * plotW, y1 = (maxMidi - p1.midiFloat) * rowH + rowH / 2;
         const x2 = leftPad + (p2.timeSec / totalDurationSec) * plotW, y2 = (maxMidi - p2.midiFloat) * rowH + rowH / 2;
         ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
@@ -118,7 +129,7 @@ export const MelodicHighwayCanvas: React.FC<MelodicHighwayCanvasProps> = ({
       ctx.beginPath(); ctx.moveTo(xp, 0); ctx.lineTo(xp, height); ctx.stroke();
     }
     ctx.restore();
-  }, [allSteps, mestrePitchCurve, studentPitchCurve, getLiveStudentCurve, isPlaying, totalDurationSec, beatsPerMeasure, hasAnacrusis, minMidi, maxMidi, minTarget, maxTarget, medianMidi, getPlayheadSec]);
+  }, [allSteps, mestrePitchCurve, studentPitchCurve, getLiveStudentCurve, isPlaying, totalDurationSec, beatsPerMeasure, hasAnacrusis, minMidi, maxMidi, minTarget, maxTarget, medianMidi, getPlayheadSec, recordedBpm, playbackBpm, mestreOriginSec]);
 
   useEffect(() => {
     drawFrame();

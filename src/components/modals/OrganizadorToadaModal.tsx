@@ -9,6 +9,7 @@ import { useLanguage } from '../../i18n/LanguageContext';
 import { fetchOrganizadorToadas, type ToadaDocument } from '../../services/firebaseClient';
 import { parseToadaDocument, parseToadaJsonOrText } from '../../utils/toadaSheetParser';
 import { generateToadaFromSheet } from '../../utils/toadaConductorGenerator';
+import { scheduleSilentCloudMasterReconcile } from '../../services/cloudMasterSyncService';
 import { DEFAULT_TOADA_BPM } from '../../types/toadaProject.types';
 import { OrganizadorDocRow } from './OrganizadorDocRow';
 import { ImportPreconfigBar } from './ImportPreconfigBar';
@@ -22,7 +23,7 @@ interface OrganizadorToadaModalProps {
 export const OrganizadorToadaModal: React.FC<OrganizadorToadaModalProps> = ({
   isOpen, onClose, groupId, isUserLoggedIn, onLogin, preSelectedSongId,
 }) => {
-  const { project, loadProject } = useToadaProject();
+  const { project, loadProject, setProjectSilent } = useToadaProject();
   const { t } = useLanguage();
   const [docs, setDocs] = useState<ToadaDocument[]>([]), [search, setSearch] = useState(''), [isLoading, setIsLoading] = useState(false);
   const [importBpm, setImportBpm] = useState<number>(project.bpm ?? DEFAULT_TOADA_BPM);
@@ -54,7 +55,9 @@ export const OrganizadorToadaModal: React.FC<OrganizadorToadaModalProps> = ({
   const loadWithConfig = (parsed: any, bpmVal?: number, toastMsg?: string, forceNewIfNoDoc = false) => {
     const targetBpm = bpmVal ?? parsed?.docMeta?.bpmDefaut ?? importBpm ?? DEFAULT_TOADA_BPM;
     const opts = { bpm: targetBpm, defaultMeasuresCount: importMeasures, defaultHasAnacrusis: importHasAnacrusis, forceNewIfNoDoc };
-    loadProject(generateToadaFromSheet(project, parsed, opts));
+    const nextProj = generateToadaFromSheet(project, parsed, opts);
+    loadProject(nextProj);
+    scheduleSilentCloudMasterReconcile(nextProj, setProjectSilent);
     if (toastMsg) window.dispatchEvent(new CustomEvent('app-toast', { detail: { type: 'success', message: toastMsg } }));
     onClose();
   };

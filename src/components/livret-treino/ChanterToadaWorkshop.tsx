@@ -21,6 +21,7 @@ import { exportStudentEvaluationJson } from '../../utils/studentEvaluationExport
 import { resolveProjectDualScale, transposeVocalSteps } from '../../utils/scaleTranspositionHelper';
 import { sanitizePitchHz } from '../../utils/pitchHzContract';
 import { getBeatsPerMeasure } from '../../utils/musicalMath';
+import { resolvePatternRecordedBpm } from '../../utils/patternAudioGeometry';
 import { registerTreinoKillSwitch } from '../../audio/maracatuVocalGameEngine';
 import { HarmonyProfileSelector } from '../common/HarmonyProfileSelector';
 import { DEFAULT_HARMONY_CONFIG } from '../../types/harmony.types';
@@ -58,7 +59,8 @@ export const ChanterToadaWorkshop: React.FC = () => {
     return { id: p.id, name: p.name, role: p.role, badge: m.tier100 ? '[100%]' : m.tier88 ? '[88%]' : m.tier75 ? '[75%]' : '' };
   }), [project.id, project.patterns, patternMastery]);
 
-  const baseBpm = activePattern.bpm ?? activePattern.baseBpm ?? project.bpm ?? 88, bpm = Math.max(30, Math.round(baseBpm * speedRatio));
+  const baseBpm = project.bpm || project.toadaMeta?.bpmDefaut || 88, bpm = Math.max(30, Math.round(baseBpm * speedRatio));
+  const recordedBpm = resolvePatternRecordedBpm(activePattern, baseBpm);
   const beatsPerMeasure = getBeatsPerMeasure(project.timeSignature), beatDur = 60 / bpm, measuresCount = activePattern.measuresCount;
   const hasAnac = activePattern.hasAnacrusis !== false, totalDurationSec = (hasAnac ? 1 + measuresCount : measuresCount) * beatsPerMeasure * beatDur;
   const rawSteps = useMemo(() => [...(hasAnac ? (activePattern.anacrusisSteps || []) : []), ...(activePattern.pack?.grid.steps ?? activePattern.mainSteps ?? [])], [activePattern, hasAnac]);
@@ -119,7 +121,7 @@ export const ChanterToadaWorkshop: React.FC = () => {
           <TrainerConfigBar scope={scope} onScopeChange={setScope} studentRole={studentRole} onStudentRoleChange={setStudentRole} guideMode={guideMode} onGuideModeChange={setGuideMode} speedRatio={speedRatio} onSpeedRatioChange={setSpeedRatio} loopEnabled={loopEnabled} onToggleLoop={() => setLoopEnabled((v) => !v)} autoProgressionEnabled={autoProgression} onToggleAutoProgression={() => setAutoProgression((v) => !v)} patternMastery={patternMastery} masteredPatternsCount={toadaMasteryCounts.masteredCount} totalPatternsCount={toadaMasteryCounts.totalCount} patternOptions={patternOptions} activePatternId={activePattern.id} onSelectPattern={setActivePatternId} disabled={isTraining || isPlayingComparative} />
           {tierToast && <div className="cordel-card p-2.5 bg-amber-500/20 border-amber-500/60 text-amber-900 dark:text-amber-200 font-mono text-xs font-bold flex items-center gap-2 rounded"><Sparkles className="w-4 h-4 text-amber-500 shrink-0" /><span>{tierToast}</span></div>}
           <KaraokeLyricsBanner currentRole={activePattern.role} studentRole={studentRole} patternName={activePattern.name} syllables={syllables} activeStepIndex={activeStepIndex} />
-          <MelodicHighwayCanvas allSteps={allSteps} mestrePitchCurve={activePattern.pitchCurve} studentPitchCurve={postPitchCurve} getLiveStudentCurve={() => livePitchCurveRef.current} totalDurationSec={totalDurationSec} beatsPerMeasure={beatsPerMeasure} hasAnacrusis={hasAnac} isPlaying={isTraining || isPlayingComparative} getPlayheadSec={() => playheadSecRef.current} />
+          <MelodicHighwayCanvas allSteps={allSteps} mestrePitchCurve={activePattern.pitchCurve} studentPitchCurve={postPitchCurve} getLiveStudentCurve={() => livePitchCurveRef.current} totalDurationSec={totalDurationSec} beatsPerMeasure={beatsPerMeasure} hasAnacrusis={hasAnac} isPlaying={isTraining || isPlayingComparative} getPlayheadSec={() => playheadSecRef.current} recordedBpm={recordedBpm} playbackBpm={bpm} />
           <RodaProjectionGauge projectionScorePct={liveProjPct} status={liveProjStatus} isActive={isTraining} liveUpdaterRef={liveGaugeRef} />
           <div className="flex items-center justify-center py-1">
             {!isTraining ? <button type="button" onClick={() => void startTrainingRun()} className="cordel-btn-primary py-2 px-6 flex items-center gap-2 text-xs font-bold rounded cursor-pointer shadow-md"><Play className="w-4 h-4 fill-current text-[var(--cordel-on-primary)]" /><span>{t('btn_start_training')}</span></button> : <button type="button" onClick={handleStop} className="bg-[#c25e38] text-white border border-[#c25e38] animate-pulse py-2 px-6 flex items-center gap-2 text-xs font-bold rounded cursor-pointer"><Square className="w-4 h-4 fill-current" /><span>{t('btn_stop_training')}</span></button>}

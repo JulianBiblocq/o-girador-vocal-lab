@@ -2,7 +2,8 @@
  * studentComparativePlayer.ts
  * Lecture comparative Élève / Mestre / Mix (WSOLA à hauteur constante) extraite de StudentTrainerEngine (< 55 lignes).
  */
-import { extractCanonicalMestreBuffer, timeStretchConstantPitch } from './wsolaTimeStretcher';
+import { computeStudentWsolaRatios, extractCanonicalMestreBuffer, stretchPcmWsola } from './wsolaTimeStretcher';
+import { NO_ANACRUSIS_PRE_MARGIN_SEC } from '../utils/anacrusisTimingHelper';
 import type { VocalPatternItem } from '../types/toadaProject.types';
 
 export type ComparativePlaybackMode = 'mix' | 'student' | 'mestre';
@@ -34,7 +35,11 @@ export function scheduleComparativePlaybackNodes(
   if ((mode === 'mix' || mode === 'mestre') && pattern) {
     const mestre = extractCanonicalMestreBuffer(pattern, baseBpm, 4, studentSampleRate);
     if (mestre?.pcm.length) {
-      const stretched = timeStretchConstantPitch(mestre.pcm, mestre.sampleRate, speedRatio);
+      const targetBpm = Math.max(30, Math.round(baseBpm * speedRatio));
+      const { timeScaleRatio } = computeStudentWsolaRatios(mestre.recordedBpm, targetBpm, 1.0);
+      const stretched = Math.abs(timeScaleRatio - 1.0) >= 0.002
+        ? stretchPcmWsola(mestre.pcm, mestre.sampleRate, timeScaleRatio, 0)
+        : mestre.pcm;
       const mBuf = ctx.createBuffer(1, stretched.length, mestre.sampleRate);
       mBuf.getChannelData(0).set(stretched);
       const mGain = ctx.createGain();
@@ -43,7 +48,7 @@ export function scheduleComparativePlaybackNodes(
       mSrc.buffer = mBuf;
       mSrc.connect(mGain);
       mGain.connect(ctx.destination);
-      const offset = pattern.hasAnacrusis !== false ? 0 : 0.15 / speedRatio;
+      const offset = pattern.hasAnacrusis !== false ? 0 : NO_ANACRUSIS_PRE_MARGIN_SEC * timeScaleRatio;
       mSrc.start(now, offset);
       nodes.push(mSrc, mGain);
       maxDurSec = Math.max(maxDurSec, mBuf.duration - offset);

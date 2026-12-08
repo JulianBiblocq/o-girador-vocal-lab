@@ -1,9 +1,43 @@
 /**
  * punchInMerger.ts
- * Reprise partielle par mesure (Punch-in / Punch-out) (< 115 lignes) :
+ * Reprise partielle par mesure (Punch-in / Punch-out) (< 130 lignes) :
+ * - Étirement WSOLA 0 cent de la prise existante si son `recordedBpm` diffère du `targetBpm`
  * - Lecture de la mesure K-1 existante comme élancement vocal dans le casque
  * - Fusion sample-accurate de la nouvelle Mesure K dans le buffer existant avec fondu croisé cosinus de 15 ms (zéro clic).
  */
+import { stretchPcmWsola } from './wsolaTimeStretcher';
+
+export interface PreparedPunchInBaseTake {
+  pcm: Float32Array;
+  t1OffsetSec: number;
+  timeScaleRatio: number;
+  wasStretched: boolean;
+}
+
+/**
+ * Adapte la prise existante au tempo cible du Punch-in via WSOLA `0 cent`
+ * en recalant proportionnellement `t1OffsetSec` si `existingRecordedBpm !== targetBpm`.
+ */
+export function prepareExistingTakeForPunchIn(
+  existingPCM: Float32Array,
+  sampleRate: number,
+  existingRecordedBpm: number,
+  targetBpm: number,
+  existingT1OffsetSec: number
+): PreparedPunchInBaseTake {
+  const safeRec = Number.isFinite(existingRecordedBpm) && existingRecordedBpm > 0 ? existingRecordedBpm : targetBpm;
+  const safeTgt = Number.isFinite(targetBpm) && targetBpm > 0 ? targetBpm : safeRec;
+  const timeScaleRatio = Math.max(0.5, Math.min(2.0, safeRec / safeTgt));
+  if (Math.abs(timeScaleRatio - 1.0) < 0.002) {
+    return { pcm: existingPCM, t1OffsetSec: existingT1OffsetSec, timeScaleRatio: 1.0, wasStretched: false };
+  }
+  return {
+    pcm: stretchPcmWsola(existingPCM, sampleRate, timeScaleRatio, 0),
+    t1OffsetSec: existingT1OffsetSec * timeScaleRatio,
+    timeScaleRatio,
+    wasStretched: true,
+  };
+}
 
 export interface PunchInMergeParams {
   existingPCM: Float32Array;

@@ -69,4 +69,8 @@ export const fitaBandeirolasTranslationsFr: FitaBandeirolasTranslations = {
   resetAllProjectTakesBtn: 'Réinitialiser toutes les prises du morceau',
   resetAllProjectTakesConfirm: "Tous les sons enregistrés et les calages de ce morceau seront effacés en local. La structure, les paroles et les temps d'Organizador seront intégralement conservés.",
   resetAllProjectTakesToast: 'Toutes les prises du morceau ont été réinitialisées en local.',
+  sequenciadorMasterLockBadge: 'Piloté par Sequenciador',
+  sequenciadorMasterBpmHint: 'Le tempo officiel de la troupe se règle en sauvegardant le morceau dans Sequenciador. Vos prises conservent leur tempo d’origine au Studio.',
+  sequenciadorMasterTroupeKeyHint: 'La Tonalité Troupe est verrouillée par le morceau Sequenciador. Vous pouvez ajuster localement la tonalité chantée à la prise.',
+  sequenciadorOpenPresetBtn: 'Ouvrir dans Sequenciador',
 };

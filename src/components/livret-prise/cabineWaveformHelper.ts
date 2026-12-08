@@ -3,7 +3,7 @@
  * Extraction normalisée des formes d'onde (Ana, M1..Mn, +T1, Voix témoin) et rendu live 60 FPS (< 65 lignes).
  */
 import type { VocalPatternItem } from '../../types/toadaProject.types';
-import { getPatternT1OffsetSec } from '../../utils/anacrusisTimingHelper';
+import { resolvePatternPlaybackBuffer } from '../../utils/patternAudioGeometry';
 
 export const CABINE_WAVE_BINS_PER_BEAT = 6;
 
@@ -13,12 +13,10 @@ export function patternHasAnyAudio(pat?: VocalPatternItem | null): boolean {
 }
 
 export function extractMeasureWaveform(pat: VocalPatternItem | null | undefined, m1: number, bpmCount: number, bins = 22, spanMeasures = 1): Float32Array | undefined {
-  const rec = pat?.variants?.[pat.activeVariantKey]?.recordingResult ?? pat?.recordingResult;
-  const pcm = rec?.pcm ?? pat?.rawAudioSamples;
-  if (!pat || !pcm?.length) return undefined;
-  const sr = rec?.sampleRate ?? pat.pack?.audio?.sampleRate ?? 48000;
-  const mDur = bpmCount * (60 / (rec?.recordedBpm || pat.bpm || pat.baseBpm || 88));
-  const t1 = getPatternT1OffsetSec(pat.hasAnacrusis !== false, mDur, rec?.t1OffsetSec ?? pat.t1OffsetSec);
+  if (!pat) return undefined;
+  const resolved = resolvePatternPlaybackBuffer(pat, 88, { beatsPerMeasure: bpmCount, fallbackSampleRate: 48000 });
+  if (!resolved || !resolved.pcm.length) return undefined;
+  const { pcm, sampleRate: sr, measureDurationSec: mDur, t1OffsetSec: t1 } = resolved;
   const s0 = Math.max(0, Math.floor((t1 + (m1 - 1) * mDur) * sr));
   const s1 = Math.min(pcm.length, Math.floor((t1 + (m1 - 1 + spanMeasures) * mDur) * sr));
   if (s1 <= s0 + bins) return undefined;

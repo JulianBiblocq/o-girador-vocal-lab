@@ -5,7 +5,27 @@
  */
 import type { VocalPatternItem } from '../types/toadaProject.types';
 import { rebuildCanonicalCleanAudio } from './melodicExtractionHelper';
-import { resolvePatternPlaybackBuffer } from '../utils/patternAudioGeometry';
+import { resolvePatternPlaybackBuffer, resolvePatternRecordedBpm } from '../utils/patternAudioGeometry';
+
+/**
+ * Calcule le facteur de vitesse effectif et le ratio temporel WSOLA (`cible / source`)
+ * pour amener une prise enregistrée à `recordedBpm` vers le tempo officiel `targetOfficialBpm`
+ * multiplié par un palier élève `speedRatio` (`0.75`, `0.88`, `1.0`).
+ */
+export function computeStudentWsolaRatios(
+  recordedBpm: number,
+  targetOfficialBpm: number,
+  speedRatio = 1.0
+): { effectiveSpeedRatio: number; timeScaleRatio: number } {
+  const safeRec = Number.isFinite(recordedBpm) && recordedBpm > 0 ? recordedBpm : 88;
+  const safeTarget = Number.isFinite(targetOfficialBpm) && targetOfficialBpm > 0 ? targetOfficialBpm : safeRec;
+  const safeSpeed = Number.isFinite(speedRatio) && speedRatio > 0 ? speedRatio : 1.0;
+  const effectiveSpeedRatio = Math.max(0.5, Math.min(2.0, (safeTarget / safeRec) * safeSpeed));
+  return {
+    effectiveSpeedRatio,
+    timeScaleRatio: 1.0 / effectiveSpeedRatio,
+  };
+}
 
 /**
  * Applique un micro-fondu anti-clic aux deux bornes d'un segment PCM mono sans muter l'entrée.
@@ -160,20 +180,21 @@ export function extractCanonicalMestreBuffer(
   bpm: number,
   beatsPerMeasure = 4,
   fallbackSampleRate = 44100
-): { pcm: Float32Array; sampleRate: number } | null {
+): { pcm: Float32Array; sampleRate: number; recordedBpm: number } | null {
   const variant = pattern.variants?.[pattern.activeVariantKey];
   const rec = variant?.recordingResult ?? pattern.recordingResult;
   const sampleRate = pattern.pack?.audio?.sampleRate ?? rec?.sampleRate ?? fallbackSampleRate;
+  const recordedBpm = resolvePatternRecordedBpm(pattern, bpm, variant);
   const activeClean = pattern.correctedAudioSamples ?? pattern.rawAudioSamples;
 
   if (activeClean && activeClean.length > 0) {
-    return { pcm: activeClean, sampleRate };
+    return { pcm: activeClean, sampleRate, recordedBpm };
   }
   if (rec?.pcm && rec.pcm.length > 0) {
     const clean = rebuildCanonicalCleanAudio({
       rawPCM: rec.pcm,
       sampleRate,
-      bpm,
+      bpm: recordedBpm,
       measuresCount: pattern.measuresCount || 2,
       beatsPerMeasure,
       hasAnacrusis: pattern.hasAnacrusis !== false,
@@ -181,7 +202,7 @@ export function extractCanonicalMestreBuffer(
       trimEndSec: variant?.trimEndSec ?? pattern.trimEndSec,
       t1OffsetSec: variant?.t1OffsetSec ?? pattern.t1OffsetSec ?? rec.t1OffsetSec,
     });
-    return { pcm: clean, sampleRate };
+    return { pcm: clean, sampleRate, recordedBpm };
   }
   return null;
 }
@@ -192,7 +213,7 @@ export function extractCanonicalMestreBuffer(
 export function extractTrimmedPhraseAudio(
   pattern: VocalPatternItem,
   fallbackSampleRate = 44100
-): { pcm: Float32Array; sampleRate: number } | null {
+): { pcm: Float32Array; sampleRate: number; recordedBpm: number } | null {
   const resolved = resolvePatternPlaybackBuffer(
     pattern,
     pattern.recordedBpm ?? pattern.bpm ?? pattern.baseBpm ?? 88,
@@ -206,5 +227,6 @@ export function extractTrimmedPhraseAudio(
   return {
     pcm: s1 > s0 ? resolved.pcm.subarray(s0, s1) : resolved.pcm,
     sampleRate: resolved.sampleRate,
+    recordedBpm: resolved.recordedBpm,
   };
 }

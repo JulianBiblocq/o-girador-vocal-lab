@@ -15,6 +15,7 @@ import { resolveProjectExtractionOptions, buildPatternAnalysisFingerprint } from
 import { applyUpdateVariant } from './variantContextOps';
 import { propagateSourceUpdatesToLinkedPatterns } from './patternMirrorHelper';
 import { autoDetectAndApplyACappellaScaleToProject } from '../audio/projectScaleAnalyzer';
+import { isProjectDrivenBySequenciador } from './sequenciadorMasterLock';
 
 export interface BatchAssignOptions {
   project: ToadaProject; masterPCM: Float32Array; sampleRate: number; segments: SliceSegment[];
@@ -119,8 +120,9 @@ function commitJobToProject(workingProject: ToadaProject, job: PreparedBatchJob,
   const packWithRecordedBpm = res.pack
     ? { ...res.pack, metadata: { ...res.pack.metadata, bpm } }
     : res.pack;
+  const officialBpm = isProjectDrivenBySequenciador(workingProject) ? workingProject.bpm : bpm;
   const patPartial: Partial<VocalPatternItem> = {
-    recordedBpm: bpm, baseBpm: bpm, bpm, measuresCount, hasAnacrusis, anacrusisBeats: segment.anacrusisBeats, pack: packWithRecordedBpm, rawAudioSamples: res.cleanPCM,
+    recordedBpm: bpm, baseBpm: officialBpm, bpm: officialBpm, measuresCount, hasAnacrusis, anacrusisBeats: segment.anacrusisBeats, pack: packWithRecordedBpm, rawAudioSamples: res.cleanPCM,
     recordingResult: varPartial.recordingResult, trimStartSec, trimEndSec, t1OffsetSec, rawPitchCurve: res.pitchCurve, pitchCurve: res.pitchCurve,
     anacrusisSteps: res.anacrusisSteps, mainSteps: res.mainSteps, timeAnchors: effectiveAnchors ?? targetPattern.timeAnchors,
     grooveOffsetSec: res.grooveOffsetSec, alphaRubato: res.alphaRubato, analysisFingerprint,

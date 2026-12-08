@@ -11,7 +11,8 @@ import { autoDetectAndApplyACappellaScaleToProject } from '../../audio/projectSc
 import { resolveFreshTimeAnchors } from '../../utils/timeAnchorParser';
 import { buildPatternAnalysisFingerprint } from '../../utils/projectExtractionOptions';
 import { autoSnapT1ToVocalOnset } from '../../audio/vocalOnsetDetector';
-import { mergePunchInMeasure } from '../../audio/punchInMerger';
+import { mergePunchInMeasure, prepareExistingTakeForPunchIn } from '../../audio/punchInMerger';
+import { resolvePatternRecordedBpm } from '../../utils/patternAudioGeometry';
 import { getDefaultBeatResolutions } from '../../utils/alignmentMath';
 import { extractMelodicDataInWorker, isVocalDspCancelled } from '../../workers/vocalDspWorkerClient';
 
@@ -55,15 +56,33 @@ export function commitRecordedTakeNonBlocking(params: CommitRecordedTakeParams):
   const existingRec = activeVariant.recordingResult;
   const isPunchIn = Boolean(punchMeasureIndex && punchMeasureIndex >= 1 && existingRec?.pcm?.length);
   const measureDuration = beatsPerMeasure * beatDuration;
-  const pcm = isPunchIn && existingRec && punchMeasureIndex
+  const punchBase = isPunchIn && existingRec
+    ? prepareExistingTakeForPunchIn(
+        existingRec.pcm,
+        sr,
+        resolvePatternRecordedBpm(activePattern, effectiveBpm, activeVariant),
+        effectiveBpm,
+        existingRec.t1OffsetSec ?? t1OffsetSec
+      )
+    : null;
+  const pcm = isPunchIn && punchBase && punchMeasureIndex
     ? mergePunchInMeasure({
-        existingPCM: existingRec.pcm, punchPCM: rawCapturedPcm, sampleRate: sr,
-        targetMeasureIndex: punchMeasureIndex, measuresCount, measureDurationSec: measureDuration,
-        t1OffsetSec: existingRec.t1OffsetSec ?? t1OffsetSec,
+        existingPCM: punchBase.pcm,
+        punchPCM: rawCapturedPcm,
+        sampleRate: sr,
+        targetMeasureIndex: punchMeasureIndex,
+        measuresCount,
+        measureDurationSec: measureDuration,
+        t1OffsetSec: punchBase.t1OffsetSec,
       })
     : rawCapturedPcm;
 
-  const finalTotalSec = isPunchIn && existingRec ? existingRec.pcm.length / sr : totalRecordedSec;
+  const scaleFactor = punchBase ? punchBase.timeScaleRatio : 1.0;
+  const finalTotalSec = isPunchIn && punchBase ? punchBase.pcm.length / sr : totalRecordedSec;
+  const nextTrimStartSec = isPunchIn ? (activeVariant.trimStartSec ?? 0) * scaleFactor : 0;
+  const nextTrimEndSec = isPunchIn && activeVariant.trimEndSec > 0
+    ? Math.min(finalTotalSec, activeVariant.trimEndSec * scaleFactor)
+    : finalTotalSec;
   const grammarVersion = activePattern.grammarVersion ?? params.project?.grammarVersion ?? 2;
   const freshAnchors = resolveFreshTimeAnchors(
     activePattern.rawLineCode,
@@ -74,8 +93,8 @@ export function commitRecordedTakeNonBlocking(params: CommitRecordedTakeParams):
     params.rawTxtCode,
     grammarVersion
   );
-  const snappedT1 = isPunchIn && existingRec?.t1OffsetSec !== undefined
-    ? existingRec.t1OffsetSec
+  const snappedT1 = isPunchIn && punchBase
+    ? punchBase.t1OffsetSec
     : autoSnapT1ToVocalOnset({
         pcm, sampleRate: sr, bpm: effectiveBpm, timeAnchors: freshAnchors,
         anacrusisSteps: activePattern.anacrusisSteps, mainSteps: activePattern.mainSteps,
@@ -83,11 +102,25 @@ export function commitRecordedTakeNonBlocking(params: CommitRecordedTakeParams):
       });
 
   const recResult = { pcm, sampleRate: sr, recordedBpm: effectiveBpm, t1OffsetSec: snappedT1 };
-  const varUpdates: Partial<VocalAudioVariant> = { recordingResult: recResult, t1OffsetSec: snappedT1, trimStartSec: 0, trimEndSec: finalTotalSec };
+  const varUpdates: Partial<VocalAudioVariant> = {
+    recordingResult: recResult,
+    t1OffsetSec: snappedT1,
+    trimStartSec: nextTrimStartSec,
+    trimEndSec: nextTrimEndSec,
+  };
   const isMainTake = activeVariant.speedRatio === 1.0 && activeVariant.pitchShiftSemitones === 0;
   const patUpdates: Partial<VocalPatternItem> = {
     ...(isMainTake
-      ? { recordedBpm: effectiveBpm, baseBpm: effectiveBpm, bpm: effectiveBpm, recordingResult: recResult, t1OffsetSec: snappedT1, trimStartSec: 0, trimEndSec: finalTotalSec, rawAudioSamples: pcm }
+      ? {
+          recordedBpm: effectiveBpm,
+          baseBpm: effectiveBpm,
+          bpm: effectiveBpm,
+          recordingResult: recResult,
+          t1OffsetSec: snappedT1,
+          trimStartSec: nextTrimStartSec,
+          trimEndSec: nextTrimEndSec,
+          rawAudioSamples: pcm,
+        }
       : { t1OffsetSec: snappedT1 }),
     pack: null, isMidiInitialized: false, midiLocked: false, hasCanonicalAlignment: false, correctedAudioSamples: null,
   };
@@ -99,7 +132,7 @@ export function commitRecordedTakeNonBlocking(params: CommitRecordedTakeParams):
   extractMelodicDataInWorker({
     rawPCM: pcm, sampleRate: sr, bpm: effectiveBpm, timeSignature, measuresCount, beatsPerMeasure,
     beatResolutions: activePattern.pack?.metadata.beatResolutions || getDefaultBeatResolutions(timeSignature),
-    hasAnacrusis, trimStartSec: 0, trimEndSec: finalTotalSec, t1OffsetSec: snappedT1,
+    hasAnacrusis, trimStartSec: nextTrimStartSec, trimEndSec: nextTrimEndSec, t1OffsetSec: snappedT1,
     referencePitch: effectivePitch, referencePitchHz: params.referencePitchHz,
     tonic: params.tonic, scaleType: params.scaleType, allowedPitchClasses: params.allowedPitchClasses,
     vocalTuningCents: params.vocalTuningCents,
@@ -110,7 +143,7 @@ export function commitRecordedTakeNonBlocking(params: CommitRecordedTakeParams):
     referenceMidiNotes: activePattern.referenceMidiNotes,
   }, { dedupeKey: `prise_extract_${activePattern.id}` }).then((res) => {
     const fp = buildPatternAnalysisFingerprint({
-      pcmLength: pcm.length, t1OffsetSec: snappedT1, trimStartSec: 0, trimEndSec: finalTotalSec,
+      pcmLength: pcm.length, t1OffsetSec: snappedT1, trimStartSec: nextTrimStartSec, trimEndSec: nextTrimEndSec,
       vocalBounds: params.vocalBounds, referencePitchHz: params.referencePitchHz,
     });
     const packWithRecordedBpm = res.pack

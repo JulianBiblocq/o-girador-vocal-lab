@@ -5,6 +5,7 @@
  */
 import type { ToadaProject, SequenciadorExportMode } from '../types/toadaProject.types';
 import type { TimeSignatureString } from '../types/vocalPack.types';
+import { freezePatternRecordedBpm, hasPatternRecordedAudio } from './sequenciadorMasterLock';
 
 export type MetricApplyScope = 'all' | 'active' | 'selected';
 
@@ -53,8 +54,12 @@ export function batchUpdateProjectBpm(
   const updatedPatterns = project.patterns.map((p) => {
     if (!targets.has(p.id)) return p;
     const patAny = p as any;
-    const pack = p.pack ? { ...p.pack, metadata: { ...p.pack.metadata, bpm } } : p.pack;
     const metricConfig = patAny.metricConfig ? { ...patAny.metricConfig, bpm } : patAny.metricConfig;
+    if (hasPatternRecordedAudio(p)) {
+      const frozen = freezePatternRecordedBpm(p, project.bpm);
+      return { ...frozen, baseBpm: bpm, bpm, metricConfig };
+    }
+    const pack = p.pack ? { ...p.pack, metadata: { ...p.pack.metadata, bpm } } : p.pack;
     return { ...p, baseBpm: bpm, bpm, pack, metricConfig };
   });
 

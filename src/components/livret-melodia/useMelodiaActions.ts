@@ -10,10 +10,11 @@ import type { PatternUpdateOptions } from '../../types/toadaProjectContext.types
 import { buildAllowedPitchClasses, type ScaleType } from '../../audio/scaleQuantizer';
 import { shiftPitchCurveBySemitones } from '../../audio/melodynePitchCorrector';
 import { buildUpdatedVocalPackExport } from '../../audio/livretResetHelper';
-import { resolveCanonicalGridOrigin } from '../../audio/vocalGridPhaseLocker';
 import { resolveFreshTimeAnchors } from '../../utils/timeAnchorParser';
 import { getDefaultBeatResolutions } from '../../utils/alignmentMath';
 import { resolveProjectExtractionOptions, buildPatternAnalysisFingerprint } from '../../utils/projectExtractionOptions';
+import { resolvePatternRecordedBpm } from '../../utils/patternAudioGeometry';
+import { buildMelodiaReanalyzeItem } from './melodiaActionBuilders';
 import { simplifyStepsToMainMelody } from '../../audio/melodicSimplifier';
 import { countUncertainVocalSteps } from '../../utils/vocalStepInvariants';
 import { extractMelodicDataInWorker, reanalyzeSyllablesInWorker, isVocalDspCancelled } from '../../workers/vocalDspWorkerClient';
@@ -36,54 +37,27 @@ interface UseMelodiaActionsParams {
 
 export function useMelodiaActions(p: UseMelodiaActionsParams) {
   const handleSnapToGreenLine = useCallback((ton = p.tonic, sc: ScaleType = p.scaleType, cust: number[] | null = p.customPitchClasses ?? null) => {
-    const resPerBeat = p.initialPack.metadata.beatResolutions?.[0] || 4;
-    const bpm = p.initialPack.metadata.bpm || p.activePattern.bpm || 88;
-    const origin = resolveCanonicalGridOrigin({
-      bpm, beatsPerMeasure: p.beatsPerMeasure, measuresCount: p.measuresCount, hasAnacrusis: p.hasAnac, subdivPerBeat: resPerBeat,
-    });
-    const allowed = sc !== 'chromatic' || (cust && cust.length < 12) ? buildAllowedPitchClasses(ton, sc, cust) : null;
-    const recObj = p.activePattern.recordingResult ?? p.activePattern.variants?.[p.activePattern.activeVariantKey]?.recordingResult;
-    const extractionOpts = resolveProjectExtractionOptions(p.project, p.activePattern);
-    const hasAnyPcm = Boolean(p.rawPCM.length > 0 || recObj?.pcm?.length);
-    const curFp = buildPatternAnalysisFingerprint({
-      pcmLength: (recObj?.pcm ?? p.rawPCM).length,
-      t1OffsetSec: p.activePattern.t1OffsetSec ?? recObj?.t1OffsetSec ?? origin.canonicalT1Sec,
-      trimStartSec: p.activePattern.trimStartSec, trimEndSec: p.activePattern.trimEndSec,
-      vocalBounds: extractionOpts.vocalBounds, referencePitchHz: extractionOpts.referencePitchHz,
-    });
-    const hasReusableCurve = Boolean(
-      p.rawPitchCurve.length > 0 && p.rawPitchCurve.some((pt) => pt.vocalState !== undefined) &&
-      (!p.activePattern.analysisFingerprint || p.activePattern.analysisFingerprint === curFp)
-    );
+    const allowed = sc !== 'chromatic' || (cust && cust.length < 12) ? Array.from(buildAllowedPitchClasses(ton, sc, cust)) : null;
     const grammarVersion = p.activePattern.grammarVersion ?? p.project?.grammarVersion ?? 2;
     const freshAnchors = resolveFreshTimeAnchors(
       p.activePattern.rawLineCode, p.activePattern.timeAnchors, p.beatsPerMeasure, !p.hasAnac, p.activePattern.assignedLyricsText, p.rawTxtCode, grammarVersion
     );
+    const { item, fingerprint, effectiveTuningCents } = buildMelodiaReanalyzeItem({
+      project: p.project, pattern: p.activePattern, steps: p.allSteps, pitchCurve: p.rawPitchCurve,
+      cleanPcm: p.rawPCM, sampleRate: p.sampleRate, beatsPerMeasure: p.beatsPerMeasure,
+      tonic: ton, scaleType: sc, allowedPitchClasses: allowed, vocalTuningCents: p.vocalTuningCents,
+      timeAnchors: freshAnchors, fallbackDurationSec: p.totalDurationSec,
+    });
 
-    reanalyzeSyllablesInWorker([{
-      id: p.activePattern.id, steps: p.allSteps, pitchCurve: p.rawPitchCurve,
-      reuseAnalyticalCurveIfAvailable: hasReusableCurve, extractCurveFromPcm: hasAnyPcm && !hasReusableCurve,
-      pcm: p.rawPCM, rawRecordingPcm: recObj?.pcm ?? null,
-      recordingSampleRate: recObj?.sampleRate, recordingT1OffsetSec: recObj?.t1OffsetSec ?? p.activePattern.t1OffsetSec,
-      trimStartSec: p.activePattern.trimStartSec, trimEndSec: p.activePattern.trimEndSec,
-      sampleRate: p.sampleRate, totalDurationSec: hasAnyPcm ? (p.rawPCM.length / p.sampleRate || origin.totalDurationSec) : p.totalDurationSec,
-      bpm, beatsPerMeasure: p.beatsPerMeasure, measuresCount: p.measuresCount, hasAnacrusis: p.hasAnac, subdivPerBeat: resPerBeat,
-      tessitura: p.activePattern.tessitura, vocalBounds: extractionOpts.vocalBounds, referencePitchHz: extractionOpts.referencePitchHz,
-      gridStartSec: origin.gridStartSec, stepDurationSec: origin.beatDurationSec / resPerBeat, beatDurationSec: origin.beatDurationSec,
-      tonic: ton, scaleType: sc, allowedPitchClasses: allowed ? Array.from(allowed) : null,
-      vocalTuningCents: p.vocalTuningCents ?? extractionOpts.vocalTuningCents,
-      referenceMidiNotes: p.activePattern.referenceMidiNotes, timeAnchors: freshAnchors,
-      t1Sec: origin.canonicalT1Sec, estimateGrooveInWorker: hasAnyPcm,
-    }], { dedupeKey: `melodia_snap_${p.activePattern.id}` }).then((res) => {
+    reanalyzeSyllablesInWorker([item], { dedupeKey: `melodia_snap_${p.activePattern.id}` }).then((res) => {
       const out = res.items[0];
       if (!out) return;
       p.handleUpdateSteps(out.steps, true);
-      const effCents = p.vocalTuningCents ?? extractionOpts.vocalTuningCents;
       p.updatePattern(p.activePattern.id, {
         rawPitchCurve: out.pitchCurve,
-        pitchCurve: shiftPitchCurveBySemitones(out.pitchCurve, effCents / 100),
+        pitchCurve: shiftPitchCurveBySemitones(out.pitchCurve, effectiveTuningCents / 100),
         grooveOffsetSec: out.grooveOffsetSec, alphaRubato: out.alphaRubato,
-        analysisFingerprint: curFp, hasCanonicalAlignment: true,
+        analysisFingerprint: fingerprint, hasCanonicalAlignment: true,
       }, { silent: true });
     }).catch((err) => { if (!isVocalDspCancelled(err)) console.warn('[useMelodiaActions] Snap error:', err); });
   }, [p]);
@@ -97,39 +71,19 @@ export function useMelodiaActions(p: UseMelodiaActionsParams) {
     const fpById = new Map<string, string>();
     const batchItems = proj.patterns.flatMap((pat) => {
       const recObj = pat.recordingResult ?? pat.variants?.[pat.activeVariantKey]?.recordingResult;
-      const sr = recObj?.sampleRate ?? p.sampleRate, bpm = pat.bpm ?? pat.baseBpm ?? proj.bpm ?? 88;
-      const resPerBeat = pat.pack?.metadata.beatResolutions?.[0] || 4, hasAnac = pat.hasAnacrusis !== false;
-      const origin = resolveCanonicalGridOrigin({ bpm, beatsPerMeasure: p.beatsPerMeasure, measuresCount: pat.measuresCount, hasAnacrusis: hasAnac, subdivPerBeat: resPerBeat });
       const combinedSteps = pat.id === p.activePattern.id ? p.allSteps : [...(pat.anacrusisSteps || []), ...(pat.mainSteps || [])];
       if (combinedSteps.length === 0) return [];
       const cleanPcm = pat.rawAudioSamples ?? new Float32Array(0);
       const hasAnyPcm = Boolean(cleanPcm.length > 0 || recObj?.pcm?.length);
       const curve = pat.rawPitchCurve?.length ? pat.rawPitchCurve : (pat.pitchCurve || []);
       if (!hasAnyPcm && curve.length === 0) return [];
-      const opts = resolveProjectExtractionOptions(proj, pat);
-      const curFp = buildPatternAnalysisFingerprint({
-        pcmLength: (recObj?.pcm ?? cleanPcm).length,
-        t1OffsetSec: pat.t1OffsetSec ?? recObj?.t1OffsetSec ?? origin.canonicalT1Sec,
-        trimStartSec: pat.trimStartSec, trimEndSec: pat.trimEndSec,
-        vocalBounds: opts.vocalBounds, referencePitchHz: opts.referencePitchHz,
-      });
-      fpById.set(pat.id, curFp);
-      const hasReusableCurve = Boolean(curve.length > 0 && curve.some((pt) => pt.vocalState !== undefined) && (!pat.analysisFingerprint || pat.analysisFingerprint === curFp));
-      return [{
-        id: pat.id, steps: combinedSteps, pitchCurve: curve,
-        reuseAnalyticalCurveIfAvailable: hasReusableCurve, extractCurveFromPcm: hasAnyPcm && !hasReusableCurve,
-        pcm: cleanPcm.length > 0 ? cleanPcm : null, rawRecordingPcm: recObj?.pcm ?? null,
-        recordingSampleRate: recObj?.sampleRate, recordingT1OffsetSec: recObj?.t1OffsetSec ?? pat.t1OffsetSec,
-        trimStartSec: pat.trimStartSec, trimEndSec: pat.trimEndSec, sampleRate: sr,
-        totalDurationSec: cleanPcm.length > 0 ? cleanPcm.length / sr : origin.totalDurationSec,
-        bpm, beatsPerMeasure: p.beatsPerMeasure, measuresCount: pat.measuresCount, hasAnacrusis: hasAnac, subdivPerBeat: resPerBeat,
-        tessitura: pat.tessitura, vocalBounds: opts.vocalBounds, referencePitchHz: opts.referencePitchHz,
-        gridStartSec: origin.gridStartSec, stepDurationSec: origin.beatDurationSec / resPerBeat, beatDurationSec: origin.beatDurationSec,
+      const built = buildMelodiaReanalyzeItem({
+        project: proj, pattern: pat, steps: combinedSteps, pitchCurve: curve,
+        cleanPcm, sampleRate: recObj?.sampleRate ?? p.sampleRate, beatsPerMeasure: p.beatsPerMeasure,
         tonic: p.tonic, scaleType: p.scaleType, allowedPitchClasses: allowed,
-        vocalTuningCents: opts.vocalTuningCents,
-        referenceMidiNotes: pat.referenceMidiNotes,
-        timeAnchors: pat.timeAnchors, t1Sec: origin.canonicalT1Sec, estimateGrooveInWorker: hasAnyPcm,
-      }];
+      });
+      fpById.set(pat.id, built.fingerprint);
+      return [built.item];
     });
     if (batchItems.length === 0) return;
 
@@ -163,7 +117,7 @@ export function useMelodiaActions(p: UseMelodiaActionsParams) {
     const sourcePcm = hasRecPcm ? recObj!.pcm : p.rawPCM;
     if (!sourcePcm || sourcePcm.length === 0) return;
 
-    const bpm = p.initialPack.metadata.bpm || p.activePattern.bpm || 88;
+    const physicalBpm = resolvePatternRecordedBpm(p.activePattern, p.project?.bpm ?? 88);
     const timeSignature = p.initialPack.metadata.timeSignature || (p.beatsPerMeasure === 3 ? '3/4' : '4/4');
     const beatResolutions = p.initialPack.metadata.beatResolutions || getDefaultBeatResolutions(timeSignature);
     const sr = hasRecPcm ? (recObj?.sampleRate || p.sampleRate) : p.sampleRate;
@@ -178,7 +132,7 @@ export function useMelodiaActions(p: UseMelodiaActionsParams) {
     const t1 = hasRecPcm ? (p.activePattern.t1OffsetSec ?? recObj?.t1OffsetSec ?? p.t1OffsetSec) : p.t1OffsetSec;
 
     extractMelodicDataInWorker({
-      rawPCM: sourcePcm, sampleRate: sr, bpm, timeSignature, measuresCount: p.measuresCount, beatsPerMeasure: p.beatsPerMeasure,
+      rawPCM: sourcePcm, sampleRate: sr, bpm: physicalBpm, timeSignature, measuresCount: p.measuresCount, beatsPerMeasure: p.beatsPerMeasure,
       beatResolutions, hasAnacrusis: p.hasAnac, trimStartSec: hasRecPcm ? (p.activePattern.trimStartSec ?? 0) : 0,
       trimEndSec: hasRecPcm ? p.activePattern.trimEndSec : p.totalDurationSec, t1OffsetSec: t1,
       referencePitch: p.activePattern.referencePitch || p.initialPack.metadata.referencePitch || 'C4',
@@ -195,8 +149,10 @@ export function useMelodiaActions(p: UseMelodiaActionsParams) {
         vocalBounds: opts.vocalBounds, referencePitchHz: opts.referencePitchHz,
       });
       const resetCents = p.vocalTuningCents ?? opts.vocalTuningCents;
+      const packWithPhysicalBpm = { ...res.pack, metadata: { ...res.pack.metadata, bpm: physicalBpm } };
       p.updatePattern(p.activePattern.id, {
-        pack: res.pack, rawAudioSamples: res.cleanPCM, rawPitchCurve: res.pitchCurve,
+        recordedBpm: physicalBpm,
+        pack: packWithPhysicalBpm, rawAudioSamples: res.cleanPCM, rawPitchCurve: res.pitchCurve,
         pitchCurve: shiftPitchCurveBySemitones(res.pitchCurve, resetCents / 100),
         anacrusisSteps: res.anacrusisSteps, mainSteps: res.mainSteps, timeAnchors: freshAnchors,
         correctedAudioSamples: null, melodyneRegions: [], grooveOffsetSec: res.grooveOffsetSec, alphaRubato: res.alphaRubato,

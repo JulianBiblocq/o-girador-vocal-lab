@@ -69,4 +69,8 @@ export const fitaBandeirolasTranslationsBr: FitaBandeirolasTranslations = {
   resetAllProjectTakesBtn: 'Reiniciar todas as gravações da toada',
   resetAllProjectTakesConfirm: 'Todos os sons gravados e os alinhamentos desta toada serão apagados localmente. A estrutura, as letras e os tempos do Organizador serão integralmente preservados.',
   resetAllProjectTakesToast: 'Todas as gravações da toada foram reiniciadas localmente.',
+  sequenciadorMasterLockBadge: 'Controlado pelo Sequenciador',
+  sequenciadorMasterBpmHint: 'O andamento oficial da tropa é ajustado ao salvar a música no Sequenciador. Suas gravações mantêm o andamento original no Estúdio.',
+  sequenciadorMasterTroupeKeyHint: 'A Tonalidade da Tropa está bloqueada pela música no Sequenciador. Você pode ajustar localmente o tom cantado na gravação.',
+  sequenciadorOpenPresetBtn: 'Abrir no Sequenciador',
 };

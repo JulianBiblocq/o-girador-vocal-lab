@@ -5,7 +5,7 @@
 import type { VocalPatternItem } from '../types/toadaProject.types';
 import { getSharedAudioContext, registerAudioKillSwitch, stopAllActiveAudioEngines } from './sharedAudioContext';
 import { VocalRecorderEngine } from './VocalRecorderEngine';
-import { extractTrimmedPhraseAudio, timeStretchConstantPitch } from './wsolaTimeStretcher';
+import { computeStudentWsolaRatios, extractTrimmedPhraseAudio, stretchPcmWsola } from './wsolaTimeStretcher';
 
 export class PronunciationMirrorEngine {
   private recorder = new VocalRecorderEngine();
@@ -17,7 +17,8 @@ export class PronunciationMirrorEngine {
     pattern: VocalPatternItem | undefined,
     fallbackText: string,
     speedPct: 100 | 75,
-    onEnded?: () => void
+    onEnded?: () => void,
+    targetOfficialBpm?: number
   ): Promise<void> {
     this.stop();
     stopAllActiveAudioEngines('pronunciation-mirror');
@@ -27,7 +28,14 @@ export class PronunciationMirrorEngine {
     if (extracted && extracted.pcm.length > 0) {
       const ctx = await getSharedAudioContext();
       const ratio = speedPct === 75 ? 0.75 : 1.0;
-      const pcm = ratio < 0.99 ? timeStretchConstantPitch(extracted.pcm, extracted.sampleRate, ratio) : extracted.pcm;
+      const { timeScaleRatio } = computeStudentWsolaRatios(
+        extracted.recordedBpm,
+        targetOfficialBpm ?? extracted.recordedBpm,
+        ratio
+      );
+      const pcm = Math.abs(timeScaleRatio - 1.0) >= 0.002
+        ? stretchPcmWsola(extracted.pcm, extracted.sampleRate, timeScaleRatio, 0.005)
+        : extracted.pcm;
       const buf = ctx.createBuffer(1, pcm.length, extracted.sampleRate);
       buf.getChannelData(0).set(pcm);
       const src = ctx.createBufferSource();
@@ -55,7 +63,8 @@ export class PronunciationMirrorEngine {
     pattern: VocalPatternItem | undefined,
     fallbackText: string,
     deviceId: string | undefined,
-    onPhaseChange: (phase: 'recording' | 'mirroring' | 'idle') => void
+    onPhaseChange: (phase: 'recording' | 'mirroring' | 'idle') => void,
+    targetOfficialBpm?: number
   ): Promise<void> {
     this.stop();
     stopAllActiveAudioEngines('pronunciation-mirror');
@@ -63,8 +72,19 @@ export class PronunciationMirrorEngine {
 
     const ctx = await getSharedAudioContext();
     const extracted = pattern ? extractTrimmedPhraseAudio(pattern) : null;
-    const mestreDur = extracted && extracted.pcm.length > 0
-      ? extracted.pcm.length / extracted.sampleRate
+    let mestrePcm = extracted?.pcm ?? null;
+    if (extracted && extracted.pcm.length > 0) {
+      const { timeScaleRatio } = computeStudentWsolaRatios(
+        extracted.recordedBpm,
+        targetOfficialBpm ?? extracted.recordedBpm,
+        1.0
+      );
+      if (Math.abs(timeScaleRatio - 1.0) >= 0.002) {
+        mestrePcm = stretchPcmWsola(extracted.pcm, extracted.sampleRate, timeScaleRatio, 0.005);
+      }
+    }
+    const mestreDur = extracted && mestrePcm && mestrePcm.length > 0
+      ? mestrePcm.length / extracted.sampleRate
       : Math.max(2.2, Math.min(4.2, fallbackText.split(/\s+/).length * 0.45));
     const recordDur = Math.max(2.4, Math.min(5.0, mestreDur + 0.4));
 
@@ -84,9 +104,9 @@ export class PronunciationMirrorEngine {
       const now = ctx.currentTime + 0.05;
       let studentStartOffset = 0;
 
-      if (extracted && extracted.pcm.length > 0) {
-        const mBuf = ctx.createBuffer(1, extracted.pcm.length, extracted.sampleRate);
-        mBuf.getChannelData(0).set(extracted.pcm);
+      if (extracted && mestrePcm && mestrePcm.length > 0) {
+        const mBuf = ctx.createBuffer(1, mestrePcm.length, extracted.sampleRate);
+        mBuf.getChannelData(0).set(mestrePcm);
         const mSrc = ctx.createBufferSource();
         mSrc.buffer = mBuf;
         mSrc.connect(ctx.destination);

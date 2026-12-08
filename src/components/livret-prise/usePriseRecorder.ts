@@ -16,7 +16,8 @@ import { registerAudioKillSwitch, stopAllActiveAudioEngines } from '../../audio/
 import { createComfortMonitoringGraph, type ComfortMonitoringPreset, type ComfortMonitoringHandle } from '../../audio/ComfortMonitoringNode';
 import { getActiveBackingTrack } from '../../utils/backingTrackStorage';
 import { scheduleBackingTrackOnContext, type BackingTrackPlaybackHandle } from '../../audio/BackingTrackEngine';
-import { schedulePunchInLeadInAudio } from '../../audio/punchInMerger';
+import { prepareExistingTakeForPunchIn, schedulePunchInLeadInAudio } from '../../audio/punchInMerger';
+import { resolvePatternRecordedBpm } from '../../utils/patternAudioGeometry';
 import { commitRecordedTakeNonBlocking } from './commitTakeAsyncHelper';
 import type { ProjectExtractionOptions } from '../../utils/projectExtractionOptions';
 
@@ -101,7 +102,23 @@ export function usePriseRecorder(params: UsePriseRecorderParams) {
     if (listeningMode === 'headphones' && srcNode && comfortPreset !== 'off') comfortRef.current = createComfortMonitoringGraph(ctx, srcNode, comfortPreset, comfortMix);
     if (listeningMode === 'headphones' && backingInHeadphones) backingRef.current = scheduleBackingTrackOnContext(ctx, getActiveBackingTrack(), targetT1Time, effectiveBpm, effectiveRecSec);
     if (isPunchIn && listeningMode === 'headphones' && activeVariant.recordingResult && punchMeasureIndex) {
-      punchLeadRef.current = schedulePunchInLeadInAudio(ctx, activeVariant.recordingResult.pcm, sampleRate, punchMeasureIndex, measureDuration, activeVariant.recordingResult.t1OffsetSec ?? t1OffsetSec, cycleStart);
+      const existingRecBpm = resolvePatternRecordedBpm(activePattern, effectiveBpm, activeVariant);
+      const baseTake = prepareExistingTakeForPunchIn(
+        activeVariant.recordingResult.pcm,
+        sampleRate,
+        existingRecBpm,
+        effectiveBpm,
+        activeVariant.recordingResult.t1OffsetSec ?? t1OffsetSec
+      );
+      punchLeadRef.current = schedulePunchInLeadInAudio(
+        ctx,
+        baseTake.pcm,
+        sampleRate,
+        punchMeasureIndex,
+        measureDuration,
+        baseTake.t1OffsetSec,
+        cycleStart
+      );
     }
     if (hasCue && cue) cueHandleRef.current = scheduleCuePatternAudio(ctx, cue, cycleStart, beatsPerMeasure, beatDuration, effectiveBpm);
     const isMainTake = activeVariant.speedRatio === 1.0 && activeVariant.pitchShiftSemitones === 0;

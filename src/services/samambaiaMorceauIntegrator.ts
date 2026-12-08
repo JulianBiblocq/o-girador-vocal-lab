@@ -102,10 +102,21 @@ export async function integrateToadaIntoSamambaiaMorceau(
   if (!resolvedGroupId) throw new Error('Aucun groupe actif identifié pour ce morceau.');
   let finalPresetId = target?.id || '';
   const mergedPreset = injectToadaPackIntoSequenciadorPreset(basePreset, pubRes.publishedPack, sequenciadorBpm, finalPresetId || undefined);
+  const docId = project.toadaMeta?.id;
   const presetPayload: Record<string, any> = {
-    name: morceauName, data: encodeSequenciadorPresetData(mergedPreset), bpm: sequenciadorBpm, toadaPackId: pubRes.toadaId,
-    groupId: resolvedGroupId, mestreId: target?.rawDoc?.mestreId || tenant.uid || resolvedUid,
-    visibility: target?.rawDoc?.visibility || 'mestre_group', ownerId: resolvedUid, updatedAt: Date.now(),
+    name: morceauName,
+    data: encodeSequenciadorPresetData(mergedPreset),
+    bpm: sequenciadorBpm,
+    toadaPackId: pubRes.toadaId,
+    ...(docId && !isLegacyDefaultToadaId(docId) ? { toadaDocId: docId } : {}),
+    sungKey: pubRes.publishedPack.sungKey,
+    troupeKey: pubRes.publishedPack.troupeKey,
+    transpositionSemitones: pubRes.publishedPack.transpositionSemitones ?? 0,
+    groupId: resolvedGroupId,
+    mestreId: target?.rawDoc?.mestreId || tenant.uid || resolvedUid,
+    visibility: target?.rawDoc?.visibility || 'mestre_group',
+    ownerId: resolvedUid,
+    updatedAt: Date.now(),
   };
 
   if (finalPresetId) await setDoc(doc(db, 'presets', finalPresetId), presetPayload, { merge: true });
@@ -116,7 +127,6 @@ export async function integrateToadaIntoSamambaiaMorceau(
     extraPurged = await cleanupLegacyDefaultPackIfUnreferenced(pubRes.toadaId);
   }
 
-  const docId = project.toadaMeta?.id;
   if (docId && !isLegacyDefaultToadaId(docId)) {
     await updateDoc(doc(db, 'documents', docId), {
       cantadorToadaId: pubRes.toadaId, cantadorValidated: true, bpmDefaut: sequenciadorBpm,

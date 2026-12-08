@@ -9,7 +9,8 @@ import { scheduleSecondaryTakeGuide, type TakeGuideHandle } from './takeGuideHel
 import { scheduleCuePatternAudio, type CuePlaybackHandle } from './cueAudioHelper';
 import { detectRealtimePitch } from './realtimePitchDetector';
 import { CausalStudentPitchTracker } from './studentPerformanceMatcher';
-import { extractCanonicalMestreBuffer, timeStretchConstantPitch } from './wsolaTimeStretcher';
+import { computeStudentWsolaRatios, extractCanonicalMestreBuffer, stretchPcmWsola } from './wsolaTimeStretcher';
+import { NO_ANACRUSIS_PRE_MARGIN_SEC } from '../utils/anacrusisTimingHelper';
 import { analyzeVocalProjectionFrame, computeSessionProjectionSummary, type RodaProjectionFrameResult, type SessionProjectionSummary } from './rodaResonanceAnalyzer';
 import { sharedTonicDrone } from './tonicDroneSynth';
 import { scheduleComparativePlaybackNodes, type ComparativePlaybackMode } from './studentComparativePlayer';
@@ -59,10 +60,13 @@ export class StudentTrainerEngine {
     if (shouldPlayMestreVoice) {
       const mestre = extractCanonicalMestreBuffer(config.pattern, config.baseBpm, config.beatsPerMeasure, sampleRate);
       if (mestre?.pcm.length) {
-        const stretched = timeStretchConstantPitch(mestre.pcm, mestre.sampleRate, config.speedRatio ?? 1.0);
+        const { timeScaleRatio } = computeStudentWsolaRatios(mestre.recordedBpm, config.bpm, 1.0);
+        const stretched = Math.abs(timeScaleRatio - 1.0) >= 0.002
+          ? stretchPcmWsola(mestre.pcm, mestre.sampleRate, timeScaleRatio, 0)
+          : mestre.pcm;
         const buf = this.ctx.createBuffer(1, stretched.length, mestre.sampleRate); buf.getChannelData(0).set(stretched);
         const src = this.ctx.createBufferSource(); src.buffer = buf; src.connect(this.ctx.destination);
-        src.start(singStartTime, hasAnac ? 0 : 0.15 / (config.speedRatio ?? 1.0)); this.activeNodes.push(src);
+        src.start(singStartTime, hasAnac ? 0 : NO_ANACRUSIS_PRE_MARGIN_SEC * timeScaleRatio); this.activeNodes.push(src);
       }
     } else if (config.guideMode === 'voice_only') {
       this.guideHandle = scheduleSecondaryTakeGuide(this.ctx, this.ctx.destination, config.pattern.anacrusisSteps || [], config.pattern.mainSteps || [], singStartTime, hasAnac ? measureDur : 0, config.bpm, shiftSt, config.referencePitchHz);

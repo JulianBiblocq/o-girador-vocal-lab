@@ -6,6 +6,7 @@
 import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { useAudioHardware } from '../../context/AudioHardwareContext';
+import { useToadaProject } from '../../context/ToadaProjectContext';
 import type { VocalPatternItem } from '../../types/toadaProject.types';
 import { PronunciationMirrorEngine } from '../../audio/pronunciationMirrorEngine';
 import { registerTreinoKillSwitch } from '../../audio/maracatuVocalGameEngine';
@@ -28,6 +29,7 @@ interface Props {
 export const ToadaPhoneticLinesCard: React.FC<Props> = ({ phrases, activeCardId }) => {
   const { t } = useLanguage();
   const { selectedDeviceId } = useAudioHardware();
+  const { project } = useToadaProject();
   const engine = useMemo(() => new PronunciationMirrorEngine(), []);
   const [playingKey, setPlayingKey] = useState<string | null>(null);
   const [mirrorState, setMirrorState] = useState<{ phraseId: string; phase: 'recording' | 'mirroring' } | null>(null);
@@ -48,8 +50,8 @@ export const ToadaPhoneticLinesCard: React.FC<Props> = ({ phrases, activeCardId 
     if (playingKey === key) { stopAll(); return; }
     stopAll();
     setPlayingKey(key);
-    await engine.playPhrase(phrase.pattern, phrase.originalText, speed, () => setPlayingKey(null));
-  }, [playingKey, stopAll, engine]);
+    await engine.playPhrase(phrase.pattern, phrase.originalText, speed, () => setPlayingKey(null), project.bpm);
+  }, [playingKey, stopAll, engine, project.bpm]);
 
   const handleMirrorPhrase = useCallback(async (phrase: ToadaPhraseEntry) => {
     if (mirrorState?.phraseId === phrase.id) { stopAll(); return; }
@@ -57,8 +59,8 @@ export const ToadaPhoneticLinesCard: React.FC<Props> = ({ phrases, activeCardId 
     await engine.recordAndMirror(phrase.pattern, phrase.originalText, selectedDeviceId, (phase) => {
       if (phase === 'idle') setMirrorState(null);
       else setMirrorState({ phraseId: phrase.id, phase });
-    });
-  }, [mirrorState, stopAll, engine, selectedDeviceId]);
+    }, project.bpm);
+  }, [mirrorState, stopAll, engine, selectedDeviceId, project.bpm]);
 
   return (
     <div className="cordel-card p-4 space-y-3">

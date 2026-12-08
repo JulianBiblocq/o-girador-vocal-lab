@@ -11,7 +11,7 @@ import { ConductorLiveTempoControl } from './ConductorLiveTempoControl';
 
 interface Props {
   liveBpm: number; projectBpm: number; isPlaying: boolean;
-  onBpmChange: (bpm: number) => void; onApplyBpm: (bpm: number) => void;
+  onBpmChange: (bpm: number) => void; onApplyBpm?: (bpm: number) => void;
   onAddBlock: () => void; onAddPause: () => void; onTogglePlay: () => void;
 }
 

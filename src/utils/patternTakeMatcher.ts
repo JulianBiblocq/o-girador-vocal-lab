@@ -66,6 +66,7 @@ export function mergeCloudOnlyMatchedPattern(newPat: VocalPatternItem, matched: 
     referenceMidiNotes: sameLyrics ? (matched.referenceMidiNotes ?? newPat.referenceMidiNotes) : newPat.referenceMidiNotes,
     ...(audioUrl ? {
       audioUrl,
+      recordedBpm: matched.recordedBpm ?? matched.recordingResult?.recordedBpm ?? matched.bpm ?? matched.baseBpm,
       trimStartSec: matched.trimStartSec ?? 0,
       trimEndSec: matched.trimEndSec ?? 0,
       t1OffsetSec: matched.t1OffsetSec ?? 0,

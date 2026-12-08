@@ -3,7 +3,7 @@
  * Hook de synchronisation automatique avec IndexedDB (debounce 800 ms + flush unload) (< 85 lignes).
  * Ne court-circuite jamais un deep-link URL (?songId=, ?toadaId=).
  */
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type Dispatch, type SetStateAction } from 'react';
 import type { ToadaProject } from '../types/toadaProject.types';
 import { saveProjectToIndexedDB, loadProjectFromIndexedDB } from '../utils/projectAutoSave';
 import { saveToadaToLibrary, deleteToadaFromLibrary } from '../utils/toadaLibraryStorage';
@@ -12,6 +12,7 @@ import { extractProjectRawLyricsSource } from '../audio/livretResetHelper';
 import { getBeatsPerMeasure } from '../utils/musicalMath';
 import { isLegacyDefaultToadaId, resolveCanonicalToadaPackId } from '../utils/toadaPackIdResolver';
 import { sanitizeProjectStepsInvariants } from '../utils/vocalStepInvariants';
+import { scheduleSilentCloudMasterReconcile } from '../services/cloudMasterSyncService';
 
 const AUTOSAVE_DEBOUNCE_MS = 800;
 
@@ -21,7 +22,8 @@ function getSummarySignature(p: ToadaProject): string {
 
 export function useProjectAutoSave(
   project: ToadaProject,
-  onHydrateProject: (hydrated: ToadaProject) => void
+  onHydrateProject: (hydrated: ToadaProject) => void,
+  onReconcileSilent?: Dispatch<SetStateAction<ToadaProject>>
 ) {
   const isHydratedRef = useRef(false);
   const timerRef = useRef<number | null>(null);
@@ -66,6 +68,9 @@ export function useProjectAutoSave(
         const hydrated = sanitizeProjectStepsInvariants({ ...saved, id: canonicalId, patterns: hydratedPatterns });
         lastSummarySigRef.current = getSummarySignature(hydrated);
         onHydrateProject(hydrated);
+        if (onReconcileSilent) {
+          scheduleSilentCloudMasterReconcile(hydrated, onReconcileSilent, () => isMounted);
+        }
         if (wasLegacyId) {
           void deleteToadaFromLibrary('toada-default').then(() => Promise.all([saveProjectToIndexedDB(hydrated), saveToadaToLibrary(hydrated)]));
         }
@@ -75,7 +80,7 @@ export function useProjectAutoSave(
     return () => {
       isMounted = false;
     };
-  }, [onHydrateProject]);
+  }, [onHydrateProject, onReconcileSilent]);
 
   // 2. Sauvegarde continue automatique régulée (debounce 800 ms)
   useEffect(() => {

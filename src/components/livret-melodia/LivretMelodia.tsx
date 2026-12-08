@@ -21,6 +21,7 @@ import { resolveFreshTimeAnchors } from '../../utils/timeAnchorParser';
 import { getBeatsPerMeasure, transposePitchNote } from '../../utils/musicalMath';
 import { getDefaultBeatResolutions } from '../../utils/alignmentMath';
 import { getPatternTotalDurationSec } from '../../utils/anacrusisTimingHelper';
+import { resolvePatternRecordedBpm } from '../../utils/patternAudioGeometry';
 
 export interface LivretMelodiaProps {
   initialPack?: VocalPackExport | null; cleanPCM?: Float32Array; sampleRate?: number;
@@ -52,8 +53,11 @@ export const LivretMelodia: React.FC<LivretMelodiaProps> = (props) => {
 
   useEffect(() => {
     if (!hasAudio || !resolvedPCM || isMelodiaReady) return;
-    const bpm = activePattern.bpm ?? activePattern.baseBpm ?? project.bpm ?? 88;
-    const effectiveBpm = Math.max(30, Math.round(bpm * (activeVariant?.speedRatio ?? 1)));
+    const physicalBpm = resolvePatternRecordedBpm(activePattern, project.bpm, activeVariant);
+    const effectiveBpm = Math.max(
+      30,
+      Math.round(activeVariant?.recordingResult?.recordedBpm ? physicalBpm : physicalBpm * (activeVariant?.speedRatio ?? 1))
+    );
     const effectivePitch = transposePitchNote(activePattern.referencePitch ?? 'C4', activeVariant?.pitchShiftSemitones ?? 0);
     const beatsPerMeasure = getBeatsPerMeasure(project.timeSignature);
     const beatResolutions = getDefaultBeatResolutions(project.timeSignature);
@@ -94,8 +98,10 @@ export const LivretMelodia: React.FC<LivretMelodiaProps> = (props) => {
         pcmLength: resolvedPCM.length, t1OffsetSec: rawT1 ?? res.canonicalT1Sec,
         trimStartSec, trimEndSec, vocalBounds: extractionOpts.vocalBounds, referencePitchHz: extractionOpts.referencePitchHz,
       });
+      const packWithPhysicalBpm = { ...res.pack, metadata: { ...res.pack.metadata, bpm: effectiveBpm } };
       updatePattern(activePattern.id, {
-        pack: res.pack, rawAudioSamples: res.cleanPCM, rawPitchCurve: res.pitchCurve,
+        recordedBpm: effectiveBpm,
+        pack: packWithPhysicalBpm, rawAudioSamples: res.cleanPCM, rawPitchCurve: res.pitchCurve,
         pitchCurve: shiftPitchCurveBySemitones(res.pitchCurve, extractionOpts.vocalTuningCents / 100),
         timeAnchors: freshAnchors,
         anacrusisSteps: preserveMidi ? (activePattern.anacrusisSteps || []) : res.anacrusisSteps,
@@ -124,7 +130,8 @@ export const LivretMelodia: React.FC<LivretMelodiaProps> = (props) => {
   }
 
   const beatsPerMeasure = getBeatsPerMeasure(project.timeSignature);
-  const beatDuration = 60 / (activePattern.bpm ?? activePattern.baseBpm ?? project.bpm ?? 88);
+  const physicalDisplayBpm = resolvePatternRecordedBpm(activePattern, project.bpm, activeVariant);
+  const beatDuration = 60 / physicalDisplayBpm;
   const measureDuration = beatsPerMeasure * beatDuration;
   const totalDurationSec = getPatternTotalDurationSec(activePattern.hasAnacrusis !== false, activePattern.measuresCount, measureDuration, 0.25, beatDuration);
 

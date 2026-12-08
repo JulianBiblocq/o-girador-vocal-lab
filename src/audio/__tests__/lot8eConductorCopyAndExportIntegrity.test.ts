@@ -13,7 +13,7 @@ import {
   createDefaultToadaProject,
   createDefaultVocalPattern,
 } from '../../types/toadaProject.types';
-import { resolvePatternPlaybackBuffer } from '../../utils/patternAudioGeometry';
+import { resolvePatternPlaybackBuffer, resolvePatternRecordedBpm } from '../../utils/patternAudioGeometry';
 import { slicePatternPcm } from '../../services/toadaPublishHelpers';
 import { copyPatternElements } from '../../utils/patternModularCopier';
 import { injectSourceIntoTargetPattern } from '../../utils/patternMirrorHelper';
@@ -239,11 +239,15 @@ test('Test 4 — Protection recordedBpm (88 BPM) & WSOLA 0 cent sans varispeed (
     { slotId: 'slot-2', puxadorPatternId: null, coroPatternId: coro.id },
   ];
 
-  // 4a. Protection BPM contre écrasement silencieux par Sequenciador (92 BPM)
+  // 4a. Passage au tempo maître Sequenciador (92 BPM) tout en préservant recordedBpm = 88 sur l'audio
   const synced = applySequenciadorBpmBackToProject(proj88, 92, 'preset-de-norte');
-  assert.equal(synced.bpm, 88);
-  assert.equal(synced.patterns[0].bpm, 88);
+  assert.equal(synced.bpm, 92);
+  assert.equal(synced.toadaMeta?.bpmDefaut, 92);
+  assert.equal(synced.toadaMeta?.lienSequenceurId, 'preset-de-norte');
+  assert.equal(synced.patterns[0].bpm, 92);
   assert.equal(synced.patterns[0].recordedBpm, 88);
+  assert.equal(synced.patterns[0].pack?.metadata.bpm, 88);
+  assert.equal(resolvePatternRecordedBpm(synced.patterns[0], synced.bpm), 88);
 
   // 4b. Changement volontaire de project.bpm = 92 : WSOLA 0 cent, 0 écart Puxador/Coro, 0 collision
   const render88 = renderFullSongPcm(proj88);

@@ -1,12 +1,12 @@
 /**
  * continuousCueHelper.ts
- * Planification audio en écouteur (Cue) du contre-rôle pendant la prise continue (< 90 lignes).
+ * Planification audio en écouteur (Cue) du contre-rôle pendant la prise continue (WSOLA 0 cent) (< 90 lignes).
  */
 import type { ToadaProject, VocalRole, VocalPatternItem } from '../types/toadaProject.types';
 import { getBeatsPerMeasure } from '../utils/musicalMath';
-import { getPatternT1OffsetSec } from '../utils/anacrusisTimingHelper';
-import { selectBestAudioVariant } from '../utils/variantMatcher';
+import { resolvePatternPlaybackBuffer } from '../utils/patternAudioGeometry';
 import { computeSlotsMeasureLayout } from '../components/conductor/toadaTimingScheduler';
+import { stretchPcmWsola } from './wsolaTimeStretcher';
 
 export const CONTINUOUS_LEAD_IN_MEASURES = 2;
 
@@ -37,47 +37,49 @@ export function scheduleContinuousCounterRole(
     const patToPlay: VocalPatternItem | undefined = counterRole === 'puxador' ? puxPat : coroPat;
     if (!patToPlay) return;
 
-    const match = selectBestAudioVariant(patToPlay.variants, 1.0, 0, patToPlay.baseBpm ?? patToPlay.bpm ?? projectBpm);
-    const variant = match?.variant ?? patToPlay.variants?.[patToPlay.activeVariantKey];
-    const rec = variant?.recordingResult ?? patToPlay.recordingResult;
+    const resolved = resolvePatternPlaybackBuffer(patToPlay, projectBpm, { beatsPerMeasure });
+    if (!resolved) return;
 
-    if (rec && rec.pcm && rec.pcm.length > 0) {
-      const { pcm, sampleRate } = rec;
-      const trimStartSec = variant?.trimStartSec || patToPlay.trimStartSec || 0;
-      const rawTrimEnd = variant?.trimEndSec || patToPlay.trimEndSec || 0;
-      const trimEndSec = rawTrimEnd > trimStartSec ? rawTrimEnd : pcm.length / sampleRate;
+    const { pcm, sampleRate, trimStartSec, trimEndSec, recordedBpm, offsetFromT1Sec, residualSemitones } = resolved;
+    const sStart = Math.max(0, Math.floor(trimStartSec * sampleRate));
+    const sEnd = Math.min(pcm.length, Math.floor(trimEndSec * sampleRate));
+    if (sEnd <= sStart) return;
 
-      const sStart = Math.max(0, Math.floor(trimStartSec * sampleRate));
-      const sEnd = Math.min(pcm.length, Math.floor(trimEndSec * sampleRate));
-      const len = Math.max(0, sEnd - sStart);
+    const rawSeg = pcm.subarray(sStart, sEnd);
+    const speedRatio = Math.max(0.5, Math.min(2.0, projectBpm / recordedBpm));
+    const timeScaleRatio = 1.0 / speedRatio;
+    const finalPcm = Math.abs(timeScaleRatio - 1.0) >= 0.002
+      ? stretchPcmWsola(rawSeg, sampleRate, timeScaleRatio, 0.005)
+      : rawSeg;
 
-      if (len > 0) {
-        const buffer = ctx.createBuffer(1, len, sampleRate);
-        buffer.getChannelData(0).set(pcm.subarray(sStart, sEnd));
+    const buffer = ctx.createBuffer(1, finalPcm.length, sampleRate);
+    buffer.getChannelData(0).set(finalPcm);
 
-        const source = ctx.createBufferSource();
-        source.buffer = buffer;
-        source.connect(ctx.destination);
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.playbackRate.value = 1.0;
+    source.connect(ctx.destination);
 
-        const explicitT1 = variant?.t1OffsetSec ?? patToPlay.t1OffsetSec ?? rec.t1OffsetSec;
-        const t1OffsetSec = getPatternT1OffsetSec(patToPlay.hasAnacrusis, measureDurationSec, explicitT1);
-        const recordedBpm = rec.recordedBpm || patToPlay.bpm || patToPlay.baseBpm || projectBpm;
-        const speedRatio = Math.max(0.25, Math.min(4.0, projectBpm / recordedBpm));
-        source.playbackRate.value = speedRatio;
+    const slotMeasureFromM0 = (CONTINUOUS_LEAD_IN_MEASURES - 1) + layout.startMeasure;
+    const blockT1Sec = marginBeforeM0Sec + slotMeasureFromM0 * measureDurationSec;
+    const startTime = audioCtxStart + blockT1Sec + offsetFromT1Sec * timeScaleRatio;
 
-        const slotMeasureFromM0 = (CONTINUOUS_LEAD_IN_MEASURES - 1) + layout.startMeasure;
-        const blockT1Sec = marginBeforeM0Sec + slotMeasureFromM0 * measureDurationSec;
-        const startTime = audioCtxStart + blockT1Sec + (trimStartSec - t1OffsetSec) / speedRatio;
-
-        if (match && match.residualSemitones !== 0) {
-          try { source.detune.setValueAtTime(match.residualSemitones * 100, Math.max(ctx.currentTime, startTime)); } catch {}
-        }
-        try {
-          source.start(Math.max(ctx.currentTime, startTime));
-          sources.push(source);
-        } catch {}
-      }
+    if (residualSemitones !== 0) {
+      try { source.detune.setValueAtTime(residualSemitones * 100, Math.max(ctx.currentTime, startTime)); } catch {}
     }
+    try {
+      const now = ctx.currentTime;
+      const bufDur = finalPcm.length / sampleRate;
+      if (startTime >= now) {
+        source.start(startTime, 0, bufDur);
+        sources.push(source);
+      } else if (now - startTime < bufDur) {
+        source.start(now, now - startTime, bufDur - (now - startTime));
+        sources.push(source);
+      } else {
+        source.disconnect();
+      }
+    } catch {}
   });
 
   return {

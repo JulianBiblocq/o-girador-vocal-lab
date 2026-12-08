@@ -10,9 +10,10 @@ import { useVocalTransportStore } from '../stores/useVocalTransportStore';
 import { fetchToadaPackById, fetchOrganizadorToadaById } from '../services/firebaseClient';
 import { parseToadaDocument } from '../utils/toadaSheetParser';
 import { generateToadaFromSheet } from '../utils/toadaConductorGenerator';
+import { scheduleSilentCloudMasterReconcile } from '../services/cloudMasterSyncService';
 
 export function useOrganizadorDeepLink(groupId: string | null, isAuthLoading = false) {
-  const { project, loadProject } = useToadaProject();
+  const { project, loadProject, setProjectSilent } = useToadaProject();
   const hasExecutedRef = useRef(false);
 
   useEffect(() => {
@@ -50,6 +51,7 @@ export function useOrganizadorDeepLink(groupId: string | null, isAuthLoading = f
           const pack = await fetchToadaPackById(toadaId);
           if (pack) {
             loadProject(pack);
+            scheduleSilentCloudMasterReconcile(pack, setProjectSilent);
             window.dispatchEvent(
               new CustomEvent('app-toast', {
                 detail: { type: 'success', message: `Toada « ${pack.title} » chargée depuis le Cloud !` },
@@ -69,6 +71,7 @@ export function useOrganizadorDeepLink(groupId: string | null, isAuthLoading = f
             const parsed = parseToadaDocument(doc, 'puxador');
             const updated = generateToadaFromSheet(project, parsed);
             loadProject(updated);
+            scheduleSilentCloudMasterReconcile(updated, setProjectSilent);
             window.dispatchEvent(
               new CustomEvent('app-toast', {
                 detail: { type: 'success', message: `Fiche « ${doc.titre} » chargée depuis Organizador !` },
@@ -82,5 +85,5 @@ export function useOrganizadorDeepLink(groupId: string | null, isAuthLoading = f
     };
 
     executeLoad();
-  }, [groupId, isAuthLoading, project, loadProject]);
+  }, [groupId, isAuthLoading, project, loadProject, setProjectSilent]);
 }

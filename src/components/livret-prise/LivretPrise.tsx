@@ -50,7 +50,7 @@ export const LivretPrise: React.FC = () => {
     () => false
   );
 
-  const bpm = activePattern.bpm ?? activePattern.baseBpm ?? project.bpm ?? 88, referencePitch = activePattern.referencePitch ?? 'C4';
+  const bpm = project.bpm ?? activePattern.bpm ?? activePattern.baseBpm ?? 88, referencePitch = activePattern.referencePitch ?? 'C4';
   const timeSignature = project.timeSignature, measuresCount = activePattern.measuresCount, hasAnacrusis = activePattern.hasAnacrusis !== false;
   const beatsPerMeasure = getBeatsPerMeasure(timeSignature), effectiveBpm = Math.max(30, Math.round(bpm * activeVariant.speedRatio));
   const effectivePitch = useMemo(() => transposePitchNote(referencePitch, activeVariant.pitchShiftSemitones), [referencePitch, activeVariant.pitchShiftSemitones]);

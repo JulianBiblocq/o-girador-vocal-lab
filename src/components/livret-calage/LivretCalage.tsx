@@ -24,6 +24,7 @@ import { getDefaultBeatResolutions } from '../../utils/alignmentMath';
 import { rebuildCanonicalCleanAudio } from '../../audio/melodicExtractionHelper';
 import { extractMelodicDataInWorker, isVocalDspCancelled } from '../../workers/vocalDspWorkerClient';
 import { autoSnapT1ToVocalOnset } from '../../audio/vocalOnsetDetector';
+import { resolvePatternRecordedBpm } from '../../utils/patternAudioGeometry';
 
 export const LivretCalage: React.FC = () => {
   const { project, activePattern, activeVariant, updatePattern, updateVariant, updatePatternAndVariant, updateHarmonyConfig } = useToadaProject();
@@ -34,7 +35,11 @@ export const LivretCalage: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const rawPCM = activeVariant.recordingResult?.pcm ?? null, sampleRate = activeVariant.recordingResult?.sampleRate ?? recordedSampleRate;
-  const bpm = activePattern.bpm ?? activePattern.baseBpm ?? project.bpm ?? 88, effectiveBpm = Math.max(30, Math.round(bpm * activeVariant.speedRatio));
+  const physicalBpm = resolvePatternRecordedBpm(activePattern, project.bpm, activeVariant);
+  const effectiveBpm = Math.max(
+    30,
+    Math.round(activeVariant.recordingResult?.recordedBpm ? physicalBpm : physicalBpm * activeVariant.speedRatio)
+  );
   const effectivePitch = transposePitchNote(activePattern.referencePitch ?? 'C4', activeVariant.pitchShiftSemitones);
   const timeSignature = project.timeSignature, measuresCount = activePattern.measuresCount;
   const beatsPerMeasure = getBeatsPerMeasure(timeSignature), hasAnacrusis = activePattern.hasAnacrusis !== false;
@@ -48,10 +53,17 @@ export const LivretCalage: React.FC = () => {
   const syncCalageState = useCallback((nextTrimStart: number, nextTrimEnd: number, nextT1: number, lowCut = activeVariant.lowCutEnabled, polish = activeVariant.enableTonePolish !== false) => {
     if (!rawPCM) return;
     const cleanPCM = rebuildCanonicalCleanAudio({ rawPCM, sampleRate, bpm: effectiveBpm, measuresCount, beatsPerMeasure, hasAnacrusis, trimStartSec: nextTrimStart, trimEndSec: nextTrimEnd, t1OffsetSec: nextT1, lowCutEnabled: lowCut, enableTonePolish: polish });
-    const rec = activeVariant.recordingResult ? { ...activeVariant.recordingResult, t1OffsetSec: nextT1 } : null;
+    const rec = activeVariant.recordingResult
+      ? { ...activeVariant.recordingResult, recordedBpm: activeVariant.recordingResult.recordedBpm ?? effectiveBpm, t1OffsetSec: nextT1 }
+      : null;
     const preserveMidi = Boolean(activePattern.midiLocked && (activePattern.mainSteps?.length ?? 0) > 0);
     const vUpd = { ...(rec ? { recordingResult: rec } : {}), trimStartSec: nextTrimStart, trimEndSec: nextTrimEnd, t1OffsetSec: nextT1, lowCutEnabled: lowCut, enableTonePolish: polish };
-    updatePatternAndVariant(activePattern.id, activeVariant.variantKey, { ...vUpd, rawAudioSamples: cleanPCM, hasCanonicalAlignment: preserveMidi as any, correctedAudioSamples: null }, vUpd);
+    updatePatternAndVariant(
+      activePattern.id,
+      activeVariant.variantKey,
+      { ...vUpd, recordedBpm: effectiveBpm, rawAudioSamples: cleanPCM, hasCanonicalAlignment: preserveMidi as any, correctedAudioSamples: null },
+      vUpd
+    );
   }, [rawPCM, sampleRate, effectiveBpm, measuresCount, beatsPerMeasure, hasAnacrusis, activeVariant, activePattern, updatePatternAndVariant]);
 
   const handleFileChange = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -61,7 +73,12 @@ export const LivretCalage: React.FC = () => {
     const snappedT1 = autoSnapT1ToVocalOnset({ pcm: res.pcm, sampleRate: res.sampleRate, bpm: effectiveBpm, timeAnchors: activePattern.timeAnchors, anacrusisSteps: activePattern.anacrusisSteps, mainSteps: activePattern.mainSteps, hasAnacrusis, beatsPerMeasure, expectedT1Sec: getPatternT1OffsetSec(hasAnacrusis, measureDuration) });
     const cleanPCM = rebuildCanonicalCleanAudio({ rawPCM: res.pcm, sampleRate: res.sampleRate, bpm: effectiveBpm, measuresCount, beatsPerMeasure, hasAnacrusis, trimStartSec: 0, trimEndSec: trimEnd, t1OffsetSec: snappedT1 });
     const rec = { pcm: res.pcm, sampleRate: res.sampleRate, recordedBpm: effectiveBpm, t1OffsetSec: snappedT1 };
-    updatePatternAndVariant(activePattern.id, activeVariant.variantKey, { recordingResult: rec, trimStartSec: 0, trimEndSec: trimEnd, t1OffsetSec: snappedT1, rawAudioSamples: cleanPCM, hasCanonicalAlignment: false as any, correctedAudioSamples: null, melodyneRegions: [] }, { recordingResult: rec, trimStartSec: 0, trimEndSec: trimEnd, t1OffsetSec: snappedT1 });
+    updatePatternAndVariant(
+      activePattern.id,
+      activeVariant.variantKey,
+      { recordedBpm: effectiveBpm, recordingResult: rec, trimStartSec: 0, trimEndSec: trimEnd, t1OffsetSec: snappedT1, rawAudioSamples: cleanPCM, hasCanonicalAlignment: false as any, correctedAudioSamples: null, melodyneRegions: [] },
+      { recordingResult: rec, trimStartSec: 0, trimEndSec: trimEnd, t1OffsetSec: snappedT1 }
+    );
     setRecordedSampleRate(res.sampleRate);
     if (fileInputRef.current) fileInputRef.current.value = '';
     if (res.durationSec > 10 || res.durationSec > totalDurationSec * 1.8) setIsSlicerOpen(true);
@@ -72,7 +89,16 @@ export const LivretCalage: React.FC = () => {
     const trimStartSec = meta?.trimStartSec ?? activeVariant.trimStartSec, trimEndSec = meta?.trimEndSec ?? activeVariant.trimEndSec, rawT1 = meta?.t1OffsetSec ?? curT1;
     try {
       const res = await extractMelodicDataInWorker({ rawPCM, sampleRate, bpm: effectiveBpm, timeSignature, measuresCount, beatsPerMeasure, beatResolutions, hasAnacrusis, trimStartSec, trimEndSec, t1OffsetSec: rawT1, referencePitch: effectivePitch, pitchShiftSemitones: activeVariant.pitchShiftSemitones, tessitura: activePattern.tessitura, assignedLyricsText: activePattern.assignedLyricsText, timeAnchors: activePattern.timeAnchors, lowCutEnabled: activeVariant.lowCutEnabled, enableTonePolish: activeVariant.enableTonePolish !== false, referenceMidiNotes: activePattern.referenceMidiNotes }, { dedupeKey: `calage_extract_${activePattern.id}` });
-      updatePatternAndVariant(activePattern.id, activeVariant.variantKey, { pack: res.pack, rawAudioSamples: res.cleanPCM, rawPitchCurve: res.pitchCurve, pitchCurve: res.pitchCurve, anacrusisSteps: res.anacrusisSteps, mainSteps: res.mainSteps, trimStartSec, trimEndSec, t1OffsetSec: rawT1, isMidiInitialized: true, midiLocked: false, hasCanonicalAlignment: true as any, correctedAudioSamples: null, melodyneRegions: [], stepStatus: { ...(activePattern.stepStatus || {}), recorded: true, trimmed: true } }, { trimStartSec, trimEndSec, t1OffsetSec: rawT1 });
+      const packWithPhysicalBpm = { ...res.pack, metadata: { ...res.pack.metadata, bpm: effectiveBpm } };
+      const patRec = activePattern.recordingResult
+        ? { ...activePattern.recordingResult, recordedBpm: activePattern.recordingResult.recordedBpm ?? effectiveBpm, t1OffsetSec: rawT1 }
+        : activePattern.recordingResult;
+      updatePatternAndVariant(
+        activePattern.id,
+        activeVariant.variantKey,
+        { recordedBpm: effectiveBpm, recordingResult: patRec, pack: packWithPhysicalBpm, rawAudioSamples: res.cleanPCM, rawPitchCurve: res.pitchCurve, pitchCurve: res.pitchCurve, anacrusisSteps: res.anacrusisSteps, mainSteps: res.mainSteps, trimStartSec, trimEndSec, t1OffsetSec: rawT1, isMidiInitialized: true, midiLocked: false, hasCanonicalAlignment: true as any, correctedAudioSamples: null, melodyneRegions: [], stepStatus: { ...(activePattern.stepStatus || {}), recorded: true, trimmed: true } },
+        { trimStartSec, trimEndSec, t1OffsetSec: rawT1 }
+      );
       setActiveLivret('melodia');
     } catch (err) { if (!isVocalDspCancelled(err)) console.warn('[LivretCalage] Worker error:', err); }
   }, [rawPCM, sampleRate, effectiveBpm, timeSignature, measuresCount, beatsPerMeasure, beatResolutions, hasAnacrusis, activeVariant, curT1, effectivePitch, activePattern, updatePatternAndVariant, setActiveLivret]);

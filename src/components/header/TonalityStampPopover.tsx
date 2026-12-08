@@ -12,6 +12,8 @@ import { analyzeFullProjectScale } from '../../audio/projectScaleAnalyzer';
 import { formatPitchClassLetter, formatPitchClassSolfege, shouldPreferFlatsForScale } from '../../utils/enharmonicNoteFormatter';
 import { resolveProjectDualScale, applyDualScaleToProject, clampTranspositionSemitones, computeSemitoneDistance } from '../../utils/scaleTranspositionHelper';
 import { syncTonaliteToOrganizadorFirestore } from '../../services/organizadorToadaPublisher';
+import { getSequenciadorMasterPresetId, isProjectDrivenBySequenciador } from '../../utils/sequenciadorMasterLock';
+import { SequenciadorMasterLockNotice } from './SequenciadorMasterLockNotice';
 import { NOTE_NAMES } from '../../utils/noteUtils';
 import { DEFAULT_REFERENCE_PITCH_HZ, MIN_REFERENCE_PITCH_HZ, MAX_REFERENCE_PITCH_HZ, sanitizePitchHz } from '../../utils/pitchHzContract';
 import { NumericDraftInput } from '../ui/NumericDraftInput';
@@ -39,6 +41,8 @@ export const TonalityStampPopover: React.FC = () => {
 
   const dual = useMemo(() => resolveProjectDualScale(project, language), [project, language]);
   const { sungScaleRoot: sungRoot, sungScaleMode: sungMode, transpositionSemitones: shiftSt } = dual;
+  const isSeqDriven = isProjectDrivenBySequenciador(project);
+  const seqPresetId = getSequenciadorMasterPresetId(project);
   const isLocked = sungMode !== 'chromatic';
   const fallbackMode: ScaleType = (project.sungScaleMode && project.sungScaleMode !== 'chromatic') ? (project.sungScaleMode as ScaleType) : lastMode;
   const preferFlats = shouldPreferFlatsForScale(sungRoot, isLocked ? sungMode : fallbackMode);
@@ -53,24 +57,36 @@ export const TonalityStampPopover: React.FC = () => {
   const applyDual = (nextRoot: string, nextMode: ScaleType, nextSt = shiftSt) => {
     if (nextMode !== 'chromatic') setLastMode(nextMode);
     const scaleChanged = nextRoot !== sungRoot || (nextMode !== 'chromatic' && nextMode !== sungMode);
-    const nextProj = applyDualScaleToProject(project, nextRoot, nextMode, nextSt, dual.sungReferencePitch, language, {
+    const effectiveSt = isSeqDriven
+      ? clampTranspositionSemitones(computeSemitoneDistance(nextRoot, dual.troupeScaleRoot))
+      : nextSt;
+    const nextProj = applyDualScaleToProject(project, nextRoot, nextMode, effectiveSt, dual.sungReferencePitch, language, {
       phraseTuningMode: scaleChanged ? 'recompute' : 'preserve',
     });
-    loadProject(nextProj); syncTonaliteToOrganizadorFirestore(nextProj);
+    loadProject(nextProj);
+    if (!isSeqDriven) {
+      syncTonaliteToOrganizadorFirestore(nextProj);
+    }
   };
 
   const handleAutoDetect = () => {
     const res = analyzeFullProjectScale(project.patterns, language, pitchHz);
+    const effectiveSt = isSeqDriven
+      ? clampTranspositionSemitones(computeSemitoneDistance(res.tonic, dual.troupeScaleRoot))
+      : shiftSt;
     const nextProj = applyDualScaleToProject(
       { ...project, patterns: res.updatedPatterns },
       res.tonic,
       res.scaleType,
-      shiftSt,
+      effectiveSt,
       res.referencePitch,
       language,
       { vocalTuningCents: res.vocalTuningCents, scaleLockEnabled: true, pendingScaleConfirmation: true }
     );
-    loadProject(nextProj); syncTonaliteToOrganizadorFirestore(nextProj);
+    loadProject(nextProj);
+    if (!isSeqDriven) {
+      syncTonaliteToOrganizadorFirestore(nextProj);
+    }
   };
 
   const handlePitchHzChange = (val: number) => {
@@ -83,6 +99,7 @@ export const TonalityStampPopover: React.FC = () => {
       <button type="button" onClick={() => setIsOpen((p) => !p)} title={t('stampTonalityTitle')} className="h-8 px-2.5 cordel-card-sm text-xs font-mono font-bold inline-flex items-center gap-1.5 hover:border-amber-500/70 transition-colors cursor-pointer">
         <Music2 className="w-3.5 h-3.5 text-[#9a3412] dark:text-amber-300 shrink-0" />
         <span className="text-theme-ink font-black truncate max-w-[165px]">{stampText}</span>
+        {isSeqDriven && <Lock className="w-3 h-3 text-[#9a3412] dark:text-amber-300 shrink-0" />}
         {pitchHz !== DEFAULT_REFERENCE_PITCH_HZ && <span className="text-[10px] text-[#0f766e] dark:text-teal-300 font-bold">{pitchHz}Hz</span>}
         <ChevronDown className="w-3 h-3 opacity-60 shrink-0" />
       </button>
@@ -124,17 +141,25 @@ export const TonalityStampPopover: React.FC = () => {
 
           <div className="flex items-center justify-between gap-1.5 pt-1.5 border-t border-[var(--cordel-border-sub)]">
             <span className="font-bold text-[#9a3412] dark:text-amber-300">{t('stampTroupeKeyLabel')} :</span>
-            <div className="inline-flex items-center gap-1">
-              <button type="button" onClick={() => applyDual(sungRoot, sungMode, clampTranspositionSemitones(shiftSt - 1))} className="px-1.5 py-0.5 cordel-btn rounded font-bold flex items-center cursor-pointer"><ChevronLeft className="w-3 h-3" />-1</button>
-              <select value={dual.troupeScaleRoot} onChange={(e) => applyDual(sungRoot, sungMode, computeSemitoneDistance(sungRoot, e.target.value))} className="cordel-card-sm px-1.5 py-0.5 font-bold text-[#9a3412] dark:text-amber-300 rounded cursor-pointer">
-                {NOTE_NAMES.map((n, i) => {
-                  const optFlats = shouldPreferFlatsForScale(i, sungMode);
-                  return <option key={n} value={n}>{formatPitchClassSolfege(i, language, optFlats)} ({formatPitchClassLetter(i, optFlats)})</option>;
-                })}
-              </select>
-              <button type="button" onClick={() => applyDual(sungRoot, sungMode, clampTranspositionSemitones(shiftSt + 1))} className="px-1.5 py-0.5 cordel-btn rounded font-bold flex items-center cursor-pointer">+1<ChevronRight className="w-3 h-3" /></button>
-            </div>
+            {isSeqDriven ? (
+              <span className="cordel-card-sm px-2 py-0.5 font-bold text-[#9a3412] dark:text-amber-300 rounded inline-flex items-center gap-1">
+                <Lock className="w-3 h-3 shrink-0" />
+                <span>{dual.troupeScaleLabel}</span>
+              </span>
+            ) : (
+              <div className="inline-flex items-center gap-1">
+                <button type="button" onClick={() => applyDual(sungRoot, sungMode, clampTranspositionSemitones(shiftSt - 1))} className="px-1.5 py-0.5 cordel-btn rounded font-bold flex items-center cursor-pointer"><ChevronLeft className="w-3 h-3" />-1</button>
+                <select value={dual.troupeScaleRoot} onChange={(e) => applyDual(sungRoot, sungMode, computeSemitoneDistance(sungRoot, e.target.value))} className="cordel-card-sm px-1.5 py-0.5 font-bold text-[#9a3412] dark:text-amber-300 rounded cursor-pointer">
+                  {NOTE_NAMES.map((n, i) => {
+                    const optFlats = shouldPreferFlatsForScale(i, sungMode);
+                    return <option key={n} value={n}>{formatPitchClassSolfege(i, language, optFlats)} ({formatPitchClassLetter(i, optFlats)})</option>;
+                  })}
+                </select>
+                <button type="button" onClick={() => applyDual(sungRoot, sungMode, clampTranspositionSemitones(shiftSt + 1))} className="px-1.5 py-0.5 cordel-btn rounded font-bold flex items-center cursor-pointer">+1<ChevronRight className="w-3 h-3" /></button>
+              </div>
+            )}
           </div>
+          {isSeqDriven && <SequenciadorMasterLockNotice presetId={seqPresetId} message={t('sequenciadorMasterTroupeKeyHint')} />}
 
           <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-[var(--cordel-border-sub)] text-[11px]">
             <div className="inline-flex items-center gap-1 cordel-card-sm p-0.5 rounded">

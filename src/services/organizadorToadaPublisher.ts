@@ -15,6 +15,10 @@ import { resolveActiveTenantContext } from './activeTenantResolver';
 import { sanitizePitchHz } from '../utils/pitchHzContract';
 import { VOCAL_GRAMMAR_VERSION, normalizeToadaTextV1ToV2 } from '../utils/vocalGrammarV2';
 import { resolveCanonicalToadaPackId } from '../utils/toadaPackIdResolver';
+import { getSequenciadorMasterPresetId, isProjectDrivenBySequenciador } from '../utils/sequenciadorMasterLock';
+import { fetchSequenciadorMasterSnapshot } from './cloudMasterSyncService';
+import { parseStoredScaleString } from '../audio/projectScaleAnalyzer';
+import { computeSemitoneDistance } from '../utils/scaleTranspositionHelper';
 import { syncLightweightToadaPackToFirestore } from './lightToadaPackPublisher';
 
 export interface OrganizadorPublishPayloadResult {
@@ -76,6 +80,7 @@ export function buildOrganizadorDocumentPayload(project: ToadaProject, groupId?:
 }
 
 export async function syncTonaliteToOrganizadorFirestore(project: ToadaProject): Promise<boolean> {
+  if (isProjectDrivenBySequenciador(project)) return false;
   const docId = project.toadaMeta?.id, repId = project.toadaMeta?.repertoireId;
   if (!docId && !repId) return false;
   try {
@@ -109,10 +114,36 @@ export async function publishToadaToOrganizador(
   if (existingDocId) {
     const packId = resolveCanonicalToadaPackId(project, { id: existingDocId });
     payload.cantadorToadaId = packId;
+    if (isProjectDrivenBySequenciador(project)) {
+      const presetId = getSequenciadorMasterPresetId(project);
+      const masterSnap = presetId ? await fetchSequenciadorMasterSnapshot(presetId) : null;
+      if (masterSnap) {
+        if (masterSnap.officialBpm) { payload.bpmDefaut = masterSnap.officialBpm; payload.bpm = masterSnap.officialBpm; }
+        if (masterSnap.troupeKey) {
+          payload.tonaliteDefaut = masterSnap.troupeKey;
+          const parsedTroupe = parseStoredScaleString(masterSnap.troupeKey);
+          if (parsedTroupe) {
+            payload.troupeScaleRoot = parsedTroupe.tonic;
+            payload.scaleRoot = parsedTroupe.tonic;
+            payload.scaleMode = parsedTroupe.scaleType;
+            payload.transpositionSemitones = computeSemitoneDistance(payload.sungScaleRoot || 'A', parsedTroupe.tonic);
+          }
+        } else if (masterSnap.transpositionSemitones !== undefined) {
+          payload.transpositionSemitones = masterSnap.transpositionSemitones;
+        }
+      } else {
+        delete payload.bpmDefaut; delete payload.bpm; delete payload.tonaliteDefaut;
+        delete payload.troupeScaleRoot; delete payload.scaleRoot; delete payload.scaleMode; delete payload.transpositionSemitones;
+      }
+    }
     try {
       await updateDoc(doc(db, 'documents', existingDocId), payload);
       await syncLightweightToadaPackToFirestore({ ...project, id: packId }, existingDocId, targetGroupId).catch(() => {});
-      return { success: true, documentId: existingDocId, cantadorToadaId: packId, bpm: resolvedBpm, scaleLabel: formattedScaleLabel };
+      return {
+        success: true, documentId: existingDocId, cantadorToadaId: packId,
+        bpm: Number(payload.bpmDefaut ?? resolvedBpm),
+        scaleLabel: String(payload.tonaliteDefaut ?? formattedScaleLabel),
+      };
     } catch {}
   }
 

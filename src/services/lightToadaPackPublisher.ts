@@ -3,7 +3,7 @@
  * Synchronisation automatique d'un pack mélodique et structurel léger (< 50 Ko, sans upload WAV)
  * vers Firestore `/toada_packs/{toadaId}` lors du renvoi Cantador ➔ Organizador (< 115 lignes).
  */
-import { doc, setDoc, updateDoc } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
 import { db } from '../firebase/config';
 import { type ToadaProject, DEFAULT_TOADA_BPM } from '../types/toadaProject.types';
 import { resolveProjectDualScale, transposeVocalSteps } from '../utils/scaleTranspositionHelper';
@@ -14,6 +14,9 @@ import { VOCAL_GRAMMAR_VERSION } from '../utils/vocalGrammarV2';
 import { getPatternUsageCount } from '../utils/unusedPatternsPurger';
 import { resolveCanonicalToadaPackId } from '../utils/toadaPackIdResolver';
 import { sanitizeVocalStepsInvariants } from '../utils/vocalStepInvariants';
+import { resolvePatternRecordedBpm } from '../utils/patternAudioGeometry';
+import { isProjectDrivenBySequenciador } from '../utils/sequenciadorMasterLock';
+import { doesToadaPackMatchProject } from '../utils/cloudMasterSyncHelpers';
 import { removeUndefinedFields } from './cloudToadaPublisher';
 
 export function buildLightweightToadaScorePack(
@@ -50,19 +53,26 @@ export function buildLightweightToadaScorePack(
   const lightPatterns = sourcePatterns.map((p, idx) => {
     const sungAna = stripHeavyStepFields(sanitizeVocalStepsInvariants(p.anacrusisSteps || []));
     const sungMain = stripHeavyStepFields(sanitizeVocalStepsInvariants(p.mainSteps || []));
+    const recBpm = resolvePatternRecordedBpm(p, bpm);
+    const patAudioUrl = (p as any).audioUrl;
     return {
       id: p.id, name: p.name, role: p.role, cardIndex: p.cardIndex ?? idx,
-      bpm: Number(p.bpm || p.baseBpm || bpm), measuresCount: p.measuresCount || 1,
+      bpm: Number(p.bpm || p.baseBpm || bpm), recordedBpm: recBpm, measuresCount: p.measuresCount || 1,
       hasAnacrusis: p.hasAnacrusis !== false, anacrusisBeats: p.anacrusisBeats,
       hasTailBeat: Boolean(p.hasTailBeat || p.exitBeat === 1), exitBeat: p.exitBeat,
       foldNotesView: Boolean(p.foldNotesView),
       referencePitch: transposePitchNote(p.referencePitch || 'A3', shiftSt),
       sungReferencePitch: p.referencePitch || 'A3', transpositionSemitones: shiftSt,
+      packTranspositionSemitones: shiftSt,
       stepsInTroupeKey: true, referenceMidiNotes: p.referenceMidiNotes || [],
       assignedLyricsText: p.assignedLyricsText || '', assignedPhoneticText: p.assignedPhoneticText || '',
       rawLineCode: p.rawLineCode || '', harmonyGrid: p.harmonyGrid || null,
       anacrusisSteps: transposeVocalSteps(sungAna, shiftSt), mainSteps: transposeVocalSteps(sungMain, shiftSt),
       sungAnacrusisSteps: sungAna, sungMainSteps: sungMain,
+      ...(patAudioUrl ? {
+        audioUrl: patAudioUrl, t1OffsetSec: p.t1OffsetSec ?? 0,
+        startOffsetSec: (p as any).startOffsetSec, trimStartSec: p.trimStartSec ?? 0, trimEndSec: p.trimEndSec ?? 0,
+      } : {}),
     };
   });
 
@@ -81,6 +91,60 @@ export function buildLightweightToadaScorePack(
   });
 }
 
+/**
+ * Fusionne un pack léger avec le document `/toada_packs/{id}` existant afin de ne jamais
+ * détruire `audioUrl`, `recordedBpm`, `t1OffsetSec`, `trimStartSec`, `trimEndSec` ni le tempo maître.
+ */
+export function mergeLightweightPackWithExisting(
+  nextPack: Record<string, any>,
+  existingPack: Record<string, any> | null | undefined,
+  project: Pick<ToadaProject, 'id' | 'title' | 'toadaMeta'>
+): Record<string, any> {
+  if (!existingPack || !doesToadaPackMatchProject(project, String(nextPack.id || ''), existingPack)) {
+    return nextPack;
+  }
+  const existingList: any[] = Array.isArray(existingPack.patterns) ? existingPack.patterns : [];
+  const mergedPatterns = (Array.isArray(nextPack.patterns) ? nextPack.patterns : []).map((np: any) => {
+    const match =
+      existingList.find((ep) => ep?.id && ep.id === np.id) ??
+      existingList.find((ep) => ep?.cardIndex !== undefined && ep.cardIndex === np.cardIndex && ep.role === np.role) ??
+      existingList.find((ep) => ep?.name && ep.name === np.name && ep.role === np.role);
+    if (!match) return np;
+    return removeUndefinedFields({
+      ...np,
+      audioUrl: np.audioUrl ?? match.audioUrl,
+      recordedBpm: match.recordedBpm ?? np.recordedBpm,
+      t1OffsetSec: match.t1OffsetSec ?? np.t1OffsetSec,
+      startOffsetSec: match.startOffsetSec ?? np.startOffsetSec,
+      trimStartSec: match.trimStartSec ?? np.trimStartSec,
+      trimEndSec: match.trimEndSec ?? np.trimEndSec,
+      hasTailBeat: np.hasTailBeat || Boolean(match.hasTailBeat),
+      packTranspositionSemitones: match.packTranspositionSemitones ?? np.packTranspositionSemitones,
+      sampleRate: match.sampleRate ?? np.sampleRate,
+      isReady: Boolean(np.audioUrl || match.audioUrl || match.isReady),
+    });
+  });
+
+  const hasAudioUrl = mergedPatterns.some((p: any) => Boolean(p.audioUrl));
+  const seqDriven = isProjectDrivenBySequenciador(project);
+  const masterBpm = seqDriven && typeof existingPack.bpm === 'number' ? existingPack.bpm : nextPack.bpm;
+  const masterTroupeKey = seqDriven && existingPack.troupeKey ? existingPack.troupeKey : nextPack.troupeKey;
+  const masterTroupeRoot = seqDriven && existingPack.troupeScaleRoot ? existingPack.troupeScaleRoot : nextPack.troupeScaleRoot;
+  const masterSt = seqDriven && existingPack.transpositionSemitones !== undefined
+    ? existingPack.transpositionSemitones
+    : nextPack.transpositionSemitones;
+
+  return removeUndefinedFields({
+    ...nextPack,
+    bpm: masterBpm,
+    troupeKey: masterTroupeKey,
+    troupeScaleRoot: masterTroupeRoot,
+    transpositionSemitones: masterSt,
+    isLightScorePack: hasAudioUrl ? false : nextPack.isLightScorePack,
+    patterns: mergedPatterns,
+  });
+}
+
 export async function syncLightweightToadaPackToFirestore(
   project: ToadaProject,
   documentId: string,
@@ -88,12 +152,16 @@ export async function syncLightweightToadaPackToFirestore(
 ): Promise<Record<string, any>> {
   const toadaId = resolveCanonicalToadaPackId(project, documentId ? { id: documentId } : undefined);
   const packPayload = buildLightweightToadaScorePack(project, { toadaId, documentId, groupId: targetGroupId });
-  await setDoc(doc(db, 'toada_packs', toadaId), packPayload, { merge: true });
+  const existingSnap = await getDoc(doc(db, 'toada_packs', toadaId)).catch(() => null);
+  const finalPayload = existingSnap?.exists()
+    ? mergeLightweightPackWithExisting(packPayload, existingSnap.data(), project)
+    : packPayload;
+  await setDoc(doc(db, 'toada_packs', toadaId), finalPayload, { merge: true });
   if (documentId) {
     await updateDoc(doc(db, 'documents', documentId), {
       cantadorToadaId: toadaId,
       cantadorValidated: true,
     }).catch(() => {});
   }
-  return packPayload;
+  return finalPayload;
 }
