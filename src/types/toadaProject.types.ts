@@ -60,6 +60,7 @@ export interface VocalPatternItem {
   role: VocalRole;
   measuresCount: 1 | 2 | 3 | 4;
   linkedSourcePatternId?: string | null;
+  recordedBpm?: number;
   baseBpm?: number;
   bpm?: number;
   referencePitch?: string;

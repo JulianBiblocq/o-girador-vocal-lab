@@ -89,7 +89,12 @@ const generatedProject = generateToadaFromSheet(baseProject, parsed, { bpm: norm
 
 assert.strictEqual(generatedProject.bpm, 88, 'Le tempo du projet généré doit être 88 BPM');
 assert.strictEqual(generatedProject.patterns.length, 12, 'Doit générer exactement 12 patterns (1 par carte)');
-assert.strictEqual(generatedProject.slots.length, 8, 'Doit générer exactement 8 slots Conducteur (strophes #5..#8 et #9..#12 superposées Puxador+Coro)');
+assert.strictEqual(generatedProject.slots.length, 12, 'Doit générer exactement 12 slots Conducteur séquentiels Appel -> Réponse (zéro superposition implicite sur #5..#8 / #9..#12)');
+assert.strictEqual(
+  generatedProject.slots.some((s) => Boolean(s.puxadorPatternId && s.coroPatternId)),
+  false,
+  'Aucun slot ne doit superposer involontairement Puxador et Coro sans Tutti explicite'
+);
 generatedProject.patterns.forEach((p, idx) => {
   assert.strictEqual(p.cardIndex, idx, `Le pattern #${idx + 1} doit avoir cardIndex: ${idx}`);
   assert.strictEqual(p.bpm, 88, `Le pattern ${p.name} doit avoir bpm: 88`);

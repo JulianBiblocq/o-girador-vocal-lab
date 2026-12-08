@@ -1,105 +1,99 @@
 /**
  * fullSongWavExporter.ts
- * Export WAV 16-bit PCM du chant complet (enchaînement des blocs du Conducteur)
- * via OfflineAudioContext avec Varispeed, tuilage d'anacrouse et harmonie (< 130 lignes).
+ * Export WAV 16-bit PCM du chant complet Conducteur à partir du moteur pur `renderFullSongPcm`
+ * (zéro `playbackRate` varispeed, WSOLA 0 cent, mixage harmonique/synthé optionnel en OfflineAudioContext).
  */
-import type { ToadaProject, VocalPatternItem } from '../types/toadaProject.types';
-import { getBeatsPerMeasure } from './musicalMath';
+import type { ToadaProject } from '../types/toadaProject.types';
 import { getPatternT1OffsetSec } from './anacrusisTimingHelper';
-import { selectBestAudioVariant } from './variantMatcher';
 import { scheduleMelodySteps } from '../audio/synthVoiceHelper';
 import { computeSlotsMeasureLayout } from '../components/conductor/toadaTimingScheduler';
 import { HarmonyPlayerEngine } from '../audio/harmony/HarmonyPlayerEngine';
 import { encodeWavInWorker } from '../workers/vocalDspWorkerClient';
+import { resolvePatternPlaybackBuffer } from './patternAudioGeometry';
+import {
+  renderFullSongPcm,
+  type FullSongSlotPlacement,
+  type RenderedFullSongPcm,
+} from '../audio/fullSongPcmRenderer';
 
-function schedulePatternAudio(ctx: BaseAudioContext, pat: VocalPatternItem, slotT1Sec: number, measureDurationSec: number, projectBpm: number) {
-  const match = selectBestAudioVariant(pat.variants, 1.0, 0, pat.baseBpm ?? pat.bpm ?? projectBpm);
-  const variant = match?.variant ?? pat.variants?.[pat.activeVariantKey];
-  const rec = variant?.recordingResult ?? pat.recordingResult;
-  const isMainVar = !variant || (variant.speedRatio === 1 && variant.pitchShiftSemitones === 0);
-  const useCorrected = Boolean(isMainVar && pat.correctedAudioSamples && pat.correctedAudioSamples.length > 0);
+export { renderFullSongPcm, type FullSongSlotPlacement, type RenderedFullSongPcm };
 
-  if (useCorrected || (rec && rec.pcm && rec.pcm.length > 0)) {
-    const pcm = useCorrected ? pat.correctedAudioSamples! : rec!.pcm;
-    const sampleRate = useCorrected ? (pat.pack?.audio?.sampleRate ?? rec?.sampleRate ?? 44100) : rec!.sampleRate;
-    const recordedBpm = useCorrected ? (pat.pack?.metadata?.bpm || pat.bpm || pat.baseBpm || projectBpm) : (rec?.recordedBpm || pat.bpm || pat.baseBpm || projectBpm);
-    const origMeasureDur = measureDurationSec * (projectBpm / recordedBpm);
-    const explicitT1 = useCorrected
-      ? (pat.hasAnacrusis !== false ? origMeasureDur : 0.15)
-      : (variant?.t1OffsetSec ?? pat.t1OffsetSec ?? rec?.t1OffsetSec);
-    const t1OffsetSec = getPatternT1OffsetSec(pat.hasAnacrusis !== false, origMeasureDur, explicitT1);
-    const trimStartSec = useCorrected ? (pat.pack?.audio?.trim?.startSec ?? 0) : (variant?.trimStartSec || pat.trimStartSec || 0);
-    const rawTrimEnd = useCorrected ? (pat.pack?.audio?.trim?.endSec ?? 0) : (variant?.trimEndSec || pat.trimEndSec || 0);
-    const trimEndSec = rawTrimEnd > trimStartSec ? rawTrimEnd : pcm.length / sampleRate;
-    const sStart = Math.max(0, Math.floor(trimStartSec * sampleRate));
-    const sEnd = Math.min(pcm.length, Math.floor(trimEndSec * sampleRate));
-    const len = Math.max(0, sEnd - sStart);
-    if (len === 0) return;
-
-    const audioBuf = ctx.createBuffer(1, len, sampleRate);
-    audioBuf.getChannelData(0).set(pcm.subarray(sStart, sEnd));
-    const source = ctx.createBufferSource();
-    source.buffer = audioBuf;
-    source.connect(ctx.destination);
-
-    const speedRatio = Math.max(0.25, Math.min(4.0, projectBpm / recordedBpm));
-    source.playbackRate.value = speedRatio;
-
-    const when = slotT1Sec + (trimStartSec - t1OffsetSec) / speedRatio;
-    if (match && match.residualSemitones !== 0) {
-      try { source.detune.setValueAtTime(match.residualSemitones * 100, Math.max(0, when)); } catch {}
-    }
-    if (when >= 0) {
-      source.start(when);
-    } else {
-      const elapsedBuf = -when * speedRatio;
-      if (elapsedBuf < len / sampleRate) source.start(0, elapsedBuf);
-    }
-  } else if (pat.mainSteps && pat.mainSteps.length > 0) {
-    const t1OffsetSec = getPatternT1OffsetSec(pat.hasAnacrusis, measureDurationSec, pat.t1OffsetSec);
-    const stepDur = measureDurationSec / 16;
-    if (pat.hasAnacrusis && pat.anacrusisSteps?.length > 0) {
-      scheduleMelodySteps(ctx as any, ctx.destination, pat.anacrusisSteps, stepDur, Math.max(0, slotT1Sec - t1OffsetSec));
-    }
-    scheduleMelodySteps(ctx as any, ctx.destination, pat.mainSteps, stepDur, slotT1Sec);
-  }
-}
-
+/**
+ * Exporte le chant complet en fichier `.wav` 16-bit PCM mono téléchargeable dans le navigateur.
+ */
 export async function exportFullSongWav(project: ToadaProject): Promise<void> {
-  const bpm = project.bpm || 88;
-  const beatsPerMeasure = getBeatsPerMeasure(project.timeSignature);
-  const measureDurationSec = beatsPerMeasure * (60 / bpm);
-  const layouts = computeSlotsMeasureLayout(project.slots, project.patterns);
-  const lastLayout = layouts[layouts.length - 1];
-  const totalMeasures = lastLayout ? lastLayout.startMeasure + lastLayout.advanceMeasures : 2;
+  const renderedVocals = renderFullSongPcm(project);
+  let finalPcm = renderedVocals.pcm;
+  const sampleRate = renderedVocals.sampleRate;
+  const needsOfflineMix =
+    Boolean(project.harmonyConfig?.enabled || renderedVocals.hasSynthOnlyPatterns) &&
+    typeof OfflineAudioContext !== 'undefined';
 
-  const totalDurationSec = (totalMeasures + 1) * measureDurationSec + 1.0;
-  const sampleRate = 44100;
-  const offlineCtx = new OfflineAudioContext(1, Math.ceil(totalDurationSec * sampleRate), sampleRate);
-  const harmonyEngine = new HarmonyPlayerEngine();
+  if (needsOfflineMix) {
+    const offlineCtx = new OfflineAudioContext(1, renderedVocals.pcm.length, sampleRate);
+    const vocalBuf = offlineCtx.createBuffer(1, renderedVocals.pcm.length, sampleRate);
+    vocalBuf.getChannelData(0).set(renderedVocals.pcm);
+    const vocalSrc = offlineCtx.createBufferSource();
+    vocalSrc.buffer = vocalBuf;
+    vocalSrc.playbackRate.value = 1.0;
+    vocalSrc.connect(offlineCtx.destination);
+    vocalSrc.start(0);
 
-  layouts.forEach((layout) => {
-    const slot = project.slots[layout.slotIndex];
-    const puxPat = project.patterns.find((p) => p.id === slot.puxadorPatternId);
-    const coroPat = project.patterns.find((p) => p.id === slot.coroPatternId);
-    const slotT1Sec = layout.startMeasure * measureDurationSec;
+    const layouts = computeSlotsMeasureLayout(project.slots, project.patterns);
+    const harmonyEngine = new HarmonyPlayerEngine();
+    const { bpm, beatsPerMeasure, measureDurationSec, leadInMeasures } = renderedVocals;
 
-    if (puxPat) schedulePatternAudio(offlineCtx, puxPat, slotT1Sec, measureDurationSec, bpm);
-    if (coroPat) schedulePatternAudio(offlineCtx, coroPat, slotT1Sec, measureDurationSec, bpm);
+    for (const layout of layouts) {
+      const slot = project.slots[layout.slotIndex];
+      const puxPat = project.patterns.find((p) => p.id === slot.puxadorPatternId);
+      const coroPat = project.patterns.find((p) => p.id === slot.coroPatternId);
+      const slotT1Sec = (leadInMeasures + (layout.startMeasure - 1)) * measureDurationSec;
 
-    const patHarmony = puxPat?.harmonyGrid || coroPat?.harmonyGrid || project.globalHarmonyGrid;
-    if (project.harmonyConfig?.enabled && patHarmony) {
-      harmonyEngine.schedule(offlineCtx as unknown as AudioContext, offlineCtx.destination, {
-        grid: patHarmony, bpm, beatsPerMeasure, measuresCount: layout.measuresInSlot,
-        startTime: slotT1Sec, totalDurationSec: layout.measuresInSlot * measureDurationSec,
-        hasAnacrusis: false, t1OffsetSec: 0, append: true,
-        profile: project.harmonyConfig.profile, volume: project.harmonyConfig.volume, muteBass: project.harmonyConfig.muteBass,
-      });
+      for (const pat of [puxPat, coroPat]) {
+        if (!pat) continue;
+        const hasAudio = Boolean(
+          resolvePatternPlaybackBuffer(pat, bpm, { beatsPerMeasure, allowCorrected: false })
+        );
+        if (!hasAudio && pat.mainSteps?.length) {
+          const t1Off = getPatternT1OffsetSec(pat.hasAnacrusis, measureDurationSec, pat.t1OffsetSec);
+          const stepDur = measureDurationSec / 16;
+          if (pat.hasAnacrusis && pat.anacrusisSteps?.length) {
+            scheduleMelodySteps(
+              offlineCtx as any,
+              offlineCtx.destination,
+              pat.anacrusisSteps,
+              stepDur,
+              Math.max(0, slotT1Sec - t1Off)
+            );
+          }
+          scheduleMelodySteps(offlineCtx as any, offlineCtx.destination, pat.mainSteps, stepDur, slotT1Sec);
+        }
+      }
+
+      const patHarmony = puxPat?.harmonyGrid || coroPat?.harmonyGrid || project.globalHarmonyGrid;
+      if (project.harmonyConfig?.enabled && patHarmony) {
+        harmonyEngine.schedule(offlineCtx as unknown as AudioContext, offlineCtx.destination, {
+          grid: patHarmony,
+          bpm,
+          beatsPerMeasure,
+          measuresCount: layout.measuresInSlot,
+          startTime: slotT1Sec,
+          totalDurationSec: layout.measuresInSlot * measureDurationSec,
+          hasAnacrusis: false,
+          t1OffsetSec: 0,
+          append: true,
+          profile: project.harmonyConfig.profile,
+          volume: project.harmonyConfig.volume,
+          muteBass: project.harmonyConfig.muteBass,
+        });
+      }
     }
-  });
 
-  const rendered = await offlineCtx.startRendering();
-  const { wavArrayBuffer } = await encodeWavInWorker({ pcm: rendered.getChannelData(0), sampleRate });
+    const mixed = await offlineCtx.startRendering();
+    finalPcm = mixed.getChannelData(0);
+  }
+
+  const { wavArrayBuffer } = await encodeWavInWorker({ pcm: finalPcm, sampleRate });
   const blob = new Blob([wavArrayBuffer], { type: 'audio/wav' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');

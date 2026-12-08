@@ -9,10 +9,12 @@ import type { VocalPackExport, VocalStepData, PitchCurvePoint, MelodyneRegion } 
 import type { ToadaDocument } from '../types/toadaDocument.types';
 import { audioBufferToWavBase64 } from './wavEncoder';
 import { getBeatsPerMeasure } from './musicalMath';
-import { getPatternT1OffsetSec } from './anacrusisTimingHelper';
 import { resolveProjectDualScale, transposeVocalSteps } from './scaleTranspositionHelper';
-import { getOrComputeTroupeTransposedPCM } from '../audio/formantPreservingPitchShifter';
 import { slicePatternPcm } from '../services/toadaPublishHelpers';
+import { resolvePatternPlaybackBuffer, resolvePatternRecordedBpm } from './patternAudioGeometry';
+import { doesPatternRequireSinglePassDsp, renderPatternSinglePassPcmSync } from './patternSinglePassDsp';
+import { resolveEffectivePatternTuningCents, resolveVoiceTuningRenderMode } from './projectExtractionOptions';
+import { sanitizePitchHz } from './pitchHzContract';
 
 export function isPatternReadyForSequenciador(p: VocalPatternItem): boolean {
   const hasRec = Boolean(
@@ -64,29 +66,48 @@ export function buildToadaPack(project: ToadaProject, currentPack?: VocalPackExp
   const ignoreMelodyPitch = sequenciadorExportMode === 'rhythm_only';
   const projectBpm = Number(project.bpm || project.toadaMeta?.bpmDefaut || DEFAULT_TOADA_BPM);
   const beatsPerMeasure = getBeatsPerMeasure(project.timeSignature);
-  const dualScale = resolveProjectDualScale(project, 'fr'), shiftSt = dualScale.transpositionSemitones;
+  const dualScale = resolveProjectDualScale(project, 'fr');
+  const shiftSt = dualScale.transpositionSemitones;
+  const renderMode = resolveVoiceTuningRenderMode(project);
+  const referencePitchHz = sanitizePitchHz(project.referencePitchHz ?? project.toadaMeta?.referencePitchHz);
 
   const patterns: ExportedPatternData[] = project.patterns.map((p) => {
     const isReady = isPatternReadyForSequenciador(p);
     const masterVar = p.variants?.norm_norm || p.variants?.[p.activeVariantKey];
-    const rec = p.recordingResult ?? masterVar?.recordingResult;
-    const recordedBpm = Number(rec?.recordedBpm || p.baseBpm || p.bpm || projectBpm);
-    const measureDurationSec = beatsPerMeasure * (60 / recordedBpm);
-    const sr = rec?.sampleRate || p.pack?.audio?.sampleRate || 44100;
-    const useCorr = Boolean(p.correctedAudioSamples && p.correctedAudioSamples.length > 0);
-    const fullPcm = useCorr ? p.correctedAudioSamples : (rec?.pcm ?? p.rawAudioSamples);
-    const explicitT1 = p.t1OffsetSec ?? masterVar?.t1OffsetSec ?? rec?.t1OffsetSec;
-    const rawT1 = useCorr ? getPatternT1OffsetSec(p.hasAnacrusis, measureDurationSec) : getPatternT1OffsetSec(p.hasAnacrusis, measureDurationSec, explicitT1);
-    const rawTrimStart = useCorr ? (p.pack?.audio?.trim?.startSec ?? 0) : (p.trimStartSec ?? masterVar?.trimStartSec ?? 0);
-    const rawEnd = useCorr ? (p.pack?.audio?.trim?.endSec ?? 0) : (p.trimEndSec || masterVar?.trimEndSec || 0);
-    const rawTrimEnd = rawEnd > 0 ? rawEnd : (fullPcm ? fullPcm.length / sr : 0);
+    const singlePassOpts = {
+      transpositionSemitones: shiftSt,
+      vocalTuningCents: resolveEffectivePatternTuningCents(project, p),
+      voiceTuningRenderMode: renderMode,
+      referencePitchHz,
+      beatsPerMeasure,
+    };
+    const needsDsp = doesPatternRequireSinglePassDsp(p, singlePassOpts);
+    const resolved = resolvePatternPlaybackBuffer(p, projectBpm, {
+      beatsPerMeasure,
+      preferRawForSinglePass: needsDsp,
+      allowCorrected: false,
+    });
+    const recordedBpm = resolved ? resolved.recordedBpm : resolvePatternRecordedBpm(p, projectBpm);
+    const sr = resolved?.sampleRate ?? p.recordingResult?.sampleRate ?? p.pack?.audio?.sampleRate ?? 44100;
 
-    let b64: string | undefined, trimStartSec = p.trimStartSec ?? 0, trimEndSec = p.trimEndSec ?? 0, t1OffsetSec = p.t1OffsetSec ?? rawT1;
-    if (fullPcm && fullPcm.length > 0) {
-      const sliced = slicePatternPcm(fullPcm, sr, rawT1, rawTrimStart, rawTrimEnd);
-      const troupePcm = shiftSt !== 0 ? getOrComputeTroupeTransposedPCM(sliced.slicedPcm, sr, shiftSt) : sliced.slicedPcm;
-      b64 = audioBufferToWavBase64(troupePcm, sr);
-      trimStartSec = 0; trimEndSec = sliced.slicedDurationSec; t1OffsetSec = sliced.exportedT1OffsetSec;
+    let b64: string | undefined;
+    let trimStartSec = p.trimStartSec ?? 0;
+    let trimEndSec = p.trimEndSec ?? 0;
+    let t1OffsetSec = p.t1OffsetSec ?? (resolved?.t1OffsetSec ?? 0);
+
+    if (resolved) {
+      const renderedFull = renderPatternSinglePassPcmSync(p, resolved, singlePassOpts);
+      const sliced = slicePatternPcm(
+        renderedFull,
+        resolved.sampleRate,
+        resolved.t1OffsetSec,
+        resolved.trimStartSec,
+        resolved.trimEndSec
+      );
+      b64 = audioBufferToWavBase64(sliced.slicedPcm, resolved.sampleRate);
+      trimStartSec = 0;
+      trimEndSec = sliced.slicedDurationSec;
+      t1OffsetSec = sliced.exportedT1OffsetSec;
     }
 
     const hasAnac = p.hasAnacrusis !== false, hasTailBeat = Boolean(p.hasTailBeat || p.exitBeat === 1);

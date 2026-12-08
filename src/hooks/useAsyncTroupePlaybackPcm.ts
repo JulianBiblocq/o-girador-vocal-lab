@@ -43,10 +43,11 @@ export function useAsyncTroupePlaybackPcm(
   const renderMode = singlePassOpts?.voiceTuningRenderMode ?? DEFAULT_VOICE_TUNING_RENDER_MODE;
   const steps = singlePassOpts?.allSteps ?? EMPTY_STEPS;
   const regions = singlePassOpts?.regions ?? EMPTY_MELODYNE_REGIONS;
-  const rawPcmLen = singlePassOpts?.rawPCM?.length ?? 0;
+  const baseRawPcm = singlePassOpts?.rawPCM?.length ? singlePassOpts.rawPCM : activePCM;
+  const rawPcmLen = baseRawPcm.length;
 
   const useSinglePass = Boolean(
-    rawPcmLen > 0 && hasActiveMelodyneRenderWork(cents, regions, steps, renderMode, 0)
+    singlePassOpts?.rawPCM?.length && hasActiveMelodyneRenderWork(cents, regions, steps, renderMode, 0)
   );
 
   const renderKey = useMemo(() => {
@@ -85,19 +86,19 @@ export function useAsyncTroupePlaybackPcm(
   const [shiftedResult, setShiftedResult] = useState<{ key: string; pcm: Float32Array } | null>(null);
   const lastRenderedKeyRef = useRef<string | null>(null);
   const inFlightKeyRef = useRef<string | null>(null);
-  const latestRef = useRef({ activePCM, singlePassOpts });
+  const latestRef = useRef({ activePCM, baseRawPcm, singlePassOpts });
   useEffect(() => {
-    latestRef.current = { activePCM, singlePassOpts };
+    latestRef.current = { activePCM, baseRawPcm, singlePassOpts };
   });
 
   useEffect(() => subscribeVocalDspBusy((count) => setIsDspBusy(count > 0)), []);
 
   useEffect(() => {
     const snap = latestRef.current;
-    if (listenTarget !== 'troupe' || transpositionSemitones === 0 || !snap.activePCM?.length) {
+    if (listenTarget !== 'troupe' || transpositionSemitones === 0 || !snap.baseRawPcm?.length) {
       return;
     }
-    if (!useSinglePass && peekCachedTroupePCM(snap.activePCM, sampleRate, transpositionSemitones)) {
+    if (!useSinglePass && peekCachedTroupePCM(snap.baseRawPcm, sampleRate, transpositionSemitones)) {
       lastRenderedKeyRef.current = renderKey;
       return;
     }
@@ -128,7 +129,7 @@ export function useAsyncTroupePlaybackPcm(
           }
         : {
             mode: 'formant_shift' as const,
-            pcm: snap.activePCM,
+            pcm: snap.baseRawPcm,
             sampleRate,
             shiftSemitones: transpositionSemitones,
             voiceTuningRenderMode: renderMode,
@@ -142,7 +143,7 @@ export function useAsyncTroupePlaybackPcm(
           inFlightKeyRef.current = null;
         }
         if (!useSinglePass) {
-          storeCachedTroupePCM(snap.activePCM, sampleRate, transpositionSemitones, res.processedPCM);
+          storeCachedTroupePCM(snap.baseRawPcm, sampleRate, transpositionSemitones, res.processedPCM);
         }
         setShiftedResult({ key: renderKey, pcm: res.processedPCM });
       })
@@ -167,8 +168,8 @@ export function useAsyncTroupePlaybackPcm(
   const playbackPCM =
     listenTarget === 'troupe' && transpositionSemitones !== 0
       ? (matchedShifted ??
-          (!useSinglePass ? peekCachedTroupePCM(activePCM, sampleRate, transpositionSemitones) : null) ??
-          activePCM)
+          (!useSinglePass ? peekCachedTroupePCM(baseRawPcm, sampleRate, transpositionSemitones) : null) ??
+          baseRawPcm)
       : activePCM;
 
   return { playbackPCM, isDspBusy };

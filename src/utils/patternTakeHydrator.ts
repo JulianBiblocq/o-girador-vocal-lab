@@ -88,6 +88,9 @@ export async function hydratePatternWithRecoveryTake(
 
   return {
     ...pattern,
+    recordedBpm: bpm,
+    baseBpm: bpm,
+    bpm,
     recordingResult: rec,
     variants: { ...(pattern.variants || {}), [activeKey]: nextVar },
     activeVariantKey: activeKey,
@@ -95,7 +98,7 @@ export async function hydratePatternWithRecoveryTake(
     rawAudioSamples: melodic.cleanPCM,
     correctedAudioSamples: null,
     melodyneRegions: [],
-    pack: melodic.pack,
+    pack: melodic.pack ? { ...melodic.pack, metadata: { ...melodic.pack.metadata, bpm } } : melodic.pack,
     rawPitchCurve: melodic.pitchCurve,
     pitchCurve: melodic.pitchCurve,
     anacrusisSteps: melodic.anacrusisSteps,
@@ -117,15 +120,25 @@ export function applyHydratedPatternsToProject(project: ToadaProject, hydrated: 
   return { ...project, patterns };
 }
 
-export function exportProjectBackupJson(project: ToadaProject): void {
-  const safe = {
+export function buildProjectBackupPayload(project: ToadaProject) {
+  return {
     exportedAt: new Date().toISOString(),
-    id: project.id, title: project.title, bpm: project.bpm, timeSignature: project.timeSignature,
-    toadaMeta: project.toadaMeta, slots: project.slots,
+    id: project.id,
+    title: project.title,
+    bpm: project.bpm,
+    timeSignature: project.timeSignature,
+    toadaMeta: project.toadaMeta,
+    slots: project.slots,
     patterns: project.patterns.map(({ rawAudioSamples: _r, correctedAudioSamples: _c, troupeTransposedPCM: _t, recordingResult, variants: _v, ...rest }) => ({
-      ...rest, pcmSamplesCount: recordingResult?.pcm?.length ?? 0, sampleRate: recordingResult?.sampleRate,
+      ...rest,
+      pcmSamplesCount: recordingResult?.pcm?.length ?? 0,
+      sampleRate: recordingResult?.sampleRate ?? rest.pack?.audio?.sampleRate,
     })),
   };
+}
+
+export function exportProjectBackupJson(project: ToadaProject): void {
+  const safe = buildProjectBackupPayload(project);
   const blob = new Blob([JSON.stringify(safe, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);

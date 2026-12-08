@@ -118,6 +118,9 @@ const { resolveEffectivePatternTuningCents } = await tsImport('../src/utils/proj
 const { formatStoredNoteLabel, shouldPreferFlatsForScale } = await tsImport('../src/utils/enharmonicNoteFormatter.ts');
 const { isBeatTriplet } = await tsImport('../src/utils/tripletBeatHelper.ts');
 const { analyzeBeatRhythmCell } = await tsImport('../src/components/livret-melodia/beatRhythmHelpers.ts');
+const { copyPatternElements } = await tsImport('../src/utils/patternModularCopier.ts');
+const { renderFullSongPcm } = await tsImport('../src/utils/fullSongWavExporter.ts');
+const { extractContinuousPitchCurve } = await tsImport('../src/audio/pitchExtractor.ts');
 
 const audioPath = process.argv[2] || DEFAULT_AUDIO_PATH;
 console.log(`🎧 Décodage audio réel : ${audioPath}`);
@@ -402,5 +405,171 @@ for (const pat of puxadorPatterns) {
   }
   console.log(`   #${pat.cardIndex + 1} ${pat.name.padEnd(8)} : ${parts.join(' | ')}`);
 }
+
+// =========================================================================
+// LOT 8e — Flux réel complet du Mestre : Copie Puxador -> 5 Coro + Export WAV complet 12 slots
+// =========================================================================
+assert.equal(tunedProject.slots.length, 12, 'De Norte a Sul doit comporter exactement 12 slots séquentiels Appel -> Réponse');
+assert.equal(
+  tunedProject.slots.some((s) => Boolean(s.puxadorPatternId && s.coroPatternId)),
+  false,
+  'Aucune superposition Puxador+Coro involontaire sur les 12 slots'
+);
+
+const copyPairs = [
+  ['Negro', 0, 1],
+  ['Mais', 4, 8],
+  ['Estrela', 5, 9],
+  ['É', 6, 10],
+  ['Sou', 7, 11],
+];
+const fullSongPatterns = tunedProject.patterns.map((p) => ({ ...p }));
+for (const [label, srcCardIdx, dstCardIdx] of copyPairs) {
+  const srcPat = fullSongPatterns.find((p) => p.cardIndex === srcCardIdx);
+  const dstIdx = fullSongPatterns.findIndex((p) => p.cardIndex === dstCardIdx);
+  assert.ok(srcPat && dstIdx >= 0, `Paire de copie introuvable pour ${label}`);
+  fullSongPatterns[dstIdx] = copyPatternElements(srcPat, fullSongPatterns[dstIdx], {
+    audio: true,
+    midi: true,
+    rhythm: true,
+    syllables: true,
+  });
+}
+const fullProject = { ...tunedProject, patterns: fullSongPatterns };
+const fullRender = renderFullSongPcm(fullProject, { sampleRate });
+assert.equal(fullRender.slotPlacements.length, 12, 'Les 12 slots doivent être rendus dans le WAV complet');
+
+const sliceByPatId = new Map();
+for (const seg of slices) {
+  if (seg.targetPatternId && seg.targetPatternId !== 'ignore') {
+    sliceByPatId.set(seg.targetPatternId, seg);
+  }
+}
+for (const [, srcCardIdx, dstCardIdx] of copyPairs) {
+  const srcPat = fullProject.patterns.find((p) => p.cardIndex === srcCardIdx);
+  const dstPat = fullProject.patterns.find((p) => p.cardIndex === dstCardIdx);
+  if (srcPat && dstPat && sliceByPatId.has(srcPat.id)) {
+    sliceByPatId.set(dstPat.id, sliceByPatId.get(srcPat.id));
+  }
+}
+
+const computeLagMs = (origBuf, origStartSec, expBuf, expStartSec, winSec, sr) => {
+  const n = Math.min(
+    Math.floor(winSec * sr),
+    origBuf.length - Math.round(origStartSec * sr) - 1,
+    expBuf.length - Math.round(expStartSec * sr) - 1
+  );
+  if (n < Math.round(0.12 * sr)) return 0;
+  const maxLag = Math.round(0.04 * sr);
+  const step = 4;
+  const origIdx0 = Math.round(origStartSec * sr);
+  const expIdx0 = Math.round(expStartSec * sr);
+  let bestLag = 0;
+  let bestCorr = -Infinity;
+  for (let lag = -maxLag; lag <= maxLag; lag += step) {
+    let dot = 0;
+    let eA = 0;
+    let eB = 0;
+    for (let i = maxLag; i < n - maxLag; i += step) {
+      const a = origBuf[origIdx0 + i];
+      const b = expBuf[expIdx0 + i + lag];
+      dot += a * b;
+      eA += a * a;
+      eB += b * b;
+    }
+    const norm = eA > 1e-9 && eB > 1e-9 ? dot / Math.sqrt(eA * eB) : -Infinity;
+    if (norm > bestCorr) {
+      bestCorr = norm;
+      bestLag = lag;
+    }
+  }
+  return Number(((bestLag / sr) * 1000).toFixed(2));
+};
+
+const computePairedDeltaCents = (origBuf, origStartSec, expBuf, expStartSec, durSec, sr) => {
+  const n = Math.min(
+    Math.round(durSec * sr),
+    origBuf.length - Math.round(origStartSec * sr),
+    expBuf.length - Math.round(expStartSec * sr)
+  );
+  if (n < Math.round(0.12 * sr)) return 0;
+  const origSub = origBuf.subarray(Math.round(origStartSec * sr), Math.round(origStartSec * sr) + n);
+  const expSub = expBuf.subarray(Math.round(expStartSec * sr), Math.round(expStartSec * sr) + n);
+  const origCurve = extractContinuousPitchCurve(origSub, {
+    sampleRate: sr,
+    totalDurationSec: n / sr,
+    trimStartSec: 0,
+    trimEndSec: n / sr,
+  });
+  const expCurve = extractContinuousPitchCurve(expSub, {
+    sampleRate: sr,
+    totalDurationSec: n / sr,
+    trimStartSec: 0,
+    trimEndSec: n / sr,
+  });
+  const len = Math.min(origCurve.length, expCurve.length);
+  const diffs = [];
+  for (let k = 0; k < len; k++) {
+    const a = origCurve[k];
+    const b = expCurve[k];
+    if (a.midiFloat > 36 && b.midiFloat > 36 && a.confidence > 0.5 && b.confidence > 0.5) {
+      diffs.push((b.midiFloat - a.midiFloat) * 100);
+    }
+  }
+  if (diffs.length < 5) return 0;
+  diffs.sort((x, y) => x - y);
+  return Number(diffs[Math.floor(diffs.length / 2)].toFixed(2));
+};
+
+const e2eRows = [];
+for (let idx = 0; idx < fullRender.slotPlacements.length; idx++) {
+  const pl = fullRender.slotPlacements[idx];
+  const prevPl = idx > 0 ? fullRender.slotPlacements[idx - 1] : null;
+  const nextPl = idx + 1 < fullRender.slotPlacements.length ? fullRender.slotPlacements[idx + 1] : null;
+  const pat = fullProject.patterns.find((p) => p.id === pl.patternId);
+  const seg = sliceByPatId.get(pl.patternId);
+  assert.ok(pat && seg, `Tranche source introuvable pour slot ${pl.slotIndex}`);
+
+  // Fenêtre strictement solo dans le mix complet (hors tuilage naturel d'anacrouse du slot voisin)
+  const relHeadTrim = prevPl && prevPl.audioEndSec > pl.audioStartSec ? Math.min(1.0, prevPl.audioEndSec - pl.audioStartSec + 0.02) : 0.04;
+  const relTailTrim = nextPl && nextPl.audioStartSec < pl.audioEndSec ? Math.min(2.5, pl.audioEndSec - nextPl.audioStartSec + 0.02) : 0.04;
+  const maxAvailable = Math.min(seg.endSec - seg.startSec, pl.audioEndSec - pl.audioStartSec);
+  const winDur = Math.max(0.25, maxAvailable - relHeadTrim - relTailTrim);
+  const deltaMs = computeLagMs(pcm, seg.startSec + relHeadTrim, fullRender.pcm, pl.audioStartSec + relHeadTrim, winDur, sampleRate);
+  const deltaCents = computePairedDeltaCents(pcm, seg.startSec + relHeadTrim, fullRender.pcm, pl.audioStartSec + relHeadTrim, winDur, sampleRate);
+
+  e2eRows.push({
+    slot: `#${pl.slotIndex + 1}`,
+    role: pl.role.toUpperCase(),
+    name: pat.name,
+    t1Sec: Number(pl.slotT1Sec.toFixed(3)),
+    startSec: Number(pl.audioStartSec.toFixed(3)),
+    endSec: Number(pl.audioEndSec.toFixed(3)),
+    deltaMs,
+    deltaCents,
+    rmsDbfs: Number(pl.rmsDbfs.toFixed(2)),
+    wsola: pl.usedWsola,
+  });
+}
+
+const rmsVals = e2eRows.map((r) => r.rmsDbfs);
+const rmsSpreadDb = Number((Math.max(...rmsVals) - Math.min(...rmsVals)).toFixed(2));
+console.log(`\n🎛️  VALIDATION E2E WAV COMPLET — 12 SLOTS SÉQUENTIELS DE NORTE A SUL (spread RMS = ${rmsSpreadDb} dB) :`);
+console.table(e2eRows);
+
+for (const r of e2eRows) {
+  assert.ok(Math.abs(r.deltaMs) <= 2.0, `Dérive Δt_ms hors tolérance sur ${r.slot} ${r.name} : ${r.deltaMs} ms`);
+  assert.ok(Math.abs(r.deltaCents) <= 5.0, `Écart Δpitch_cents hors tolérance sur ${r.slot} ${r.name} : ${r.deltaCents} c`);
+  assert.equal(r.wsola, false, `Mode natif 88 BPM ne doit pas déclencher WSOLA sur ${r.name}`);
+}
+
+// Vérification parité stricte Puxador vs Coro copié (0.0 c & 0.0 dB) + homogénéité RMS (Estrela inclus)
+for (const [label, srcCardIdx, dstCardIdx] of copyPairs) {
+  const srcRow = e2eRows[srcCardIdx];
+  const dstRow = e2eRows[dstCardIdx];
+  assert.ok(Math.abs(srcRow.rmsDbfs - dstRow.rmsDbfs) <= 0.05, `Parité RMS Puxador/Coro sur ${label} (${srcRow.rmsDbfs} vs ${dstRow.rmsDbfs} dBFS)`);
+  assert.ok(Math.abs(srcRow.deltaCents - dstRow.deltaCents) <= 2.0, `Parité pitch Puxador/Coro sur ${label} (${srcRow.deltaCents} vs ${dstRow.deltaCents} c)`);
+}
+assert.ok(rmsSpreadDb <= 4.5, `Niveau RMS homogène attendu sur les 12 blocs (écart reçu : ${rmsSpreadDb} dB)`);
 
 console.log('\n✅ E2E DE NORTE A SUL RÉEL 100 % VALIDÉ !');

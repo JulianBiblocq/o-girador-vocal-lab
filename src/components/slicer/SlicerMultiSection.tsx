@@ -27,7 +27,7 @@ interface SlicerMultiSectionProps {
   engine: SlicerAudioEngine; initialGridOffsetSec?: number;
   canUndo?: boolean; canRedo?: boolean; undoCount?: number; redoCount?: number; onUndo?: () => void; onRedo?: () => void;
   onSegmentsChange: (segments: SliceSegment[], nextGridOffsetSec?: number) => void;
-  onExecuteBatchAssign: () => void; onProjectUpdate?: (p: ToadaProject) => void;
+  onExecuteBatchAssign: (effectiveSlicerBpm?: number) => void; onProjectUpdate?: (p: ToadaProject) => void;
 }
 export const SlicerMultiSection: React.FC<SlicerMultiSectionProps> = ({
   project, audio, segments, onSegmentsChange, patterns, defaultRole, roleCounts,
@@ -141,7 +141,7 @@ export const SlicerMultiSection: React.FC<SlicerMultiSectionProps> = ({
           onSegmentsChange(segments.map((s) => (s.isPause ? { ...s, targetPatternId: 'ignore' } : { ...s, targetPatternId: list[vIdx++]?.id ?? 'new' })), gridOffsetSec);
         }}
       />
-      <button type="button" onClick={onExecuteBatchAssign} disabled={isAssigning || activeCount === 0} className={`w-full sm:w-auto sm:min-w-[320px] self-end py-2.5 px-6 cordel-btn-primary flex items-center justify-center gap-2 text-xs font-black tracking-wider uppercase cursor-pointer transition-colors bg-emerald-700 hover:bg-emerald-600 text-white shadow-md ${activeCount === 0 ? 'opacity-50 cursor-not-allowed' : ''}`}>
+      <button type="button" onClick={() => onExecuteBatchAssign(slicerBpm)} disabled={isAssigning || activeCount === 0} className={`w-full sm:w-auto sm:min-w-[320px] self-end py-2.5 px-6 cordel-btn-primary flex items-center justify-center gap-2 text-xs font-black tracking-wider uppercase cursor-pointer transition-colors bg-emerald-700 hover:bg-emerald-600 text-white shadow-md ${activeCount === 0 ? 'opacity-50 cursor-not-allowed' : ''}`}>
         {isAssigning ? (<><Loader2 className="w-4 h-4 animate-spin text-[#f4ecd8]" /><span>{assignProgressText || t('slicerAssigningProgress')}</span></>) : (<><Check className="w-4 h-4 text-[#f4ecd8]" /><span>{t('slicerExecuteBatchAssignBtn', { count: activeCount })}</span></>)}
       </button>
     </div>

@@ -7,6 +7,7 @@ import type { VocalPatternItem } from '../types/toadaProject.types';
 import { transposeVocalSteps } from '../utils/scaleTranspositionHelper';
 import { transposePitchNote } from '../utils/musicalMath';
 import { isPatternReadyForSequenciador } from '../utils/toadaPackExporter';
+import { resolvePatternRecordedBpm } from '../utils/patternAudioGeometry';
 
 export const EXPORT_WAV_SAMPLE_RATE = 48000;
 
@@ -71,33 +72,39 @@ export function slicePatternPcm(
   trimEndSec: number
 ): SlicedPcmResult {
   const totalDuration = fullPcm.length / sampleRate;
-  const safeStart = Math.max(0, Math.min(trimStartSec || 0, totalDuration));
-  const safeT1 = Math.max(0, Math.min(rawT1OffsetSec || 0, totalDuration));
-  const cutStartSec = rawT1OffsetSec < 0 ? safeStart : Math.min(safeStart, safeT1);
-  const safeEnd = Math.max(safeStart + 0.05, Math.min(trimEndSec && trimEndSec > safeStart ? trimEndSec : totalDuration, totalDuration));
+  const safeStart = Math.max(0, Math.min(Number.isFinite(trimStartSec) ? trimStartSec : 0, totalDuration));
+  const rawT1 = Number.isFinite(rawT1OffsetSec) ? rawT1OffsetSec : 0;
+  const safeT1 = Math.max(0, Math.min(rawT1, totalDuration));
+  const cutStartSec = rawT1 < 0 ? safeStart : Math.min(safeStart, safeT1);
+  const rawEndValid = Number.isFinite(trimEndSec) && trimEndSec > safeStart ? trimEndSec : totalDuration;
+  const safeEnd = Math.min(totalDuration, Math.max(safeStart + 0.05, rawEndValid));
 
-  const startSample = Math.floor(cutStartSec * sampleRate);
-  const voiceStartSample = Math.floor(safeStart * sampleRate);
-  const endSample = Math.min(fullPcm.length, Math.ceil(safeEnd * sampleRate));
+  const startSample = Math.round(cutStartSec * sampleRate);
+  const voiceStartSample = Math.round(safeStart * sampleRate);
+  const endSample = Math.min(fullPcm.length, Math.max(startSample + 1, Math.round(safeEnd * sampleRate)));
   let slicedPcm = startSample < endSample ? fullPcm.slice(startSample, endSample) : fullPcm.slice();
 
   const muteCount = Math.min(slicedPcm.length, Math.max(0, voiceStartSample - startSample));
-  if (muteCount > 0) {
-    slicedPcm.fill(0, 0, muteCount);
-    const fadeSamples = Math.min(Math.round(sampleRate * 0.005), slicedPcm.length - muteCount);
-    for (let i = 0; i < fadeSamples; i++) slicedPcm[muteCount + i] *= i / fadeSamples;
-  } else if (rawT1OffsetSec < 0) {
-    const padSamples = Math.round(Math.abs(rawT1OffsetSec) * sampleRate);
+  if (rawT1 < 0) {
+    const padSamples = Math.max(0, Math.round((safeStart - rawT1) * sampleRate));
     const fadeSamples = Math.min(Math.round(sampleRate * 0.005), slicedPcm.length);
-    for (let i = 0; i < fadeSamples; i++) slicedPcm[i] *= i / fadeSamples;
+    for (let i = 0; i < fadeSamples; i++) {
+      slicedPcm[i] *= i / fadeSamples;
+    }
     const padded = new Float32Array(padSamples + slicedPcm.length);
     padded.set(slicedPcm, padSamples);
     slicedPcm = padded;
+  } else if (muteCount > 0) {
+    slicedPcm.fill(0, 0, muteCount);
+    const fadeSamples = Math.min(Math.round(sampleRate * 0.005), slicedPcm.length - muteCount);
+    for (let i = 0; i < fadeSamples; i++) {
+      slicedPcm[muteCount + i] *= i / fadeSamples;
+    }
   }
 
   const slicedDurationSec = Number((slicedPcm.length / sampleRate).toFixed(6));
-  const exportedT1OffsetSec = rawT1OffsetSec < 0 ? 0 : Number(Math.max(0, safeT1 - cutStartSec).toFixed(6));
-  const startOffsetSec = Number((-exportedT1OffsetSec).toFixed(6));
+  const exportedT1OffsetSec = rawT1 < 0 ? 0 : Number(Math.max(0, safeT1 - cutStartSec).toFixed(6));
+  const startOffsetSec = exportedT1OffsetSec === 0 ? 0 : Number((-exportedT1OffsetSec).toFixed(6));
 
   return { slicedPcm, slicedDurationSec, exportedT1OffsetSec, startOffsetSec };
 }
@@ -111,7 +118,7 @@ export function sanitizePatternForFirestore(
   transpositionSemitones = 0,
   meta?: SanitizePatternMeta
 ): Record<string, any> {
-  const recBpm = Number((p as any).recordedBpm || p.recordingResult?.recordedBpm || meta?.recordedBpm || p.baseBpm || p.bpm || 88);
+  const recBpm = resolvePatternRecordedBpm(p, meta?.recordedBpm ?? 88);
   const resolvedAudioUrl = audioUrl || (p as any).audioUrl;
   const resolvedTrimStart = slicedDurationSec !== undefined ? 0 : (p.trimStartSec ?? 0);
   const resolvedTrimEnd = slicedDurationSec ?? p.trimEndSec ?? 0;

@@ -96,9 +96,9 @@ function applyMelodicToSlicedPattern(prep: PreparedPatternSlice, melodic: Extrac
   const activeVarKey = pat.activeVariantKey || 'spd100_pit0';
   const updatedVariant = { ...(pat.variants?.[activeVarKey] || {}), recordingResult: recResult, t1OffsetSec, trimStartSec, trimEndSec, anacrusisSteps: melodic.anacrusisSteps, mainSteps: melodic.mainSteps, pitchCurve: melodic.pitchCurve };
   return {
-    ...pat, bpm, baseBpm: pat.baseBpm ?? bpm, recordingResult: recResult, rawAudioSamples: melodic.cleanPCM, rawPitchCurve: melodic.pitchCurve,
+    ...pat, recordedBpm: bpm, bpm, baseBpm: pat.baseBpm ?? bpm, recordingResult: recResult, rawAudioSamples: melodic.cleanPCM, rawPitchCurve: melodic.pitchCurve,
     t1OffsetSec, trimStartSec, trimEndSec, anacrusisSteps: melodic.anacrusisSteps, mainSteps: melodic.mainSteps, pitchCurve: melodic.pitchCurve,
-    pack: melodic.pack, timeAnchors: effectiveAnchors ?? pat.timeAnchors, grooveOffsetSec: melodic.grooveOffsetSec, alphaRubato: melodic.alphaRubato,
+    pack: melodic.pack ? { ...melodic.pack, metadata: { ...melodic.pack.metadata, bpm } } : melodic.pack, timeAnchors: effectiveAnchors ?? pat.timeAnchors, grooveOffsetSec: melodic.grooveOffsetSec, alphaRubato: melodic.alphaRubato,
     analysisFingerprint, midiLocked: true, isMidiInitialized: true, hasCanonicalAlignment: true,
     correctedAudioSamples: null, melodyneRegions: [], variants: { ...(pat.variants || {}), [activeVarKey]: updatedVariant as any },
   };

@@ -16,6 +16,7 @@ import {
 import { getEcosystemAppUrl } from '../utils/ecosystemUrls';
 import { resolveActiveTenantContext, buildGroupCandidates } from './activeTenantResolver';
 import { isLegacyDefaultToadaId, resolveCanonicalToadaPackId } from '../utils/toadaPackIdResolver';
+import { resolvePatternRecordedBpm } from '../utils/patternAudioGeometry';
 
 function detectHasVocalToada(parsed: Record<string, any> | null, rawDoc: Record<string, any>): boolean {
   if (rawDoc?.toadaPackId || parsed?.metadata?.toadaPackId) return true;
@@ -83,7 +84,9 @@ export async function integrateToadaIntoSamambaiaMorceau(
   const sequenciadorBpm = target ? target.bpm : Math.max(30, Math.round(Number(options.createNewMorceau?.bpm || project.bpm || 96)));
   const morceauName = target ? target.name : (options.createNewMorceau?.name?.trim() || project.title || 'Nouvelle Toada');
   const firstPat = canonicalProject.patterns[0];
-  const recordedBpm = Math.round(Number((firstPat as any)?.recordedBpm || firstPat?.recordingResult?.recordedBpm || firstPat?.baseBpm || project.bpm || sequenciadorBpm));
+  const recordedBpm = Math.round(
+    firstPat ? resolvePatternRecordedBpm(firstPat, project.bpm || sequenciadorBpm) : (project.bpm || sequenciadorBpm)
+  );
 
   const pubRes = await publishToadaToSequencer(canonicalProject, onProgress, sequenciadorBpm, { purgeStorageOrphans: true });
 

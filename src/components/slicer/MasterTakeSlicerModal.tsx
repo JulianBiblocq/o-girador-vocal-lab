@@ -85,11 +85,11 @@ export const MasterTakeSlicerModal: React.FC<SlicerModalProps> = ({ isOpen, onCl
   }, [isOpen, initialAudio, audio, activeRole, defaultRole, project.id, loadAudioWithAutoSlices, resetSegments]);
   useEffect(() => () => { engine.stop(); }, [engine]);
 
-  const handleBatchAssign = async () => {
+  const handleBatchAssign = async (effectiveSlicerBpm?: number) => {
     if (!audio || isAssigning) return;
     setIsAssigning(true); setAssignProgress(null);
     try {
-      const res = await executeBatchAssignAsync({ project, masterPCM: audio.pcm, sampleRate: audio.sampleRate, segments, loadProject, onProgress: (current, total) => setAssignProgress({ current, total }) });
+      const res = await executeBatchAssignAsync({ project, masterPCM: audio.pcm, sampleRate: audio.sampleRate, segments, slicerBpm: effectiveSlicerBpm, loadProject, onProgress: (current, total) => setAssignProgress({ current, total }) });
       window.dispatchEvent(new CustomEvent('app-toast', { detail: { message: t('slicerAssignSuccessToast', { count: res.processedCount }), type: 'success' } }));
       const nextCounts = computeRoleReadinessCounts(res.updatedProject.patterns), otherRole: VocalRole = activeRole === 'puxador' ? 'coro' : 'puxador';
       const otherTotal = otherRole === 'coro' ? nextCounts.coroTotalCount : nextCounts.puxTotalCount, otherReady = otherRole === 'coro' ? nextCounts.coroRecordedCount : nextCounts.puxRecordedCount;

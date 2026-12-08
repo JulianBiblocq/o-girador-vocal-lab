@@ -63,6 +63,7 @@ export interface ExtractedPatternResult {
   measuresCount: 1 | 2 | 3 | 4;
   hasAnacrusis: boolean;
   phraseBpm: number;
+  recordedBpm: number;
   t1OffsetSec: number;
   grooveOffsetSec?: number;
   alphaRubato?: number;
@@ -134,6 +135,7 @@ function formatMasterExtractResult(
   effectiveAnchors: TimeAnchor[],
   melodic: ExtractMelodicResult
 ): ExtractedPatternResult {
+  const roundedBpm = Math.round(params.phraseBpm);
   return {
     cleanPCM: melodic.cleanPCM,
     warpedSlice,
@@ -143,12 +145,13 @@ function formatMasterExtractResult(
     pitchCurve: melodic.pitchCurve,
     anacrusisSteps: melodic.anacrusisSteps,
     mainSteps: melodic.mainSteps,
-    pack: melodic.pack,
+    pack: melodic.pack ? { ...melodic.pack, metadata: { ...melodic.pack.metadata, bpm: roundedBpm } } : melodic.pack,
     role: params.role,
     name: params.patternName,
     measuresCount: params.measuresCount,
     hasAnacrusis: params.hasAnacrusis,
     phraseBpm: params.phraseBpm,
+    recordedBpm: roundedBpm,
     t1OffsetSec: melodic.canonicalT1Sec,
     grooveOffsetSec: melodic.grooveOffsetSec,
     alphaRubato: melodic.alphaRubato,

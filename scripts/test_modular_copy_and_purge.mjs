@@ -198,7 +198,8 @@ function makeStep(stepIndex, note, midiNumber, active, isTie, syllable, tripletS
     rhythm: false,
     syllables: false,
   });
-  assert.strictEqual(comboB.recordingResult.pcm, srcPcm, 'Combo B: source PCM copied');
+  assert.deepStrictEqual(comboB.recordingResult.pcm, srcPcm, 'Combo B: source PCM deep-cloned');
+  assert.notStrictEqual(comboB.recordingResult.pcm, srcPcm, 'Combo B: cloned PCM must not alias source buffer');
   assert.equal(comboB.t1OffsetSec, 0.42, 'Combo B: source t1OffsetSec copied');
   assert.equal(comboB.mainSteps.length, 4, 'Combo B: target steps preserved');
   assert.equal(comboB.mainSteps[0].note, 'E4', 'Combo B: target MIDI preserved');

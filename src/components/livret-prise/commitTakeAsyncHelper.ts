@@ -86,7 +86,9 @@ export function commitRecordedTakeNonBlocking(params: CommitRecordedTakeParams):
   const varUpdates: Partial<VocalAudioVariant> = { recordingResult: recResult, t1OffsetSec: snappedT1, trimStartSec: 0, trimEndSec: finalTotalSec };
   const isMainTake = activeVariant.speedRatio === 1.0 && activeVariant.pitchShiftSemitones === 0;
   const patUpdates: Partial<VocalPatternItem> = {
-    ...(isMainTake ? { recordingResult: recResult, t1OffsetSec: snappedT1, trimStartSec: 0, trimEndSec: finalTotalSec, rawAudioSamples: pcm } : { t1OffsetSec: snappedT1 }),
+    ...(isMainTake
+      ? { recordedBpm: effectiveBpm, baseBpm: effectiveBpm, bpm: effectiveBpm, recordingResult: recResult, t1OffsetSec: snappedT1, trimStartSec: 0, trimEndSec: finalTotalSec, rawAudioSamples: pcm }
+      : { t1OffsetSec: snappedT1 }),
     pack: null, isMidiInitialized: false, midiLocked: false, hasCanonicalAlignment: false, correctedAudioSamples: null,
   };
 
@@ -111,8 +113,12 @@ export function commitRecordedTakeNonBlocking(params: CommitRecordedTakeParams):
       pcmLength: pcm.length, t1OffsetSec: snappedT1, trimStartSec: 0, trimEndSec: finalTotalSec,
       vocalBounds: params.vocalBounds, referencePitchHz: params.referencePitchHz,
     });
+    const packWithRecordedBpm = res.pack
+      ? { ...res.pack, metadata: { ...res.pack.metadata, bpm: effectiveBpm } }
+      : res.pack;
     const patPatch: Partial<VocalPatternItem> = {
-      pack: res.pack, rawAudioSamples: res.cleanPCM, rawPitchCurve: res.pitchCurve, pitchCurve: res.pitchCurve,
+      recordedBpm: effectiveBpm, baseBpm: effectiveBpm, bpm: effectiveBpm,
+      pack: packWithRecordedBpm, rawAudioSamples: res.cleanPCM, rawPitchCurve: res.pitchCurve, pitchCurve: res.pitchCurve,
       anacrusisSteps: res.anacrusisSteps, mainSteps: res.mainSteps, timeAnchors: freshAnchors,
       grooveOffsetSec: res.grooveOffsetSec, alphaRubato: res.alphaRubato, analysisFingerprint: fp,
       hasCanonicalAlignment: true, isMidiInitialized: true, correctedAudioSamples: null,

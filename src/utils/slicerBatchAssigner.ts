@@ -18,6 +18,7 @@ import { autoDetectAndApplyACappellaScaleToProject } from '../audio/projectScale
 
 export interface BatchAssignOptions {
   project: ToadaProject; masterPCM: Float32Array; sampleRate: number; segments: SliceSegment[];
+  slicerBpm?: number;
   addPattern?: (role: VocalRole, name?: string) => string;
   updatePattern?: (id: string, partial: Partial<VocalPatternItem>) => void;
   updateVariant?: (patternId: string, variantKey: string, partial: any) => void;
@@ -48,7 +49,12 @@ function prepareBatchJobs(options: BatchAssignOptions) {
     let targetId = segment.targetPatternId;
     const hasAnacrusis = segment.hasAnacrusis !== false;
     let targetPattern = targetId !== 'new' ? workingProject.patterns.find((p) => p.id === targetId) : undefined;
-    const bpm = targetPattern?.bpm ?? workingProject.bpm ?? DEFAULT_TOADA_BPM, measureDuration = beatsPerMeasure * (60 / bpm);
+    const explicitSlicerBpm =
+      typeof options.slicerBpm === 'number' && Number.isFinite(options.slicerBpm) && options.slicerBpm >= 30
+        ? options.slicerBpm
+        : undefined;
+    const bpm = explicitSlicerBpm ?? targetPattern?.recordedBpm ?? targetPattern?.bpm ?? workingProject.bpm ?? DEFAULT_TOADA_BPM;
+    const measureDuration = beatsPerMeasure * (60 / bpm);
     const anacBeats = segment.anacrusisBeats ?? (hasAnacrusis ? 2 : 0);
     const metricT1Sec = segment.metricT1Sec ?? calculateSliceMetricT1Sec(segment.startSec, bpm, 0.8, hasAnacrusis, anacBeats);
     const measuresCount = (segment.measuresCount ?? Math.min(4, Math.max(1, Math.round((segment.endSec - metricT1Sec - 0.15) / measureDuration)))) as 1 | 2 | 3 | 4;
@@ -110,8 +116,11 @@ function commitJobToProject(workingProject: ToadaProject, job: PreparedBatchJob,
   const { targetId, targetPattern, segment, slicedPCM, bpm, measuresCount, hasAnacrusis, trimStartSec, trimEndSec, t1OffsetSec, analysisFingerprint, effectiveAnchors } = job;
   const activeVarKey = targetPattern.activeVariantKey || 'spd100_pit0';
   const varPartial = { recordingResult: { pcm: slicedPCM, sampleRate: options.sampleRate, t1OffsetSec, recordedBpm: bpm }, trimStartSec, trimEndSec, t1OffsetSec };
+  const packWithRecordedBpm = res.pack
+    ? { ...res.pack, metadata: { ...res.pack.metadata, bpm } }
+    : res.pack;
   const patPartial: Partial<VocalPatternItem> = {
-    baseBpm: bpm, bpm, measuresCount, hasAnacrusis, anacrusisBeats: segment.anacrusisBeats, pack: res.pack, rawAudioSamples: res.cleanPCM,
+    recordedBpm: bpm, baseBpm: bpm, bpm, measuresCount, hasAnacrusis, anacrusisBeats: segment.anacrusisBeats, pack: packWithRecordedBpm, rawAudioSamples: res.cleanPCM,
     recordingResult: varPartial.recordingResult, trimStartSec, trimEndSec, t1OffsetSec, rawPitchCurve: res.pitchCurve, pitchCurve: res.pitchCurve,
     anacrusisSteps: res.anacrusisSteps, mainSteps: res.mainSteps, timeAnchors: effectiveAnchors ?? targetPattern.timeAnchors,
     grooveOffsetSec: res.grooveOffsetSec, alphaRubato: res.alphaRubato, analysisFingerprint,

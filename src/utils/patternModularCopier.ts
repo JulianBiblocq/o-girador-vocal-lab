@@ -7,6 +7,7 @@ import type { ToadaProject, VocalPatternItem } from '../types/toadaProject.types
 import type { VocalStepData } from '../types/vocalPack.types';
 import { midiToNote, noteToMidi } from './musicalMath';
 import { findTwinPatterns } from './twinPatternsHelper';
+import { buildClonedPatternAudioPatch } from './patternAudioCloner';
 
 export interface ModularCopyOptions {
   audio: boolean;
@@ -84,20 +85,17 @@ function applySequentialPitchesAndSyllables(
 export function copyPatternElements(source: VocalPatternItem, target: VocalPatternItem, options: ModularCopyOptions): VocalPatternItem {
   const next: VocalPatternItem = { ...target };
   if (options.audio) {
-    Object.assign(next, {
-      recordingResult: source.recordingResult ? { ...source.recordingResult } : source.recordingResult,
-      rawAudioSamples: source.rawAudioSamples, correctedAudioSamples: source.correctedAudioSamples,
-      t1OffsetSec: source.t1OffsetSec, trimStartSec: source.trimStartSec, trimEndSec: source.trimEndSec,
-      rawPitchCurve: source.rawPitchCurve ? [...source.rawPitchCurve] : source.rawPitchCurve,
-      pitchCurve: source.pitchCurve ? [...source.pitchCurve] : source.pitchCurve,
-      variants: source.variants ? { ...source.variants } : source.variants, activeVariantKey: source.activeVariantKey,
-    });
-    if ((source as any).recordedBpm !== undefined) (next as any).recordedBpm = (source as any).recordedBpm;
+    Object.assign(next, buildClonedPatternAudioPatch(source, source.bpm ?? source.baseBpm ?? 88));
+    delete next.phraseTuningCents;
   } else {
     Object.assign(next, {
-      recordingResult: target.recordingResult, rawAudioSamples: target.rawAudioSamples,
-      t1OffsetSec: target.t1OffsetSec, trimStartSec: target.trimStartSec, trimEndSec: target.trimEndSec,
-      rawPitchCurve: target.rawPitchCurve, pitchCurve: target.pitchCurve,
+      recordingResult: target.recordingResult,
+      rawAudioSamples: target.rawAudioSamples,
+      t1OffsetSec: target.t1OffsetSec,
+      trimStartSec: target.trimStartSec,
+      trimEndSec: target.trimEndSec,
+      rawPitchCurve: target.rawPitchCurve,
+      pitchCurve: target.pitchCurve,
     });
   }
 

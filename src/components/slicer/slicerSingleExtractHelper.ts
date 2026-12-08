@@ -70,14 +70,15 @@ export async function applySingleSliceExtraction(params: {
   });
 
   const patId = params.targetPatternId === 'new' ? params.addPattern(res.role, res.name) : params.targetPatternId;
-  const recResult = { pcm: res.warpedSlice, sampleRate: params.audio.sampleRate, recordedBpm: Math.round(res.phraseBpm), t1OffsetSec: res.rawT1Sec };
+  const recBpm = res.recordedBpm || Math.round(res.phraseBpm);
+  const recResult = { pcm: res.warpedSlice, sampleRate: params.audio.sampleRate, recordedBpm: recBpm, t1OffsetSec: res.rawT1Sec };
   const fp = buildPatternAnalysisFingerprint({
     pcmLength: res.warpedSlice.length, t1OffsetSec: res.rawT1Sec, trimStartSec: 0,
     trimEndSec: res.warpedSlice.length / params.audio.sampleRate,
     vocalBounds: opts.vocalBounds, referencePitchHz: opts.referencePitchHz,
   });
   params.updatePattern(patId, {
-    measuresCount: res.measuresCount, baseBpm: Math.round(res.phraseBpm), bpm: Math.round(res.phraseBpm),
+    measuresCount: res.measuresCount, recordedBpm: recBpm, baseBpm: recBpm, bpm: recBpm,
     hasAnacrusis: res.hasAnacrusis, hasTailBeat: targetPat?.hasTailBeat, referencePitch,
     pack: res.pack, recordingResult: recResult, rawAudioSamples: res.cleanPCM,
     rawPitchCurve: res.pitchCurve, pitchCurve: res.pitchCurve,

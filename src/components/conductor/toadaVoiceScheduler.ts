@@ -1,16 +1,60 @@
 /**
  * toadaVoiceScheduler.ts
- * Préparation et déclenchement d'une voix vocale avec varispeed et ancrage T1 (< 65 lignes).
+ * Préparation et déclenchement d'une voix vocale Conducteur avec géométrie unifiée (`resolvePatternPlaybackBuffer`),
+ * rendu en 1 passe unique sans double pitch-shift et cache WSOLA à hauteur constante (`0 cent`, zéro varispeed).
  */
-import type { VocalPatternItem } from '../../types/toadaProject.types';
-import { getPatternT1OffsetSec } from '../../utils/anacrusisTimingHelper';
-import { selectBestAudioVariant } from '../../utils/variantMatcher';
-import { getOrComputeTroupeTransposedPCM } from '../../audio/formantPreservingPitchShifter';
+import type { VocalPatternItem, VoiceTuningRenderMode } from '../../types/toadaProject.types';
 import type { ToadaTimelineClock } from './toadaTimingScheduler';
+import { resolvePatternPlaybackBuffer } from '../../utils/patternAudioGeometry';
+import {
+  doesPatternRequireSinglePassDsp,
+  renderPatternSinglePassPcmSync,
+} from '../../utils/patternSinglePassDsp';
+import { applyMicroEdgeFade, stretchPcmWsola } from '../../audio/wsolaTimeStretcher';
 
 export interface ScheduledVoiceResult {
   source: AudioBufferSourceNode;
   recordedBpm?: number;
+  scheduledBpm: number;
+  usedWsola: boolean;
+}
+
+export interface SchedulePatternVoiceOptions {
+  vocalTuningCents?: number;
+  voiceTuningRenderMode?: VoiceTuningRenderMode;
+  referencePitchHz?: number;
+  beatsPerMeasure?: number;
+}
+
+const MAX_WSOLA_CACHE_ENTRIES = 64;
+const liveWsolaCache = new Map<string, Float32Array>();
+
+function getOrComputeLiveWsolaSegment(
+  cacheKey: string,
+  segment: Float32Array,
+  sampleRate: number,
+  timeScaleRatio: number
+): Float32Array {
+  const hit = liveWsolaCache.get(cacheKey);
+  if (hit) {
+    return hit;
+  }
+  const stretched = stretchPcmWsola(segment, sampleRate, timeScaleRatio, 0.005);
+  if (liveWsolaCache.size >= MAX_WSOLA_CACHE_ENTRIES) {
+    const oldestKey = liveWsolaCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      liveWsolaCache.delete(oldestKey);
+    }
+  }
+  liveWsolaCache.set(cacheKey, stretched);
+  return stretched;
+}
+
+/**
+ * Vide le cache mémoire WSOLA du lecteur Conducteur (utile en test ou lors d'un rechargement complet).
+ */
+export function clearLiveWsolaVoiceCache(): void {
+  liveWsolaCache.clear();
 }
 
 export function schedulePatternVoice(
@@ -18,60 +62,93 @@ export function schedulePatternVoice(
   pat: VocalPatternItem,
   slotT1Time: number,
   clock: ToadaTimelineClock,
-  transpositionSemitones = 0
+  transpositionSemitones = 0,
+  options: SchedulePatternVoiceOptions = {}
 ): ScheduledVoiceResult | null {
-  const match = selectBestAudioVariant(pat.variants, 1.0, 0, pat.baseBpm ?? pat.bpm ?? 88);
-  const variant = match?.variant ?? pat.variants?.[pat.activeVariantKey];
-  const rec = variant?.recordingResult ?? pat.recordingResult;
-  const isMainVar = !variant || (variant.speedRatio === 1 && variant.pitchShiftSemitones === 0);
-  const useCorrected = Boolean(isMainVar && pat.correctedAudioSamples && pat.correctedAudioSamples.length > 0);
-  if (!useCorrected && !rec?.pcm?.length) return null;
+  const liveBpm = clock.getLiveBpm();
+  const beatsPerMeasure = options.beatsPerMeasure ?? 4;
+  const singlePassOpts = {
+    transpositionSemitones,
+    vocalTuningCents: options.vocalTuningCents,
+    voiceTuningRenderMode: options.voiceTuningRenderMode,
+    referencePitchHz: options.referencePitchHz,
+    beatsPerMeasure,
+  };
+  const needsDsp = doesPatternRequireSinglePassDsp(pat, singlePassOpts);
+  const resolved = resolvePatternPlaybackBuffer(pat, liveBpm, {
+    beatsPerMeasure,
+    preferRawForSinglePass: needsDsp,
+    allowCorrected: false,
+  });
+  if (!resolved) {
+    return null;
+  }
 
-  const basePcm = useCorrected ? pat.correctedAudioSamples! : rec!.pcm;
-  const sampleRate = useCorrected ? (pat.pack?.audio?.sampleRate ?? rec?.sampleRate ?? 44100) : rec!.sampleRate;
-  const pcm = transpositionSemitones !== 0
-    ? getOrComputeTroupeTransposedPCM(basePcm, sampleRate, transpositionSemitones)
-    : basePcm;
-  const trimStartSec = useCorrected ? (pat.pack?.audio?.trim?.startSec ?? 0) : (variant?.trimStartSec || pat.trimStartSec || 0);
-  const rawTrimEnd = useCorrected ? (pat.pack?.audio?.trim?.endSec ?? 0) : (variant?.trimEndSec || pat.trimEndSec || 0);
-  const trimEndSec = rawTrimEnd > trimStartSec ? rawTrimEnd : pcm.length / sampleRate;
-  const bufferDuration = Math.max(0.05, trimEndSec - trimStartSec);
+  const fullPcm = renderPatternSinglePassPcmSync(pat, resolved, singlePassOpts);
+  const { sampleRate, recordedBpm, trimStartSec, trimEndSec, offsetFromT1Sec } = resolved;
+  const sStart = Math.max(0, Math.round(trimStartSec * sampleRate));
+  const sEnd = Math.min(fullPcm.length, Math.round(trimEndSec * sampleRate));
+  if (sEnd <= sStart) {
+    return null;
+  }
 
-  const sStart = Math.max(0, Math.floor(trimStartSec * sampleRate));
-  const sEnd = Math.min(pcm.length, Math.floor(trimEndSec * sampleRate));
-  const len = sEnd - sStart;
-  if (len <= 0) return null;
+  const rawSlice = fullPcm.subarray(sStart, sEnd);
+  const usedWsola = Math.abs(liveBpm - recordedBpm) >= 0.25;
+  const timeScaleRatio = usedWsola ? recordedBpm / liveBpm : 1.0;
 
-  const buffer = ctx.createBuffer(1, len, sampleRate);
-  buffer.getChannelData(0).set(pcm.subarray(sStart, sEnd));
+  let playPcm: Float32Array;
+  if (usedWsola) {
+    const cacheKey = [
+      pat.id,
+      trimStartSec.toFixed(4),
+      trimEndSec.toFixed(4),
+      liveBpm.toFixed(2),
+      recordedBpm.toFixed(2),
+      Math.round(transpositionSemitones),
+      Math.round(options.vocalTuningCents ?? 0),
+      options.voiceTuningRenderMode ?? 'natural_synth_match',
+      rawSlice.length,
+    ].join('|');
+    playPcm = getOrComputeLiveWsolaSegment(cacheKey, rawSlice, sampleRate, timeScaleRatio);
+  } else {
+    playPcm = applyMicroEdgeFade(rawSlice, sampleRate, 0.005);
+  }
+
+  if (playPcm.length === 0) {
+    return null;
+  }
+
+  const buffer = ctx.createBuffer(1, playPcm.length, sampleRate);
+  buffer.getChannelData(0).set(playPcm);
 
   const source = ctx.createBufferSource();
   source.buffer = buffer;
+  source.playbackRate.value = 1.0;
   source.connect(ctx.destination);
 
-  const recordedBpm = useCorrected ? (pat.pack?.metadata?.bpm || pat.bpm || pat.baseBpm) : (rec?.recordedBpm || pat.bpm || pat.baseBpm);
-  const speedRatio = clock.getSpeedRatio(recordedBpm);
-  const origMeasureDur = clock.getMeasureDurationSec() * speedRatio;
-  const explicitT1 = useCorrected
-    ? (pat.hasAnacrusis !== false ? origMeasureDur : 0.15)
-    : (variant?.t1OffsetSec ?? pat.t1OffsetSec ?? rec?.t1OffsetSec);
-  const t1OffsetSec = getPatternT1OffsetSec(pat.hasAnacrusis !== false, origMeasureDur, explicitT1);
-  source.playbackRate.value = speedRatio;
-
-  const offsetSec = (trimStartSec - t1OffsetSec) / speedRatio;
-  const when = slotT1Time + offsetSec;
+  const bufferDuration = playPcm.length / sampleRate;
+  const when = slotT1Time + offsetFromT1Sec * timeScaleRatio;
   const now = ctx.currentTime;
 
   try {
     if (when >= now) {
       source.start(when, 0, bufferDuration);
     } else {
-      const elapsedBuf = (now - when) * speedRatio;
-      if (elapsedBuf < bufferDuration) source.start(now, elapsedBuf, bufferDuration - elapsedBuf);
-      else return null;
+      const elapsedBuf = now - when;
+      if (elapsedBuf < bufferDuration) {
+        source.start(now, elapsedBuf, bufferDuration - elapsedBuf);
+      } else {
+        source.disconnect();
+        return null;
+      }
     }
-    return { source, recordedBpm };
+    return { source, recordedBpm, scheduledBpm: liveBpm, usedWsola };
   } catch {
+    try {
+      source.disconnect();
+    } catch {
+      /* déjà déconnecté */
+    }
     return null;
   }
 }
