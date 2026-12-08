@@ -17,7 +17,7 @@ import { renderVoiceDspInWorker, encodeWavInWorker } from '../workers/vocalDspWo
 import { getPatternUsageCount, getUnusedPatternsSummary } from '../utils/unusedPatternsPurger';
 import { resolveActiveTenantContext } from './activeTenantResolver';
 import { sanitizePitchHz } from '../utils/pitchHzContract';
-import { sanitizeVocalTuningCents } from '../utils/projectExtractionOptions';
+import { resolveEffectivePatternTuningCents, sanitizeVocalTuningCents } from '../utils/projectExtractionOptions';
 import { VOCAL_GRAMMAR_VERSION } from '../utils/vocalGrammarV2';
 import { resolveCanonicalToadaPackId } from '../utils/toadaPackIdResolver';
 import { computeWavBufferFingerprint, extractStoragePathFromAudioUrl, purgeStalePackWavsFromStorage } from './cloudToadaStorageCleaner';
@@ -88,7 +88,6 @@ export async function publishToadaToSequencer(
   const processedPatterns: Record<string, any>[] = [], uploadedByHash = new Map<string, { audioUrl: string; storagePath: string }>(), keptStoragePaths = new Set<string>();
   const projectBpm = Number(project.bpm || project.toadaMeta?.bpmDefaut || DEFAULT_TOADA_BPM), beatsPerMeasure = getBeatsPerMeasure(project.timeSignature);
   const dualScale = resolveProjectDualScale(project, 'fr'), shiftSt = dualScale.transpositionSemitones;
-  const vocalTuningCents = sanitizeVocalTuningCents(project.vocalTuningCents);
   const referencePitchHz = sanitizePitchHz(project.referencePitchHz ?? project.toadaMeta?.referencePitchHz);
   const ignoreMelodyPitch = (project.sequenciadorExportMode ?? 'rhythm_only') === 'rhythm_only';
   const activePatterns = getActiveTimelinePatterns(normalizedProject), unusedSummary = getUnusedPatternsSummary(normalizedProject);
@@ -102,7 +101,8 @@ export async function publishToadaToSequencer(
     const measureDurationSec = beatsPerMeasure * (60 / recordedBpm), sampleRate = rec?.sampleRate || p.pack?.audio?.sampleRate || 44100;
     const allPatSteps = [...(p.anacrusisSteps || []), ...(p.mainSteps || [])];
     const hasMelodyneEdits = Boolean(p.melodyneRegions?.some((r) => (r.pitchCenterPct ?? 0) > 0 || (r.driftCorrectionPct ?? 0) > 0 || (r.flattenPct ?? 0) > 0) || allPatSteps.some((s) => s.active && s.note !== '───' && (s.melodynePullPct ?? 0) > 0));
-    const hasStudioTuning = Math.abs(vocalTuningCents) >= 3;
+    const patternTuningCents = resolveEffectivePatternTuningCents(project, p);
+    const hasStudioTuning = Math.abs(patternTuningCents) >= 3;
     const rawBasePcm = p.rawAudioSamples ?? rec?.pcm;
     const useSinglePassFromRaw = Boolean(rawBasePcm?.length && (hasStudioTuning || hasMelodyneEdits));
     const useCorr = Boolean(!useSinglePassFromRaw && p.correctedAudioSamples && p.correctedAudioSamples.length > 0);
@@ -120,7 +120,7 @@ export async function publishToadaToSequencer(
           renderedFull = (await renderVoiceDspInWorker({
             mode: 'melodyne_and_shift', pcm: fullPcm, sampleRate, totalDurationSec: fullPcm.length / sampleRate,
             rawPitchCurve: p.rawPitchCurve ?? p.pitchCurve, allSteps: allPatSteps, regions: p.melodyneRegions || [],
-            tGridStart: p.hasAnacrusis !== false ? 0 : rawT1, shiftSemitones: shiftSt, vocalTuningCents, referencePitchHz,
+            tGridStart: p.hasAnacrusis !== false ? 0 : rawT1, shiftSemitones: shiftSt, vocalTuningCents: patternTuningCents, referencePitchHz,
           })).processedPCM;
         }
         const sliced = slicePatternPcm(renderedFull, sampleRate, rawT1, rawTrimStart, rawTrimEnd);

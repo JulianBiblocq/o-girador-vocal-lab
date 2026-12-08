@@ -12,7 +12,7 @@ import { TwinPatternsManagerBar } from '../common/TwinPatternsManagerBar';
 import { MelodiaEmptyNotice } from './MelodiaEmptyNotice';
 import { LivretMelodiaWorkspace } from './LivretMelodiaWorkspace';
 import { ScaleProposalBanner } from '../common/ScaleProposalBanner';
-import { analyzeFullProjectScale, applyDetectedScaleToProject, type ProjectScaleAnalysisResult } from '../../audio/projectScaleAnalyzer';
+import { analyzeFullProjectScale, applyDetectedScaleToProject, shiftPitchCurveBySemitones, type ProjectScaleAnalysisResult } from '../../audio/projectScaleAnalyzer';
 import type { ScaleType } from '../../audio/scaleQuantizer';
 import { extractMelodicDataInWorker, isVocalDspCancelled } from '../../workers/vocalDspWorkerClient';
 import { extractProjectRawLyricsSource } from '../../audio/livretResetHelper';
@@ -87,7 +87,8 @@ export const LivretMelodia: React.FC<LivretMelodiaProps> = (props) => {
       });
       updatePattern(activePattern.id, {
         pack: res.pack, rawAudioSamples: res.cleanPCM, rawPitchCurve: res.pitchCurve,
-        pitchCurve: res.pitchCurve, timeAnchors: freshAnchors,
+        pitchCurve: shiftPitchCurveBySemitones(res.pitchCurve, extractionOpts.vocalTuningCents / 100),
+        timeAnchors: freshAnchors,
         anacrusisSteps: preserveMidi ? (activePattern.anacrusisSteps || []) : res.anacrusisSteps,
         mainSteps: preserveMidi ? (activePattern.mainSteps || []) : res.mainSteps,
         grooveOffsetSec: res.grooveOffsetSec, alphaRubato: res.alphaRubato, analysisFingerprint: fp,

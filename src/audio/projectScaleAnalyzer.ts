@@ -8,12 +8,20 @@ import { extractContinuousPitchCurve } from './pitchExtractor';
 import { getTonicSemitone, buildAllowedPitchClasses, applyScaleToSteps, type ScaleType } from './scaleQuantizer';
 import { shiftPitchCurveBySemitones } from './melodynePitchCorrector';
 import { reanalyzeNotesOnAlignedSyllables } from './syllableGuidedPitchReanalyzer';
-import { analyzeProjectACappellaKeyAndTuning, getKeySignatureInfo, type ACappellaKeyCandidate } from './aCappellaKeyAndTuningAnalyzer';
+import {
+  analyzeProjectACappellaKeyAndTuning,
+  estimatePatternPhraseTuningCents,
+  getKeySignatureInfo,
+  type ACappellaKeyCandidate,
+} from './aCappellaKeyAndTuningAnalyzer';
 import { getEffectiveVocalBounds } from '../utils/ambitusStorage';
 import { getPatternT1OffsetSec } from '../utils/anacrusisTimingHelper';
 import { getBeatsPerMeasure } from '../utils/musicalMath';
 import { sanitizePitchHz } from '../utils/pitchHzContract';
-import { sanitizeVocalTuningCents } from '../utils/projectExtractionOptions';
+import {
+  resolveEffectivePatternTuningCents,
+  sanitizeVocalTuningCents,
+} from '../utils/projectExtractionOptions';
 import { NOTE_NAMES } from '../utils/noteUtils';
 import {
   SOLFEGE_NOTE_NAMES, SOLFEGE_NOTE_NAMES_BR,
@@ -49,8 +57,12 @@ export interface ProjectScaleAnalysisResult {
   updatedPatterns: VocalPatternItem[];
 }
 
+export type PhraseTuningUpdateMode = 'preserve' | 'shift_delta' | 'reset_zero' | 'recompute';
+
 export interface ApplyDetectedScaleOptions {
   vocalTuningCents?: number;
+  tuningDeltaCents?: number;
+  phraseTuningMode?: PhraseTuningUpdateMode;
   scaleLockEnabled?: boolean;
   pendingScaleConfirmation?: boolean;
   pendingScaleSuggestion?: ProjectScaleSuggestion | null;
@@ -119,15 +131,47 @@ export function applyDetectedScaleToProject(
   const sungLabel = formatProjectScaleLabel(cleanTonic, effScaleType, lang);
   const troupeLabel = formatProjectScaleLabel(troupeTonic, effScaleType, lang);
   const allowed = effScaleType === 'chromatic' ? null : buildAllowedPitchClasses(cleanTonic, effScaleType);
-  const effTuningCents = sanitizeVocalTuningCents(options?.vocalTuningCents ?? project.vocalTuningCents);
-  const tuningChanged = effTuningCents !== sanitizeVocalTuningCents(project.vocalTuningCents);
+  const prevGlobalCents = sanitizeVocalTuningCents(project.vocalTuningCents);
+  const phraseMode: PhraseTuningUpdateMode = options?.phraseTuningMode ?? 'preserve';
+  const effTuningCents = phraseMode === 'reset_zero'
+    ? 0
+    : (typeof options?.tuningDeltaCents === 'number' && Number.isFinite(options.tuningDeltaCents)
+      ? sanitizeVocalTuningCents(prevGlobalCents + options.tuningDeltaCents)
+      : sanitizeVocalTuningCents(options?.vocalTuningCents ?? project.vocalTuningCents));
+  const deltaCents = typeof options?.tuningDeltaCents === 'number' && Number.isFinite(options.tuningDeltaCents)
+    ? Math.round(options.tuningDeltaCents)
+    : (effTuningCents - prevGlobalCents);
   const beatsPerMeasure = getBeatsPerMeasure(project.timeSignature);
   const refPitchHz = sanitizePitchHz(project.referencePitchHz ?? project.toadaMeta?.referencePitchHz);
 
   const patterns = project.patterns.map((pat) => {
+    const prevPatCents = resolveEffectivePatternTuningCents(project, pat);
+    const hasFinitePhrase = typeof pat.phraseTuningCents === 'number' && Number.isFinite(pat.phraseTuningCents);
+    let nextPhraseTuning: number | undefined;
+    if (phraseMode === 'reset_zero') {
+      nextPhraseTuning = hasFinitePhrase ? 0 : undefined;
+    } else if (phraseMode === 'shift_delta') {
+      nextPhraseTuning = hasFinitePhrase ? sanitizeVocalTuningCents(pat.phraseTuningCents! + deltaCents) : undefined;
+    } else if (phraseMode === 'recompute') {
+      nextPhraseTuning = estimatePatternPhraseTuningCents(pat, pc, effScaleType, effTuningCents, refPitchHz);
+    } else {
+      nextPhraseTuning = hasFinitePhrase ? sanitizeVocalTuningCents(pat.phraseTuningCents!) : undefined;
+    }
+    const effPatCents = nextPhraseTuning ?? effTuningCents;
+    const patTuningChanged = effPatCents !== prevPatCents;
+    const { phraseTuningCents: _dropPhraseTuning, ...patWithoutPhraseTuning } = pat;
+    const phraseField = nextPhraseTuning !== undefined ? { phraseTuningCents: nextPhraseTuning } : {};
+
     const hasAnac = pat.hasAnacrusis !== false;
     const all = hasAnac ? [...(pat.anacrusisSteps || []), ...(pat.mainSteps || [])] : (pat.mainSteps || []);
-    if (all.length === 0) return { ...pat, referencePitch: refPitch };
+    if (all.length === 0) {
+      return {
+        ...patWithoutPhraseTuning,
+        ...phraseField,
+        referencePitch: refPitch,
+        ...(patTuningChanged ? { correctedAudioSamples: null } : {}),
+      };
+    }
     const bpm = pat.bpm ?? pat.baseBpm ?? project.bpm ?? 88;
     const resPerBeat = pat.pack?.metadata.beatResolutions?.[0] || 4;
     const beatDurationSec = 60 / Math.max(30, bpm);
@@ -146,17 +190,18 @@ export function applyDetectedScaleToProject(
           steps: all, pitchCurve: rawCurve, gridStartSec, stepDurationSec: beatDurationSec / resPerBeat, beatDurationSec,
           tonic: cleanTonic, scaleType: effScaleType, allowedPitchClasses: allowed, vocalBounds,
           referenceMidiNotes: pat.referenceMidiNotes, pcm, sampleRate: sr, t1Sec: t1Off,
-          grooveOffsetSec: pat.grooveOffsetSec ?? 0, alphaRubato: pat.alphaRubato ?? 1, vocalTuningCents: effTuningCents,
+          grooveOffsetSec: pat.grooveOffsetSec ?? 0, alphaRubato: pat.alphaRubato ?? 1, vocalTuningCents: effPatCents,
         })
       : applyScaleToSteps(all, cleanTonic, effScaleType);
-    const tunedCurve = shiftPitchCurveBySemitones(rawCurve, effTuningCents / 100);
+    const tunedCurve = shiftPitchCurveBySemitones(rawCurve, effPatCents / 100);
     const anacLen = hasAnac ? (pat.anacrusisSteps?.length ?? 0) : 0;
     return {
-      ...pat,
+      ...patWithoutPhraseTuning,
+      ...phraseField,
       referencePitch: refPitch,
       rawPitchCurve: rawCurve,
       pitchCurve: tunedCurve,
-      ...(tuningChanged ? { correctedAudioSamples: null } : {}),
+      ...(patTuningChanged ? { correctedAudioSamples: null } : {}),
       anacrusisSteps: hasAnac ? req.slice(0, anacLen) : [],
       mainSteps: (hasAnac ? req.slice(anacLen) : req).map((s, idx) => ({ ...s, stepIndex: idx })),
     };

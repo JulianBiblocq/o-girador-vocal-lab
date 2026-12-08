@@ -8,6 +8,7 @@ import type { PitchCurvePoint, VocalPackExport, VocalStepData, MelodyneRegion } 
 import type { ToadaProject, VocalPatternItem } from '../../types/toadaProject.types';
 import type { PatternUpdateOptions } from '../../types/toadaProjectContext.types';
 import { buildAllowedPitchClasses, type ScaleType } from '../../audio/scaleQuantizer';
+import { shiftPitchCurveBySemitones } from '../../audio/melodynePitchCorrector';
 import { buildUpdatedVocalPackExport } from '../../audio/livretResetHelper';
 import { resolveCanonicalGridOrigin } from '../../audio/vocalGridPhaseLocker';
 import { resolveFreshTimeAnchors } from '../../utils/timeAnchorParser';
@@ -75,8 +76,10 @@ export function useMelodiaActions(p: UseMelodiaActionsParams) {
       const out = res.items[0];
       if (!out) return;
       p.handleUpdateSteps(out.steps, true);
+      const effCents = p.vocalTuningCents ?? extractionOpts.vocalTuningCents;
       p.updatePattern(p.activePattern.id, {
-        rawPitchCurve: out.pitchCurve, pitchCurve: out.pitchCurve,
+        rawPitchCurve: out.pitchCurve,
+        pitchCurve: shiftPitchCurveBySemitones(out.pitchCurve, effCents / 100),
         grooveOffsetSec: out.grooveOffsetSec, alphaRubato: out.alphaRubato,
         analysisFingerprint: curFp, hasCanonicalAlignment: true,
       }, { silent: true });
@@ -121,7 +124,7 @@ export function useMelodiaActions(p: UseMelodiaActionsParams) {
         tessitura: pat.tessitura, vocalBounds: opts.vocalBounds, referencePitchHz: opts.referencePitchHz,
         gridStartSec: origin.gridStartSec, stepDurationSec: origin.beatDurationSec / resPerBeat, beatDurationSec: origin.beatDurationSec,
         tonic: p.tonic, scaleType: p.scaleType, allowedPitchClasses: allowed,
-        vocalTuningCents: p.vocalTuningCents ?? opts.vocalTuningCents,
+        vocalTuningCents: opts.vocalTuningCents,
         referenceMidiNotes: pat.referenceMidiNotes,
         timeAnchors: pat.timeAnchors, t1Sec: origin.canonicalT1Sec, estimateGrooveInWorker: hasAnyPcm,
       }];
@@ -137,9 +140,11 @@ export function useMelodiaActions(p: UseMelodiaActionsParams) {
         const resPerBeat = pat.pack?.metadata.beatResolutions?.[0] || 4, hasAnac = pat.hasAnacrusis !== false, anacLen = hasAnac ? p.beatsPerMeasure * resPerBeat : 0;
         totalDoubts += hit.steps.filter((s) => s.active && !s.isTie && s.note !== '───' && s.isUncertain).length;
         const anacSteps = hasAnac ? hit.steps.slice(0, anacLen) : [], mainSteps = (hasAnac ? hit.steps.slice(anacLen) : hit.steps).map((s, idx) => ({ ...s, stepIndex: idx }));
-        const updatedPack = pat.pack ? buildUpdatedVocalPackExport(pat.pack, hit.steps, hasAnac, p.beatsPerMeasure, hit.pitchCurve) : pat.pack;
+        const patCents = resolveProjectExtractionOptions(proj, pat).vocalTuningCents;
+        const tunedCurve = shiftPitchCurveBySemitones(hit.pitchCurve, patCents / 100);
+        const updatedPack = pat.pack ? buildUpdatedVocalPackExport(pat.pack, hit.steps, hasAnac, p.beatsPerMeasure, tunedCurve) : pat.pack;
         return {
-          ...pat, rawPitchCurve: hit.pitchCurve, pitchCurve: hit.pitchCurve, anacrusisSteps: anacSteps, mainSteps,
+          ...pat, rawPitchCurve: hit.pitchCurve, pitchCurve: tunedCurve, anacrusisSteps: anacSteps, mainSteps,
           pack: updatedPack, grooveOffsetSec: hit.grooveOffsetSec, alphaRubato: hit.alphaRubato,
           analysisFingerprint: fpById.get(pat.id) ?? pat.analysisFingerprint, hasCanonicalAlignment: true, isMidiInitialized: true,
         };
@@ -186,8 +191,10 @@ export function useMelodiaActions(p: UseMelodiaActionsParams) {
         trimStartSec: hasRecPcm ? p.activePattern.trimStartSec : 0, trimEndSec: hasRecPcm ? p.activePattern.trimEndSec : p.totalDurationSec,
         vocalBounds: opts.vocalBounds, referencePitchHz: opts.referencePitchHz,
       });
+      const resetCents = p.vocalTuningCents ?? opts.vocalTuningCents;
       p.updatePattern(p.activePattern.id, {
-        pack: res.pack, rawAudioSamples: res.cleanPCM, rawPitchCurve: res.pitchCurve, pitchCurve: res.pitchCurve,
+        pack: res.pack, rawAudioSamples: res.cleanPCM, rawPitchCurve: res.pitchCurve,
+        pitchCurve: shiftPitchCurveBySemitones(res.pitchCurve, resetCents / 100),
         anacrusisSteps: res.anacrusisSteps, mainSteps: res.mainSteps, timeAnchors: freshAnchors,
         correctedAudioSamples: null, melodyneRegions: [], grooveOffsetSec: res.grooveOffsetSec, alphaRubato: res.alphaRubato,
         analysisFingerprint: fp, hasCanonicalAlignment: true, isMidiInitialized: true, midiLocked: false,

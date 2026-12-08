@@ -86,6 +86,7 @@ function prepareBatchJobs(options: BatchAssignOptions) {
         beatResolutions: targetPattern.pack?.metadata.beatResolutions || defaultResolutions, hasAnacrusis,
         trimStartSec, trimEndSec, referencePitch: targetPattern.referencePitch ?? 'C4', referencePitchHz: opts.referencePitchHz,
         tonic: opts.tonic, scaleType: opts.scaleType, allowedPitchClasses: opts.allowedPitchClasses, pitchShiftSemitones: 0,
+        vocalTuningCents: opts.vocalTuningCents,
         tessitura: targetPattern.tessitura, vocalBounds: opts.vocalBounds,
         assignedLyricsText: targetPattern.assignedLyricsText, timeAnchors: effectiveAnchors,
         lowCutEnabled: targetPattern.lowCutEnabled !== false, enableTonePolish: targetPattern.enableTonePolish !== false,

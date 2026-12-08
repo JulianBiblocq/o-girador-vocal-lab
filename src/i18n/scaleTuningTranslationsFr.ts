@@ -9,6 +9,7 @@ export const scaleTuningTranslationsFr: ScaleTuningTranslations = {
   scaleBannerActiveTitle: 'Tonalité active :',
   scaleBannerChromaticTitle: 'Mode Chromatique libre (sans contrainte de gamme)',
   scaleBannerTunedCentsInfo: 'Voix accordée de {cents} cents sur le piano',
+  scaleBannerPhraseTunedInfo: 'Voix accordée : {phraseCents}c sur cette phrase (moy. chant {globalCents}c)',
   scaleBannerRawVoiceInfo: 'Voix brute non accordée (0c)',
   scaleBannerValidateBtn: 'Valider',
   scaleBannerChromaticBtn: 'Chromatique libre',

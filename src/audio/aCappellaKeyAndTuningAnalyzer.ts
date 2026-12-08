@@ -16,6 +16,7 @@ import { formatProjectScaleLabel } from './projectScaleFormatter';
 import type { ScaleType } from './scaleQuantizer';
 import {
   CANDIDATE_MODES,
+  estimatePhraseScaleAnchoredTuningCents,
   getKeySignatureInfo,
   scoreACappellaKeyCandidate,
   selectTwoBestKeyAlternatives,
@@ -23,7 +24,7 @@ import {
   type AcousticNucleus,
 } from './aCappellaKeyScoringCore';
 
-export { getKeySignatureInfo, type ACappellaKeyCandidate };
+export { estimatePhraseScaleAnchoredTuningCents, getKeySignatureInfo, type ACappellaKeyCandidate };
 
 export interface ACappellaKeyAndTuningResult {
   root: string;
@@ -110,9 +111,47 @@ function extractPhraseNuclei(
   return { nuclei, cadence };
 }
 
+function resolvePatternAudioAndCurve(
+  pat: VocalPatternItem,
+  refPitchHz: number
+): { pcm: Float32Array | null | undefined; sampleRate: number; curve: PitchCurvePoint[] } {
+  const varRec = pat.variants?.[pat.activeVariantKey]?.recordingResult;
+  const pcm = pat.rawAudioSamples?.length ? pat.rawAudioSamples : (pat.recordingResult?.pcm?.length ? pat.recordingResult.pcm : varRec?.pcm);
+  const sampleRate = pat.pack?.audio?.sampleRate || pat.recordingResult?.sampleRate || varRec?.sampleRate || 44100;
+  let curve = pat.rawPitchCurve?.length ? pat.rawPitchCurve : (pat.pitchCurve?.length ? pat.pitchCurve : []);
+  if (curve.length === 0 && pcm && pcm.length > 0) {
+    const dur = pcm.length / sampleRate;
+    curve = extractContinuousPitchCurve(pcm, {
+      sampleRate, totalDurationSec: dur, trimStartSec: pat.trimStartSec || 0,
+      trimEndSec: pat.trimEndSec > 0 ? pat.trimEndSec : dur, tessitura: pat.tessitura,
+      vocalBounds: getEffectiveVocalBounds(pat.tessitura), referencePitchHz: refPitchHz,
+    });
+  }
+  return { pcm, sampleRate, curve };
+}
+
 /**
- * Analyse conjointement la tonalité la plus lisible et l'accordage vocal uniforme (en cents)
- * sur l'ensemble des phrases vocales du chant avant tout arrondi MIDI.
+ * Estime `phraseTuningCents` pour un bloc vocal isolé, ancré sur une tonalité globale `(rootPitchClass, mode)`.
+ * Retourne `undefined` si le bloc ne contient aucun noyau vocalique exploitable.
+ */
+export function estimatePatternPhraseTuningCents(
+  pattern: VocalPatternItem,
+  rootPitchClass: number,
+  mode: ScaleType,
+  globalTuningCents: number,
+  referencePitchHz?: number
+): number | undefined {
+  const refHz = sanitizePitchHz(referencePitchHz);
+  const { pcm, sampleRate, curve } = resolvePatternAudioAndCurve(pattern, refHz);
+  if (curve.length === 0) return undefined;
+  const { nuclei } = extractPhraseNuclei(curve, pcm, sampleRate);
+  if (nuclei.length === 0) return undefined;
+  return estimatePhraseScaleAnchoredTuningCents(nuclei, rootPitchClass, mode, globalTuningCents);
+}
+
+/**
+ * Analyse conjointement la tonalité la plus lisible, l'accordage vocal global (en cents)
+ * et la compensation par phrase (`phraseTuningCents`) ancrée sur cette tonalité globale.
  */
 export function analyzeProjectACappellaKeyAndTuning(
   patterns: VocalPatternItem[],
@@ -122,22 +161,13 @@ export function analyzeProjectACappellaKeyAndTuning(
   const refPitchHz = sanitizePitchHz(options.referencePitchHz);
   const allNuclei: AcousticNucleus[] = [];
   const cadences: AcousticNucleus[] = [];
+  const nucleiPerPattern: AcousticNucleus[][] = [];
   let analyzedPatternsCount = 0;
 
-  const updatedPatterns = patterns.map((pat) => {
-    const varRec = pat.variants?.[pat.activeVariantKey]?.recordingResult;
-    const pcm = pat.rawAudioSamples?.length ? pat.rawAudioSamples : (pat.recordingResult?.pcm?.length ? pat.recordingResult.pcm : varRec?.pcm);
-    const sr = pat.pack?.audio?.sampleRate || pat.recordingResult?.sampleRate || varRec?.sampleRate || 44100;
-    let curve = pat.rawPitchCurve?.length ? pat.rawPitchCurve : (pat.pitchCurve?.length ? pat.pitchCurve : []);
-    if (curve.length === 0 && pcm && pcm.length > 0) {
-      const dur = pcm.length / sr;
-      curve = extractContinuousPitchCurve(pcm, {
-        sampleRate: sr, totalDurationSec: dur, trimStartSec: pat.trimStartSec || 0,
-        trimEndSec: pat.trimEndSec > 0 ? pat.trimEndSec : dur, tessitura: pat.tessitura,
-        vocalBounds: getEffectiveVocalBounds(pat.tessitura), referencePitchHz: refPitchHz,
-      });
-    }
-    const { nuclei, cadence } = extractPhraseNuclei(curve, pcm, sr);
+  const baseUpdatedPatterns = patterns.map((pat) => {
+    const { pcm, sampleRate, curve } = resolvePatternAudioAndCurve(pat, refPitchHz);
+    const { nuclei, cadence } = extractPhraseNuclei(curve, pcm, sampleRate);
+    nucleiPerPattern.push(nuclei);
     if (nuclei.length > 0) {
       analyzedPatternsCount++;
       allNuclei.push(...nuclei);
@@ -153,7 +183,7 @@ export function analyzeProjectACappellaKeyAndTuning(
       root: 'A', rootPitchClass: 9, mode: 'natural_minor', vocalTuningCents: 0,
       confidence: 0, accidentalsCount: sig.accidentalsCount, keySignatureBadge: sig.badge,
       label: formatProjectScaleLabel('A', 'natural_minor', lang), referencePitch: 'A3',
-      analyzedPatternsCount: 0, totalNucleiCount: 0, alternatives: [], updatedPatterns,
+      analyzedPatternsCount: 0, totalNucleiCount: 0, alternatives: [], updatedPatterns: baseUpdatedPatterns,
     };
   }
 
@@ -190,6 +220,18 @@ export function analyzeProjectACappellaKeyAndTuning(
     ...c,
     confidence: Math.round(Math.max(0.12, Math.min(0.95, conf - Math.max(0.05, (best.score - c.score) * 1.4))) * 100) / 100,
   }));
+
+  const updatedPatterns = baseUpdatedPatterns.map((pat, idx) => {
+    const patNuclei = nucleiPerPattern[idx];
+    if (!patNuclei || patNuclei.length === 0) return pat;
+    const phraseTuningCents = estimatePhraseScaleAnchoredTuningCents(
+      patNuclei,
+      best.rootPitchClass,
+      best.mode,
+      best.vocalTuningCents
+    );
+    return { ...pat, phraseTuningCents };
+  });
 
   const shiftSt = best.vocalTuningCents / 100;
   const tonicMidis = allNuclei

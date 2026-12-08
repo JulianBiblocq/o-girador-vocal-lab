@@ -11,6 +11,7 @@ import {
   type ProsogramPreparedCurve,
 } from './prosogramKernelCore';
 import { integrateProsogramNucleus, prepareProsogramCurve } from './prosogramPitchIntegrator';
+export { estimatePhraseScaleAnchoredTuningCents } from './aCappellaKeyScoringCore';
 
 export const PROSOGRAM_RESIDUAL_TUNING_MAX_ST = 0.12;
 

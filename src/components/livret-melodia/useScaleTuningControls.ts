@@ -4,17 +4,21 @@
  * bascule Chromatique libre et ré-analyse asynchrone du chant) (<= 120 L utiles).
  */
 import { useState, useCallback } from 'react';
-import type { ToadaProject } from '../../types/toadaProject.types';
+import type { ToadaProject, VocalPatternItem } from '../../types/toadaProject.types';
 import type { ScaleType } from '../../audio/scaleQuantizer';
 import {
   autoDetectAndApplyACappellaScaleToProject,
   applyDetectedScaleToProject,
 } from '../../audio/projectScaleAnalyzer';
-import { sanitizeVocalTuningCents } from '../../utils/projectExtractionOptions';
+import {
+  resolveEffectivePatternTuningCents,
+  sanitizeVocalTuningCents,
+} from '../../utils/projectExtractionOptions';
 import { applyDualScaleToProject } from '../../utils/scaleTranspositionHelper';
 
 export interface UseScaleTuningControlsParams {
   project: ToadaProject;
+  activePattern?: VocalPatternItem;
   loadProject: (p: ToadaProject) => void;
   tonic: string;
   scaleType: ScaleType;
@@ -23,10 +27,14 @@ export interface UseScaleTuningControlsParams {
 }
 
 export function useScaleTuningControls(params: UseScaleTuningControlsParams) {
-  const { project, loadProject, tonic, scaleType, transpositionSemitones, language } = params;
+  const { project, activePattern, loadProject, tonic, scaleType, transpositionSemitones, language } = params;
   const pendingConfirmation = Boolean(project.pendingScaleConfirmation);
   const scaleLockEnabled = project.scaleLockEnabled !== false && scaleType !== 'chromatic';
-  const vocalTuningCents = sanitizeVocalTuningCents(project.vocalTuningCents);
+  const globalVocalTuningCents = sanitizeVocalTuningCents(project.vocalTuningCents);
+  const activePhraseTuningCents = resolveEffectivePatternTuningCents(project, activePattern);
+  const hasAnyNonZeroTuning =
+    globalVocalTuningCents !== 0 ||
+    project.patterns.some((p) => sanitizeVocalTuningCents(p.phraseTuningCents) !== 0);
   const [manualOpen, setManualOpen] = useState<boolean>(false);
   const [dismissedSuggestion, setDismissedSuggestion] = useState<unknown>(null);
   const pendingToken = project.pendingScaleSuggestion ?? 'pending';
@@ -42,6 +50,13 @@ export function useScaleTuningControls(params: UseScaleTuningControlsParams) {
     [bannerOpen, pendingConfirmation, pendingToken]
   );
 
+  const resolveActiveMode = useCallback((): ScaleType => {
+    if (scaleLockEnabled) return scaleType;
+    return (project.sungScaleMode as ScaleType) && project.sungScaleMode !== 'chromatic'
+      ? (project.sungScaleMode as ScaleType)
+      : 'natural_minor';
+  }, [scaleLockEnabled, scaleType, project.sungScaleMode]);
+
   const handleConfirmScale = useCallback(() => {
     loadProject({ ...project, pendingScaleConfirmation: false });
     setManualOpen(false);
@@ -50,7 +65,8 @@ export function useScaleTuningControls(params: UseScaleTuningControlsParams) {
 
   const handleSelectScaleAndTuning = useCallback(
     (nextTonic: string, nextMode: ScaleType, nextCents?: number) => {
-      const effCents = nextCents !== undefined ? sanitizeVocalTuningCents(nextCents) : vocalTuningCents;
+      const effCents = nextCents !== undefined ? sanitizeVocalTuningCents(nextCents) : globalVocalTuningCents;
+      const scaleChanged = nextTonic !== tonic || (nextMode !== 'chromatic' && nextMode !== scaleType);
       const nextProj = applyDualScaleToProject(
         project,
         nextTonic,
@@ -60,31 +76,50 @@ export function useScaleTuningControls(params: UseScaleTuningControlsParams) {
         language,
         {
           vocalTuningCents: effCents,
+          phraseTuningMode: scaleChanged ? 'recompute' : 'preserve',
           scaleLockEnabled: nextMode !== 'chromatic',
           pendingScaleConfirmation: false,
         }
       );
       loadProject(nextProj);
     },
-    [project, loadProject, transpositionSemitones, language, vocalTuningCents]
+    [project, loadProject, tonic, scaleType, transpositionSemitones, language, globalVocalTuningCents]
   );
 
-  const handleChangeVocalTuningCents = useCallback(
-    (rawCents: number) => {
-      const nextCents = sanitizeVocalTuningCents(rawCents);
-      if (nextCents === vocalTuningCents) return;
-      const activeMode: ScaleType = scaleLockEnabled
-        ? scaleType
-        : ((project.sungScaleMode as ScaleType) && project.sungScaleMode !== 'chromatic'
-          ? (project.sungScaleMode as ScaleType)
-          : 'natural_minor');
-      const nextProj = applyDetectedScaleToProject(project, tonic, activeMode, undefined, language, {
-        vocalTuningCents: nextCents,
+  const handleAdjustVocalTuningDelta = useCallback(
+    (deltaCents: number) => {
+      const delta = Math.round(deltaCents);
+      if (!delta) return;
+      const nextProj = applyDetectedScaleToProject(project, tonic, resolveActiveMode(), undefined, language, {
+        tuningDeltaCents: delta,
+        phraseTuningMode: 'shift_delta',
         scaleLockEnabled,
       });
       loadProject(nextProj);
     },
-    [project, loadProject, tonic, scaleType, scaleLockEnabled, vocalTuningCents, language]
+    [project, loadProject, tonic, resolveActiveMode, scaleLockEnabled, language]
+  );
+
+  const handleResetVocalTuningRaw = useCallback(() => {
+    if (!hasAnyNonZeroTuning) return;
+    const nextProj = applyDetectedScaleToProject(project, tonic, resolveActiveMode(), undefined, language, {
+      vocalTuningCents: 0,
+      phraseTuningMode: 'reset_zero',
+      scaleLockEnabled,
+    });
+    loadProject(nextProj);
+  }, [project, loadProject, tonic, resolveActiveMode, scaleLockEnabled, hasAnyNonZeroTuning, language]);
+
+  const handleChangeVocalTuningCents = useCallback(
+    (rawCents: number) => {
+      const target = sanitizeVocalTuningCents(rawCents);
+      if (target === 0 && rawCents === 0) {
+        handleResetVocalTuningRaw();
+        return;
+      }
+      handleAdjustVocalTuningDelta(target - activePhraseTuningCents);
+    },
+    [activePhraseTuningCents, handleAdjustVocalTuningDelta, handleResetVocalTuningRaw]
   );
 
   const handleToggleChromaticFree = useCallback(() => {
@@ -94,12 +129,13 @@ export function useScaleTuningControls(params: UseScaleTuningControlsParams) {
         ? (project.sungScaleMode as ScaleType)
         : (scaleType !== 'chromatic' ? scaleType : 'natural_minor');
     const nextProj = applyDetectedScaleToProject(project, tonic, memorizedMode, undefined, language, {
-      vocalTuningCents,
+      vocalTuningCents: globalVocalTuningCents,
+      phraseTuningMode: 'preserve',
       scaleLockEnabled: nextLock,
       pendingScaleConfirmation: false,
     });
     loadProject(nextProj);
-  }, [project, loadProject, tonic, scaleType, scaleLockEnabled, vocalTuningCents, language]);
+  }, [project, loadProject, tonic, scaleType, scaleLockEnabled, globalVocalTuningCents, language]);
 
   const handleAutoDetectScale = useCallback(() => {
     loadProject(autoDetectAndApplyACappellaScaleToProject(project, language));
@@ -111,10 +147,15 @@ export function useScaleTuningControls(params: UseScaleTuningControlsParams) {
     bannerOpen,
     setBannerOpen,
     scaleLockEnabled,
-    vocalTuningCents,
+    vocalTuningCents: activePhraseTuningCents,
+    globalVocalTuningCents,
+    activePhraseTuningCents,
+    hasAnyNonZeroTuning,
     pendingConfirmation,
     handleConfirmScale,
     handleSelectScaleAndTuning,
+    handleAdjustVocalTuningDelta,
+    handleResetVocalTuningRaw,
     handleChangeVocalTuningCents,
     handleToggleChromaticFree,
     handleAutoDetectScale,

@@ -28,6 +28,21 @@ export function sanitizeVocalTuningCents(cents?: number | null): number {
 }
 
 /**
+ * Résout l'accordage vocal effectif (en cents) d'une phrase vocale :
+ * priorité à `pattern.phraseTuningCents` (accordage ancré sur la gamme globale),
+ * avec repli sur `project.vocalTuningCents`, puis `0`.
+ */
+export function resolveEffectivePatternTuningCents(
+  project?: Partial<ToadaProject> | null,
+  pattern?: Partial<VocalPatternItem> | null
+): number {
+  if (typeof pattern?.phraseTuningCents === 'number' && Number.isFinite(pattern.phraseTuningCents)) {
+    return sanitizeVocalTuningCents(pattern.phraseTuningCents);
+  }
+  return sanitizeVocalTuningCents(project?.vocalTuningCents);
+}
+
+/**
  * Résout les paramètres acoustiques et harmoniques partagés pour un projet et un bloc donnés.
  * Ne verrouille la gamme diatonique que si le projet possède une tonalité stockée non chromatique
  * ou une grille personnalisée de classes de hauteur (`customPitchClasses`), et respecte `scaleLockEnabled === false`.
@@ -40,7 +55,7 @@ export function resolveProjectExtractionOptions(
   const referencePitchHz = sanitizePitchHz(
     project?.referencePitchHz ?? project?.toadaMeta?.referencePitchHz
   );
-  const vocalTuningCents = sanitizeVocalTuningCents(project?.vocalTuningCents);
+  const vocalTuningCents = resolveEffectivePatternTuningCents(project, pattern);
   const scaleLockEnabled = project?.scaleLockEnabled !== false;
   const customPitchClasses = project?.customPitchClasses ?? null;
   const hasCustomSet = Boolean(

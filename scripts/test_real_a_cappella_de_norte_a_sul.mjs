@@ -113,6 +113,8 @@ const { executeBatchAssign } = await tsImport('../src/utils/slicerBatchAssigner.
 const { analyzeProjectACappellaKeyAndTuning } = await tsImport('../src/audio/aCappellaKeyAndTuningAnalyzer.ts');
 const { reanalyzeNotesOnAlignedSyllables } = await tsImport('../src/audio/syllableGuidedPitchReanalyzer.ts');
 const { buildAllowedPitchClasses } = await tsImport('../src/audio/scaleQuantizer.ts');
+const { computeExpectedVocalEntryOffsetSec } = await tsImport('../src/audio/vocalOnsetDetector.ts');
+const { resolveEffectivePatternTuningCents } = await tsImport('../src/utils/projectExtractionOptions.ts');
 
 const audioPath = process.argv[2] || DEFAULT_AUDIO_PATH;
 console.log(`🎧 Décodage audio réel : ${audioPath}`);
@@ -124,18 +126,19 @@ const doc = normalizeToadaDoc('de-norte-a-sul', {
   titre: 'De Norte a Sul',
   bpmDefaut: 88,
   signature: '4/4',
-  rawTxtCode: `*[3]_ Negro _ [4]vem _ de _ Lu[1]anda _ [2]Trazen[3]_ do _ [4]o _ baque _ vir[1]ado _ [2]nação*
-[3]_ Negro _ [4]vem _ de _ Lu[1]anda _ [2]Trazen[3]_ do _ o _ [4]baque _ vir[1]ado _ [2]nação _ [3]_ [4]_
-*[1]_ [2]_ Trouxe _ a _ [3]caixa, _ Trouxe _ o _ [4]gonguê*
-*[1]_ [2]_ A _ ma[3]raca _ e _ o _ [4]tambor [1]_ [2]_ [3]_ [4]_*
-*[1]_ Mais _ [2]é _ no _ [3]baque _ do _ [4]maracatu*
-*[1]_ Es[2]trela _ Bri[3]lhante _ Brilha _ [4]de _ norte _ a _ sul*
-*[1]_ [2]É _ no _ [3]baque _ do _ [4]maracatu*
-*[1]_ [2]Sou _ batu[3]queiro _ de _ [4]Cangarussu*
-[1]_ Mais _ [2]é _ no _ [3]baque _ do _ [4]maracatu
-[1]_ Es[2]trela _ Bri[3]lhante _ Brilha _ [4]de _ norte _ a _ sul
-[1]_ [2]É _ no _ [3]baque _ do _ [4]maracatu
-[1]_ [2]Sou _ batu[3]queiro _ de _ [4]Cangarussu`,
+  grammarVersion: 2,
+  rawTxtCode: `*[3]0 Negro [4]vem de Lu[1]anda [2]Trazen[3]_ do [4]o baque vir[1]ado [2]nação*
+[3]0 Negro [4]vem de Lu[1]anda [2]Trazen[3]_ do o [4]baque vir[1]ado [2]nação [3]0 [4]0
+*[1]0 [2]0 Trouxe a [3]caixa, Trouxe o [4]gonguê*
+*[1]0 [2]0 A ma[3]raca e o [4]tambor [1]_ [2]_ [3]_ [4]_*
+*[1]0 Mais [2]é no [3]baque do [4]maracatu*
+*[1]0 Es[2]trela Bri[3]lhante Brilha [4]de norte a sul*
+*[1]0 [2]É no [3]baque do [4]maracatu*
+*[1]0 [2]Sou batu[3]queiro de [4]Cangarussu*
+[1]0 Mais [2]é no [3]baque do [4]maracatu
+[1]0 Es[2]trela Bri[3]lhante Brilha [4]de norte a sul
+[1]0 [2]É no [3]baque do [4]maracatu
+[1]0 [2]Sou batu[3]queiro de [4]Cangarussu`,
   parolesOriginales: 'Negro vem de Luanda...',
 });
 
@@ -143,6 +146,13 @@ const parsed = parseToadaDocument(doc, 'puxador');
 const baseProj = generateToadaFromSheet(createDefaultToadaProject(), parsed, { bpm: 88 });
 const detected = detectVocalPhrases(pcm, sampleRate);
 const gridOffset = calculateInitialMasterGridOffsetSec(baseProj.patterns, 'puxador', 88, detected, baseProj.slots);
+const firstPux = baseProj.patterns.find((p) => p.role === 'puxador');
+const expectedEntrySec = computeExpectedVocalEntryOffsetSec(88, firstPux.timeAnchors, true, 4);
+const expectedEntryBeats = expectedEntrySec / (60 / 88);
+console.log(`⏱️  Calage structurel Organizador (88 BPM) : T1 Maître = ${gridOffset.toFixed(2)} s | entrée anacrouse = ${expectedEntryBeats.toFixed(2)} temps`);
+assert.ok(Math.abs(expectedEntryBeats - (-1.5)) < 0.01, `Entrée [3]0 Negro attendue à -1.5 temps, reçu ${expectedEntryBeats}`);
+assert.ok(Math.abs(gridOffset - 2.46) <= 0.05, `T1 Maître attendu ≈ 2.46 s, reçu ${gridOffset}`);
+
 const slices = buildOrganizadorSlices(baseProj.patterns, 'puxador', 88, detected, gridOffset, baseProj.slots, pcm, sampleRate, 'with_gaps');
 
 const batch = executeBatchAssign({
@@ -154,11 +164,24 @@ const batch = executeBatchAssign({
 const tunedProject = batch.updatedProject;
 const analysis = analyzeProjectACappellaKeyAndTuning(tunedProject.patterns, { lang: 'fr', referencePitchHz: 440 });
 
-console.log('\n🎼 ANALYSE CONJOINTE A CAPPELLA (DE NORTE A SUL) :');
-console.log(`   -> Tonalité élue      : ${analysis.label} (${analysis.keySignatureBadge})`);
-console.log(`   -> Accordage vocal    : ${analysis.vocalTuningCents >= 0 ? '+' : ''}${analysis.vocalTuningCents} cents`);
+console.log('\n🎼 ANALYSE CONJOINTE A CAPPELLA (DE NORTE A SUL — LOT 7b) :');
+console.log(`   -> Tonalité globale   : ${analysis.label} (${analysis.keySignatureBadge})`);
+console.log(`   -> Accordage moyen    : ${analysis.vocalTuningCents >= 0 ? '+' : ''}${analysis.vocalTuningCents} cents`);
 console.log(`   -> Confiance          : ${Math.round(analysis.confidence * 100)} % (${analysis.analyzedPatternsCount} phrases, ${analysis.totalNucleiCount} noyaux Prosogram)`);
 console.log('   -> Alternatives       :', analysis.alternatives.map((a) => `${a.label} (${a.keySignatureBadge}, ${a.vocalTuningCents >= 0 ? '+' : ''}${a.vocalTuningCents}c)`));
+
+const puxadorPatterns = tunedProject.patterns.filter((p) => p.role === 'puxador');
+console.log('\n🎚️  ACCORDAGE ANCRÉ PAR PHRASE (`phraseTuningCents` — 7 phrases Puxador) :');
+console.table(
+  puxadorPatterns.map((p, idx) => ({
+    phrase: `#${idx + 1} ${p.name}`,
+    measures: p.measuresCount,
+    phraseTuningCents: typeof p.phraseTuningCents === 'number'
+      ? `${p.phraseTuningCents >= 0 ? '+' : ''}${p.phraseTuningCents}c`
+      : 'fallback',
+    effectiveCents: `${resolveEffectivePatternTuningCents(tunedProject, p) >= 0 ? '+' : ''}${resolveEffectivePatternTuningCents(tunedProject, p)}c`,
+  }))
+);
 
 assert.ok(!(analysis.root === 'C#' && analysis.mode === 'major'), 'Ne doit JAMAIS élire Do# Majeur');
 assert.equal(analysis.root, 'D', `Attendu Ré (D) lisible, reçu ${analysis.root} ${analysis.mode}`);
@@ -184,12 +207,13 @@ const negroPat = tunedProject.patterns.find((p) => p.name === 'Negro');
 const trouxePat = tunedProject.patterns.find((p) => p.name === 'Trouxe');
 const maracaPat = tunedProject.patterns.find((p) => p.name === 'A');
 
-console.log('\n📋 PHRASE 1 — Negro vem de Luanda... :');
+console.log(`\n📋 PHRASE 1 — Negro vem de Luanda... (T1 = ${gridOffset.toFixed(2)} s, phraseTuning = ${negroPat.phraseTuningCents >= 0 ? '+' : ''}${negroPat.phraseTuningCents}c) :`);
 console.table(formatBricks(negroPat));
 
 // Simulation retouche manuelle du rythme : `vi` placé en 4e double-croche de M1•T4 (stepIndex 31) puis `◎ Cadrer`
 const negroSteps = [...negroPat.anacrusisSteps, ...negroPat.mainSteps];
 const beatDur = 60 / 88;
+const negroEffCents = resolveEffectivePatternTuningCents(tunedProject, negroPat);
 const viManualCadrer = reanalyzeNotesOnAlignedSyllables({
   steps: negroSteps,
   pitchCurve: negroPat.rawPitchCurve,
@@ -204,18 +228,18 @@ const viManualCadrer = reanalyzeNotesOnAlignedSyllables({
   t1Sec: 4 * beatDur,
   grooveOffsetSec: negroPat.grooveOffsetSec ?? 0,
   alphaRubato: negroPat.alphaRubato ?? 1,
-  vocalTuningCents: analysis.vocalTuningCents,
+  vocalTuningCents: negroEffCents,
 });
-const queRow = viManualCadrer[30];
+const queRow = viManualCadrer.find((s, i) => i >= 28 && i < 31 && s.active && !s.isTie && (s.syllable || '').trim().startsWith('que')) ?? viManualCadrer[29];
 const viRow = viManualCadrer[31];
 assert.ok(viRow.active && (viRow.syllable || '').trim().startsWith('vi'), 'vi présent sur la 4e double-croche de M1•T4');
 assert.ok((viRow.audioStartSec ?? 0) > (queRow.audioEndSec ?? 0), 'vi ne retombe pas sur la fenêtre audio de -que');
 console.log(`\n🎯 Retouche manuelle M1•T4 (que -> vi -> ra) après ◎ Cadrer : que=${queRow.note}(${queRow.originalVoiceMidi}) | vi=${viRow.note}(${viRow.originalVoiceMidi}) | ra=${viManualCadrer[32].note}(${viManualCadrer[32].originalVoiceMidi})`);
 
-console.log('\n📋 PHRASE 3 — Trouxe a caixa, Trouxe o gonguê :');
+console.log(`\n📋 PHRASE 3 — Trouxe a caixa, Trouxe o gonguê (phraseTuning = ${trouxePat.phraseTuningCents >= 0 ? '+' : ''}${trouxePat.phraseTuningCents}c) :`);
 console.table(formatBricks(trouxePat));
 
-console.log('\n📋 PHRASE 4 — A maraca e o tambor :');
+console.log(`\n📋 PHRASE 4 — A maraca e o tambor (phraseTuning = ${maracaPat.phraseTuningCents >= 0 ? '+' : ''}${maracaPat.phraseTuningCents}c) :`);
 console.table(formatBricks(maracaPat));
 
 console.log('\n✅ E2E DE NORTE A SUL RÉEL 100 % VALIDÉ !');

@@ -75,10 +75,14 @@ export function computeExpectedVocalEntryOffsetSec(
       ((a.syllables && a.syllables.length > 0) || (a.textSlice && a.textSlice.trim().length > 0))
   );
 
+  const minLeadingRestSubdiv = Math.max(1, Math.round(subdiv / 2));
+
   if (hasAnacrusis) {
     if (firstSung) {
-      const defSub = firstSung.hasLeadingRest ? ((firstSung.syllables?.length ?? 1) >= 2 ? 1 : 2) : 0;
-      const s0 = firstSung.syllableSubdivs?.[0] ?? defSub;
+      const rawS0 = firstSung.syllableSubdivs?.[0];
+      const s0 = firstSung.hasLeadingRest
+        ? Math.max(minLeadingRestSubdiv, rawS0 ?? minLeadingRestSubdiv)
+        : (rawS0 ?? 0);
       if (firstSung.measureOffset === 0) {
         const b = Math.max(1, Math.min(B, firstSung.beat));
         return (-(B - (b - 1)) + s0 / subdiv) * beatDur;
@@ -92,7 +96,10 @@ export function computeExpectedVocalEntryOffsetSec(
   if (firstSung) {
     const m = Math.max(0, firstSung.measureOffset || 0);
     const b = Math.max(1, firstSung.beat || 1);
-    const s0 = firstSung.syllableSubdivs?.[0] ?? (firstSung.hasLeadingRest ? 2 : 0);
+    const rawS0 = firstSung.syllableSubdivs?.[0];
+    const s0 = firstSung.hasLeadingRest
+      ? Math.max(minLeadingRestSubdiv, rawS0 ?? minLeadingRestSubdiv)
+      : (rawS0 ?? 0);
     return (m * B + (b - 1) + s0 / subdiv) * beatDur;
   }
   return 0;

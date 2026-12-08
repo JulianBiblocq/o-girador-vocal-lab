@@ -62,6 +62,7 @@ export interface VocalPatternItem {
   bpm?: number;
   referencePitch?: string;
   recordedAtPitchHz?: number;
+  phraseTuningCents?: number;
   pitchCorrectionAmount?: number;
   rawAudioSamples?: Float32Array | null;
   correctedAudioSamples?: Float32Array | null;

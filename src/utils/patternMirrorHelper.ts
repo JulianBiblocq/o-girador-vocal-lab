@@ -38,6 +38,9 @@ export function injectSourceIntoTargetPattern(source: VocalPatternItem, target: 
     hasAnacrusis: source.hasAnacrusis,
     baseBpm: source.baseBpm,
     referencePitch: source.referencePitch,
+    ...(typeof source.phraseTuningCents === 'number' && Number.isFinite(source.phraseTuningCents)
+      ? { phraseTuningCents: source.phraseTuningCents }
+      : {}),
     pitchCorrectionAmount: source.pitchCorrectionAmount,
     trimStartSec: source.trimStartSec,
     trimEndSec: source.trimEndSec,
@@ -103,6 +106,9 @@ export function propagateSourceUpdatesToLinkedPatterns(
       measuresCount: source.measuresCount,
       baseBpm: source.baseBpm,
       referencePitch: source.referencePitch,
+      ...(typeof source.phraseTuningCents === 'number' && Number.isFinite(source.phraseTuningCents)
+        ? { phraseTuningCents: source.phraseTuningCents }
+        : {}),
       pitchCorrectionAmount: source.pitchCorrectionAmount,
       trimStartSec: source.trimStartSec,
       trimEndSec: source.trimEndSec,

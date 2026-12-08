@@ -17,11 +17,15 @@ export interface ScaleTuningBannerProps {
   scaleType: ScaleType;
   scaleLockEnabled: boolean;
   vocalTuningCents: number;
+  activePhraseTuningCents?: number;
+  hasAnyNonZeroTuning?: boolean;
   pendingConfirmation: boolean;
   suggestion?: ProjectScaleSuggestion | null;
   onConfirm: () => void;
   onSelectScale: (tonic: string, mode: ScaleType, cents?: number) => void;
-  onChangeVocalTuningCents: (cents: number) => void;
+  onChangeVocalTuningCents?: (cents: number) => void;
+  onAdjustVocalTuningDelta?: (deltaCents: number) => void;
+  onResetVocalTuningRaw?: () => void;
   onToggleChromaticFree: () => void;
   onAutoDetect: () => void;
   onClose: () => void;
@@ -34,10 +38,12 @@ const MODE_LIST: Array<{ key: ScaleType; fr: string; br: string }> = [
 ];
 
 const formatCents = (c: number): string => (c === 0 ? '0c' : `${c > 0 ? '+' : ''}${c}c`);
+const formatSigned = (c: number): string => (c > 0 ? `+${c}` : `${c}`);
 
 export const ScaleTuningBanner: React.FC<ScaleTuningBannerProps> = ({
-  isOpen, tonic, scaleType, scaleLockEnabled, vocalTuningCents, pendingConfirmation, suggestion,
-  onConfirm, onSelectScale, onChangeVocalTuningCents, onToggleChromaticFree, onAutoDetect, onClose,
+  isOpen, tonic, scaleType, scaleLockEnabled, vocalTuningCents, activePhraseTuningCents, hasAnyNonZeroTuning,
+  pendingConfirmation, suggestion, onConfirm, onSelectScale, onChangeVocalTuningCents,
+  onAdjustVocalTuningDelta, onResetVocalTuningRaw, onToggleChromaticFree, onAutoDetect, onClose,
 }) => {
   const { t, language } = useLanguage();
   const isBr = language === 'br';
@@ -49,7 +55,9 @@ export const ScaleTuningBanner: React.FC<ScaleTuningBannerProps> = ({
   const rootPc = Math.max(0, (NOTE_NAMES as readonly string[]).indexOf(tonic));
   const sig = getKeySignatureInfo(rootPc, scaleType);
   const scaleLabel = formatProjectScaleLabel(tonic, scaleType, language);
-  const centsSigned = vocalTuningCents > 0 ? `+${vocalTuningCents}` : `${vocalTuningCents}`;
+  const effPhraseCents = activePhraseTuningCents ?? vocalTuningCents;
+  const hasPhraseDiff = Math.abs(effPhraseCents - vocalTuningCents) >= 1;
+  const canResetRaw = hasAnyNonZeroTuning ?? (effPhraseCents !== 0 || vocalTuningCents !== 0);
   const alternatives = (suggestion?.alternatives || []).filter(
     (alt) => alt.root !== tonic || alt.mode !== scaleType
   );
@@ -70,9 +78,14 @@ export const ScaleTuningBanner: React.FC<ScaleTuningBannerProps> = ({
             <span className="font-bold text-theme-ink">{t('scaleBannerChromaticTitle')}</span>
           )}
           <span className="px-1.5 py-0.5 rounded bg-[var(--cordel-subcard-bg)] border border-[var(--cordel-border-sub)] text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
-            {Math.abs(vocalTuningCents) >= 1
-              ? t('scaleBannerTunedCentsInfo', { cents: centsSigned })
-              : t('scaleBannerRawVoiceInfo')}
+            {hasPhraseDiff
+              ? t('scaleBannerPhraseTunedInfo', {
+                  phraseCents: formatSigned(effPhraseCents),
+                  globalCents: formatSigned(vocalTuningCents),
+                })
+              : Math.abs(effPhraseCents) >= 1
+                ? t('scaleBannerTunedCentsInfo', { cents: formatSigned(effPhraseCents) })
+                : t('scaleBannerRawVoiceInfo')}
           </span>
         </div>
         <button type="button" onClick={onClose} className="p-0.5 opacity-65 hover:opacity-100 cursor-pointer" title={t('dialogCancel')}>
@@ -116,18 +129,18 @@ export const ScaleTuningBanner: React.FC<ScaleTuningBannerProps> = ({
           <span className="text-[11px] font-bold">{t('scaleBannerTuningLabel')}</span>
           <button
             type="button"
-            onClick={() => onChangeVocalTuningCents(vocalTuningCents - 5)}
+            onClick={() => (onAdjustVocalTuningDelta ? onAdjustVocalTuningDelta(-5) : onChangeVocalTuningCents?.(effPhraseCents - 5))}
             className="px-1.5 py-0.5 rounded cordel-btn font-bold inline-flex items-center cursor-pointer"
             title="-5 cents"
           >
             <Minus className="w-2.5 h-2.5 mr-0.5" />5c
           </button>
           <span className="min-w-[42px] text-center font-black text-emerald-800 dark:text-emerald-300">
-            {formatCents(vocalTuningCents)}
+            {formatCents(effPhraseCents)}
           </span>
           <button
             type="button"
-            onClick={() => onChangeVocalTuningCents(vocalTuningCents + 5)}
+            onClick={() => (onAdjustVocalTuningDelta ? onAdjustVocalTuningDelta(5) : onChangeVocalTuningCents?.(effPhraseCents + 5))}
             className="px-1.5 py-0.5 rounded cordel-btn font-bold inline-flex items-center cursor-pointer"
             title="+5 cents"
           >
@@ -135,9 +148,9 @@ export const ScaleTuningBanner: React.FC<ScaleTuningBannerProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => onChangeVocalTuningCents(0)}
-            disabled={vocalTuningCents === 0}
-            className={`px-1.5 py-0.5 rounded border text-[10.5px] font-bold inline-flex items-center gap-0.5 ${vocalTuningCents === 0 ? 'opacity-45 cursor-not-allowed border-transparent' : 'cordel-card-sm hover:border-amber-500 cursor-pointer'}`}
+            onClick={() => (onResetVocalTuningRaw ? onResetVocalTuningRaw() : onChangeVocalTuningCents?.(0))}
+            disabled={!canResetRaw}
+            className={`px-1.5 py-0.5 rounded border text-[10.5px] font-bold inline-flex items-center gap-0.5 ${!canResetRaw ? 'opacity-45 cursor-not-allowed border-transparent' : 'cordel-card-sm hover:border-amber-500 cursor-pointer'}`}
           >
             <RotateCcw className="w-2.5 h-2.5" />
             <span>{t('scaleBannerRawBtn')}</span>

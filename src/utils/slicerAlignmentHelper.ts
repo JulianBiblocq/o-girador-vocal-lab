@@ -23,7 +23,7 @@ export function alignT1ByAnchorCrossCorrelation(pcm: Float32Array | null | undef
   const beatDur = 60 / (bpm || 88), pulses: Array<{ relSec: number; weight: number; durSec: number }> = [];
   for (const a of sung) {
     const relBeat = (hasAnacrusis ? a.measureOffset - 1 : a.measureOffset) * beatsPerMeasure + (a.beat - 1);
-    const subdivs = a.syllableSubdivs?.length ? a.syllableSubdivs : [a.hasLeadingRest ? 1 : 0];
+    const subdivs = a.syllableSubdivs?.length ? a.syllableSubdivs : [a.hasLeadingRest ? 2 : 0];
     for (const s of subdivs) pulses.push({ relSec: (relBeat + s / 4) * beatDur, weight: relBeat === 0 && s === 0 ? 1.8 : (s === 0 ? 1.25 : 0.9), durSec: Math.max(0.06, beatDur * 0.22) });
   }
   if (pulses.length === 0) return nominalT1Sec;

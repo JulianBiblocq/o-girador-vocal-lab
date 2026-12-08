@@ -24,7 +24,7 @@ export function computeBeatSyllableSubdivs(
   if (syllables.some((s) => s.includes("'")) && !cleaned.includes("'")) {
     cleaned = cleaned.replace(/\b([aáàâãeéêèëiíïoóôõuúü]+)\s+([aáàâãeéêèëiíïoóôõuúü]+)\b/gi, "$1'$2");
   }
-  const rawTokens = cleaned.replace(/<\/?u\b[^>]*>/gi, '').split(/\s+|(?=[_𝄽])|(?<=[_𝄽])/g).map((t) => t.trim()).filter(Boolean);
+  const rawTokens = cleaned.replace(/<\/?u\b[^>]*>/gi, '').split(/\s+|(?=[_𝄽])|(?<=[_𝄽])/gu).map((t) => t.trim()).filter(Boolean);
   const tokens: Array<'rest' | 'syl'> = [];
   for (const tk of rawTokens) {
     if (tk === '0' || tk === '_' || tk === '𝄽') tokens.push('rest');
@@ -59,6 +59,9 @@ export function computeBeatSyllableSubdivs(
   if (k === 1) return [hasTrailingPickup ? 3 : 2];
   if (k === 2) {
     if (sylPositions[0] >= 2) return [2, 3];
+    if (!hasTrailingRest && !hasRestBetween(0, 1) && !hasTrailingPickup && /^[0𝄽]/u.test(cleaned)) {
+      return [2, 3];
+    }
     if (hasRestBetween(0, 1) || hasTrailingPickup) return [1, 3];
     return [1, 2];
   }

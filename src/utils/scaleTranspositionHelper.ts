@@ -9,6 +9,7 @@ import { getTonicSemitone, type ScaleType } from '../audio/scaleQuantizer';
 import {
   SOLFEGE_NOTE_NAMES, SOLFEGE_NOTE_NAMES_BR,
   formatProjectScaleLabel, parseStoredScaleString, applyDetectedScaleToProject,
+  type PhraseTuningUpdateMode,
 } from '../audio/projectScaleAnalyzer';
 import { NOTE_NAMES, midiToNoteName } from './noteUtils';
 import { transposePitchNote } from './musicalMath';
@@ -108,6 +109,8 @@ export function applyDualScaleToProject(
   lang: 'fr' | 'br' = 'fr',
   options?: {
     vocalTuningCents?: number;
+    tuningDeltaCents?: number;
+    phraseTuningMode?: PhraseTuningUpdateMode;
     scaleLockEnabled?: boolean;
     pendingScaleConfirmation?: boolean;
     pendingScaleSuggestion?: ProjectScaleSuggestion | null;

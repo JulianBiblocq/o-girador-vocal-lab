@@ -50,7 +50,10 @@ export const TonalityStampPopover: React.FC = () => {
 
   const applyDual = (nextRoot: string, nextMode: ScaleType, nextSt = shiftSt) => {
     if (nextMode !== 'chromatic') setLastMode(nextMode);
-    const nextProj = applyDualScaleToProject(project, nextRoot, nextMode, nextSt, dual.sungReferencePitch, language);
+    const scaleChanged = nextRoot !== sungRoot || (nextMode !== 'chromatic' && nextMode !== sungMode);
+    const nextProj = applyDualScaleToProject(project, nextRoot, nextMode, nextSt, dual.sungReferencePitch, language, {
+      phraseTuningMode: scaleChanged ? 'recompute' : 'preserve',
+    });
     loadProject(nextProj); syncTonaliteToOrganizadorFirestore(nextProj);
   };
 

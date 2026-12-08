@@ -48,6 +48,26 @@ const MODAL_DEGREE_WEIGHTS: Record<'natural_minor' | 'major' | 'dorian' | 'mixol
   mixolydian: [[0, 1.32], [2, 0.95], [4, 1.16], [5, 1.00], [7, 1.22], [9, 0.95], [10, 1.06]],
 };
 
+export const PHRASE_TUNING_MAX_CENTS = 80;
+
+const PHRASE_SCALE_DEGREE_WEIGHTS: Record<Exclude<ScaleType, 'chromatic'>, Array<[number, number]>> = {
+  natural_minor: [[0, 1.25], [2, 0.95], [3, 1.15], [5, 1.00], [7, 1.22], [8, 0.98], [10, 1.05]],
+  minor: [[0, 1.25], [2, 0.95], [3, 1.15], [5, 1.00], [7, 1.22], [8, 0.98], [10, 1.05]],
+  major: [[0, 1.25], [2, 0.95], [4, 1.15], [5, 1.00], [7, 1.22], [9, 0.98], [11, 0.95]],
+  dorian: [[0, 1.24], [2, 0.95], [3, 1.15], [5, 1.00], [7, 1.20], [9, 1.00], [10, 1.04]],
+  mixolydian: [[0, 1.24], [2, 0.95], [4, 1.15], [5, 1.00], [7, 1.20], [9, 0.96], [10, 1.05]],
+  harmonic_minor: [[0, 1.25], [2, 0.95], [3, 1.15], [5, 1.00], [7, 1.22], [8, 0.98], [11, 1.02]],
+  pentatonic_minor: [[0, 1.25], [3, 1.15], [5, 1.05], [7, 1.22], [10, 1.08]],
+  pentatonic_major: [[0, 1.25], [2, 1.00], [4, 1.15], [7, 1.22], [9, 1.05]],
+};
+
+const CHROMATIC_DEGREE_WEIGHTS: Array<[number, number]> = Array.from({ length: 12 }, (_, d) => [d, 1.0]);
+
+function resolvePhraseScaleDegrees(mode: ScaleType): Array<[number, number]> {
+  if (mode === 'chromatic') return CHROMATIC_DEGREE_WEIGHTS;
+  return PHRASE_SCALE_DEGREE_WEIGHTS[mode] ?? PHRASE_SCALE_DEGREE_WEIGHTS.natural_minor;
+}
+
 function circularMod12Dist(a: number, b: number): number {
   const d = Math.abs((((a - b) % 12) + 12) % 12);
   return Math.min(d, 12 - d);
@@ -152,4 +172,58 @@ export function selectTwoBestKeyAlternatives(
     out.push(cand);
   }
   return out.map((c) => ({ ...c, label: formatProjectScaleLabel(c.root, c.mode, lang) }));
+}
+
+/**
+ * Estime le décalage d'accordage optimal `phraseTuningCents ∈ [-80, +80]` (pas 2 cents)
+ * d'une phrase vocale isolée ancré spécifiquement sur les degrés de la tonalité globale `(root, mode)`,
+ * avec régularisation gaussienne douce vers la moyenne globale `globalTuningCents` (`σ_reg ≈ 0.45 ST` dès 4 noyaux).
+ */
+export function estimatePhraseScaleAnchoredTuningCents(
+  nuclei: AcousticNucleus[],
+  rootPitchClass: number,
+  mode: ScaleType,
+  globalTuningCents = 0
+): number {
+  const clampCents = (c: number) => Math.max(-PHRASE_TUNING_MAX_CENTS, Math.min(PHRASE_TUNING_MAX_CENTS, Math.round(c)));
+  const priorCents = clampCents(Number.isFinite(globalTuningCents) ? globalTuningCents : 0);
+  if (!nuclei || nuclei.length === 0) return priorCents;
+
+  const normRoot = ((Math.round(rootPitchClass) % 12) + 12) % 12;
+  const degWeights = resolvePhraseScaleDegrees(mode);
+  const invTwoSigmaSq = 1 / (2 * 0.22 * 0.22);
+  const outlierFloor = 0.08;
+
+  const reliableCount = nuclei.filter((n) => n.durationSec >= 0.060).length || nuclei.length;
+  const sigmaRegSt = reliableCount >= 4 ? 0.45 : reliableCount === 3 ? 0.28 : 0.16;
+  const regWeight = reliableCount >= 4 ? 0.12 : reliableCount === 3 ? 0.42 : 0.85;
+  const priorSt = priorCents / 100;
+
+  let bestDeltaCents = priorCents;
+  let bestScore = -Infinity;
+
+  for (let dCents = -PHRASE_TUNING_MAX_CENTS; dCents <= PHRASE_TUNING_MAX_CENTS; dCents += 2) {
+    const dSt = dCents / 100;
+    let logSum = 0;
+    let totalW = 0;
+    for (const nuc of nuclei) {
+      const pc = (((nuc.perceivedMidiFloat + dSt) % 12) + 12) % 12;
+      let lik = outlierFloor;
+      for (const [deg, dw] of degWeights) {
+        const dist = circularMod12Dist(pc, (normRoot + deg) % 12);
+        lik += dw * Math.exp(-(dist * dist) * invTwoSigmaSq);
+      }
+      logSum += nuc.weight * Math.log(lik);
+      totalW += nuc.weight;
+    }
+    const avgLogLik = logSum / Math.max(1e-9, totalW);
+    const diffReg = (dSt - priorSt) / sigmaRegSt;
+    const score = avgLogLik - regWeight * 0.5 * diffReg * diffReg;
+    if (score > bestScore) {
+      bestScore = score;
+      bestDeltaCents = dCents;
+    }
+  }
+
+  return clampCents(bestDeltaCents);
 }
