@@ -95,18 +95,19 @@ describe('Melodyne & Piano Roll Precision Regression (Livret 4)', () => {
     assert.equal(shouldConnectPitchPoints({ timeSec: 0.10, midiFloat: 60, voiced: true }, { timeSec: 0.11, midiFloat: 55, voiced: true }), false, 'Aucun trait sur saut > 3.5 st en 10 ms');
   });
 
-  it('4. Bascule 0 % ⇄ 100 % au double-clic, poignée 10 px, Alt+Clic (originalVoiceMidi) & fenêtre élastique syllabique', () => {
+  it('4. Bascule 0 % ⇄ 100 % sur barre supérieure VariAudio, Alt+Clic (originalVoiceMidi) & fenêtre élastique syllabique', () => {
     const baseSteps: VocalStepData[] = [
       { ...makeStep(0, true, 'Ne', 60, 'C4'), originalVoiceMidi: 59.96 },
       makeStep(1, true, '', 60, '───'),
     ];
     const pulled100 = toggleBrickMelodynePullOnDoubleClick(baseSteps, 1);
-    assert.equal(pulled100[0].melodynePullPct, 100, '1er double-clic sur le corps passe melodynePullPct à 100 %');
+    assert.equal(pulled100[0].melodynePullPct, 100, 'Double-clic sur la barre VariAudio passe melodynePullPct à 100 %');
     const backTo0 = toggleBrickMelodynePullOnDoubleClick(pulled100, 0);
-    assert.equal(backTo0[0].melodynePullPct, 0, '2e double-clic repasse melodynePullPct à 0 %');
+    assert.equal(backTo0[0].melodynePullPct, 0, '2e double-clic sur la barre VariAudio repasse melodynePullPct à 0 %');
 
-    const brickBounds = getBrickVerticalBounds(60, 72, 22);
-    assert.equal(isOnBrickVariAudioHandle(20, brickBounds.y + 5, 0, 1, 60, 40, 72, 22, baseSteps), true, 'Poignée haute de 10 px active');
+    const brickBounds = getBrickVerticalBounds(60, 72, 28);
+    assert.equal(isOnBrickVariAudioHandle(20, brickBounds.y + 2, 0, 1, 60, 40, 72, 28, baseSteps), true, 'Fine barre supérieure VariAudio active sur [by - 5, by + 4]');
+    assert.equal(isOnBrickVariAudioHandle(20, brickBounds.y + 6, 0, 1, 60, 40, 72, 28, baseSteps), false, 'Corps central cédé à move_body au-delà de by + 4');
 
     const manuallyShifted = moveBrick(baseSteps, 0, 65);
     const { steps: altSnapped, targetMidi } = snapBrickToOriginalVoiceMidi(manuallyShifted, 0);

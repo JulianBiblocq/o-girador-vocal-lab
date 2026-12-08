@@ -1,9 +1,9 @@
 /**
  * pianoRollBrickHitTester.ts
- * Pilotage direct sans chasse aux pixels sur les briques du Piano Roll (< 105 lignes) :
- * - Poignée supérieure élargie à 10 px de haut (`VARIAUDIO_TOP_HANDLE_HEIGHT_PX`)
- * - Double-clic sur le corps d'une brique : bascule immédiate `0 % ⇄ 100 %`
- * - Dosage progressif (`0..100 %`) au glisser ou `Shift + Glisser vertical`
+ * Détection et dosage VariAudio sur les briques du Piano Roll (< 105 lignes) :
+ * - Fine barre supérieure dédiée (`y ∈ [by - 5, by + 4]`, `x ∈ [bx + 4, bx + bw - marge]`)
+ * - Double-clic strictement sur cette barre supérieure : bascule `0 % ⇄ 100 %`
+ * - Dosage progressif (`0..100 %`) au glisser vertical ou `Shift + Glisser`
  * - `Alt + Clic` : aimantation instantanée sur la hauteur vocale brute (`Math.round(originalVoiceMidi)`).
  */
 import type { PitchCurvePoint, VocalStepData } from '../../types/vocalPack.types';
@@ -12,7 +12,19 @@ import { estimateVowelPlateauKdeMode } from '../../audio/vowelCorePitchEstimator
 import { getBrickVerticalBounds } from './pianoRollCurveDrawer';
 import { findBrickRange, moveBrick, setBrickMelodynePullPct } from './pianoRollInteractions';
 
-export const VARIAUDIO_TOP_HANDLE_HEIGHT_PX = 10;
+export const VARIAUDIO_TOP_OFFSET_ABOVE_PX = 5;
+export const VARIAUDIO_TOP_OFFSET_BELOW_PX = 4;
+
+export function getBrickVariAudioHandleHorizontalBounds(
+  bx: number,
+  bw: number
+): { leftX: number; rightX: number } {
+  const leftMargin = bw >= 12 ? 4 : 2;
+  const rightMargin = bw >= 24 ? 8 : 3;
+  const leftX = bx + leftMargin;
+  const rightX = Math.max(leftX, bx + bw - rightMargin);
+  return { leftX, rightX };
+}
 
 export function isOnBrickVariAudioHandle(
   x: number,
@@ -31,8 +43,13 @@ export function isOnBrickVariAudioHandle(
   if (bounds.hidden) return false;
   const bx = bounds.xPx, bw = Math.max(4, bounds.widthPx - 2);
   const { y: by } = getBrickVerticalBounds(midiNumber, maxMidi, rowHeight);
-  const rightMargin = bw >= 24 ? 7 : 2;
-  return x >= bx + 2 && x <= bx + bw - rightMargin && y >= by - 4 && y <= by + (VARIAUDIO_TOP_HANDLE_HEIGHT_PX - 4);
+  const { leftX, rightX } = getBrickVariAudioHandleHorizontalBounds(bx, bw);
+  return (
+    x >= leftX &&
+    x <= rightX &&
+    y >= by - VARIAUDIO_TOP_OFFSET_ABOVE_PX &&
+    y <= by + VARIAUDIO_TOP_OFFSET_BELOW_PX
+  );
 }
 
 export function toggleBrickMelodynePullOnDoubleClick(steps: VocalStepData[], stepIndex: number): VocalStepData[] {

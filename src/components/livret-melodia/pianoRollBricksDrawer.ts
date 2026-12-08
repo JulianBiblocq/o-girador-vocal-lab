@@ -1,6 +1,6 @@
 /**
  * pianoRollBricksDrawer.ts — Rendu Canvas des briques MIDI centrées sur `midiToY(midi)`,
- * blobs vocaux RMS Melodyne, poignée supérieure 10 px et badge lisible `XX %` (< 115 lignes).
+ * blobs vocaux RMS Melodyne, fine capsule supérieure VariAudio et badge lisible `XX %` (< 120 lignes).
  */
 import type { PitchCurvePoint, VocalStepData } from '../../types/vocalPack.types';
 import { getStepHorizontalBoundsPx, findLastTiedStepIndex } from '../../utils/tripletBeatHelper';
@@ -8,7 +8,7 @@ import { formatMidiNoteLabel, formatStoredNoteLabel } from '../../utils/enharmon
 import { drawMelismaLegatoSlurs } from './pianoRollMelismaSlur';
 import { drawBrickConsonantAndWaveOverlay } from './pianoRollBrickWaveDrawer';
 import { getBrickVerticalBounds } from './pianoRollCurveDrawer';
-import { isOnBrickVariAudioHandle } from './pianoRollBrickHitTester';
+import { getBrickVariAudioHandleHorizontalBounds, isOnBrickVariAudioHandle } from './pianoRollBrickHitTester';
 
 export { isOnBrickVariAudioHandle };
 
@@ -49,10 +49,18 @@ export function drawPianoRollBricks(params: DrawBricksParams): void {
     if (isUncertain) ctx.setLineDash([]);
 
     const cutW = drawBrickConsonantAndWaveOverlay(ctx, step, x, y, w, h, isMelisma);
-    if (pullPct > 0) { ctx.fillStyle = '#fde047'; ctx.fillRect(x + cutW, y, Math.max(2, (w - cutW) * (pullPct / 100)), 3); }
-    if (isHov && isTopHandleHovered) {
-      ctx.fillStyle = 'rgba(253, 224, 71, 0.35)';
-      ctx.fillRect(x + 1, y - 2, Math.max(2, w - 2), 8);
+    const topBounds = getBrickVariAudioHandleHorizontalBounds(x, w);
+    const capW = Math.max(4, topBounds.rightX - topBounds.leftX);
+    if (pullPct > 0 || (isHov && isTopHandleHovered) || isDraggingPull) {
+      ctx.fillStyle = isHov && isTopHandleHovered || isDraggingPull ? 'rgba(253, 224, 71, 0.55)' : 'rgba(253, 224, 71, 0.25)';
+      ctx.fillRect(topBounds.leftX, y, capW, 3);
+    } else if (w >= 14) {
+      ctx.fillStyle = 'rgba(253, 230, 138, 0.28)';
+      ctx.fillRect(topBounds.leftX, y + 0.5, capW, 2);
+    }
+    if (pullPct > 0) {
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(x + cutW, y, Math.max(2, (w - cutW) * (pullPct / 100)), 3);
     }
     if (w > 12) { ctx.fillStyle = '#fde68a'; ctx.fillRect(x + w - 3, y + 2, 1.5, h - 4); }
     ctx.fillStyle = isUncertain ? '#fef08a' : '#ffffff'; ctx.font = 'bold 9.5px sans-serif';
@@ -63,7 +71,7 @@ export function drawPianoRollBricks(params: DrawBricksParams): void {
     ctx.fillText(sylLabel ? `${noteHead} · ${sylLabel}` : noteHead, x + 4, centerY + 3.5);
 
     const cx = x + w / 2, hy = y + 1;
-    if (isDraggingPull || pullPct > 0 || isSel || isHov) {
+    if (isDraggingPull || pullPct > 0 || (isHov && isTopHandleHovered)) {
       const badgeTxt = isDraggingPull ? `${pullPct} %` : `◆ ${pullPct}%`;
       ctx.font = isDraggingPull ? 'bold 12px monospace' : 'bold 11px monospace';
       const tw = ctx.measureText(badgeTxt).width + 10, bh = isDraggingPull ? 16 : 14;
@@ -73,8 +81,8 @@ export function drawPianoRollBricks(params: DrawBricksParams): void {
       ctx.beginPath(); ctx.roundRect(cx - tw / 2, hy - bh + 5, tw, bh, 3.5); ctx.fill(); ctx.stroke();
       ctx.fillStyle = '#ffffff'; ctx.fillText(badgeTxt, cx - tw / 2 + 5, hy + 2.5);
     } else if (w >= 14) {
-      ctx.fillStyle = '#9a3412';
-      ctx.beginPath(); ctx.moveTo(cx, hy - 3.5); ctx.lineTo(cx + 4, hy); ctx.lineTo(cx, hy + 3.5); ctx.lineTo(cx - 4, hy); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = 'rgba(154, 52, 18, 0.72)';
+      ctx.beginPath(); ctx.moveTo(cx, hy - 2.5); ctx.lineTo(cx + 3, hy); ctx.lineTo(cx, hy + 2.5); ctx.lineTo(cx - 3, hy); ctx.closePath(); ctx.fill();
     }
     i = endIdx;
   }

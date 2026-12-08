@@ -6,11 +6,16 @@
 import { useState, useMemo, useCallback, useRef, useEffect } from 'react';
 import type { PitchCurvePoint, VocalStepData, MelodyneRegion } from '../types/vocalPack.types';
 import type { VoiceTuningRenderMode } from '../types/toadaProject.types';
-import { computeCorrectedPitchCurve, ensureRegionForMovedBrick } from '../audio/melodynePitchCorrector';
+import {
+  computeCorrectedPitchCurve,
+  ensureRegionForMovedBrick,
+  filterManualMelodyneRegions,
+} from '../audio/melodynePitchCorrector';
 import { DEFAULT_VOICE_TUNING_RENDER_MODE, sanitizeVocalTuningCents } from '../utils/projectExtractionOptions';
 import {
   EMPTY_MELODYNE_REGIONS,
   buildMelodyneRenderSignature,
+  hasActiveMelodyneRenderWork,
   serializeMelodyneRegions,
 } from '../utils/melodyneRenderSignature';
 import { createNewMelodyneRegion, updateRegionBounds, deleteMelodyneRegion } from '../components/livret-melodia/melodyneRegionInteractions';
@@ -53,13 +58,18 @@ export function useMelodyneAudioProcessor(options: UseMelodyneOptions) {
     onAudioUpdated,
   } = options;
 
+  const cleanInitialRegions = useMemo(() => {
+    const filtered = filterManualMelodyneRegions(initialRegions);
+    return filtered.length === 0 ? EMPTY_MELODYNE_REGIONS : filtered;
+  }, [initialRegions]);
+
   const effTuningCents = sanitizeVocalTuningCents(vocalTuningCents);
-  const [regions, setRegions] = useState<MelodyneRegion[]>(initialRegions);
-  const [selectedRegionId, setSelectedRegionId] = useState<string | null>(initialRegions[0]?.id ?? null);
+  const [regions, setRegions] = useState<MelodyneRegion[]>(cleanInitialRegions);
+  const [selectedRegionId, setSelectedRegionId] = useState<string | null>(cleanInitialRegions[0]?.id ?? null);
   const [isProcessing, setIsProcessing] = useState(false);
 
   const [scheduler] = useState(() => new MelodynePreviewScheduler());
-  const lastEmittedRegionsSigRef = useRef<string>(serializeMelodyneRegions(initialRegions));
+  const lastEmittedRegionsSigRef = useRef<string>(serializeMelodyneRegions(cleanInitialRegions));
 
   const latestSnapRef = useRef<MelodyneRenderSnapshot>({
     patternId, rawAudio, sampleRate, totalDurationSec, rawPitchCurve, allSteps,
@@ -79,15 +89,15 @@ export function useMelodyneAudioProcessor(options: UseMelodyneOptions) {
   ]);
 
   useEffect(() => {
-    const incomingSig = serializeMelodyneRegions(initialRegions);
+    const incomingSig = serializeMelodyneRegions(cleanInitialRegions);
     if (incomingSig !== lastEmittedRegionsSigRef.current) {
       lastEmittedRegionsSigRef.current = incomingSig;
-      setRegions(initialRegions);
+      setRegions(cleanInitialRegions);
       setSelectedRegionId((prev) =>
-        initialRegions.some((r) => r.id === prev) ? prev : initialRegions[0]?.id ?? null
+        cleanInitialRegions.some((r) => r.id === prev) ? prev : cleanInitialRegions[0]?.id ?? null
       );
     }
-  }, [initialRegions]);
+  }, [cleanInitialRegions]);
 
   const selectedRegion = useMemo(
     () => regions.find((r) => r.id === selectedRegionId) ?? null,
@@ -145,12 +155,32 @@ export function useMelodyneAudioProcessor(options: UseMelodyneOptions) {
   }, [totalDurationSec, commitUserRegions]);
 
   const syncMovedBrickRegion = useCallback((rootIdx: number, updatedSteps: VocalStepData[]) => {
-    commitUserRegions(
-      ensureRegionForMovedBrick(regions, updatedSteps, rootIdx, totalDurationSec),
-      updatedSteps,
-      { silent: true }
-    );
-  }, [regions, totalDurationSec, commitUserRegions]);
+    const cleanRegions = ensureRegionForMovedBrick(regions, updatedSteps, rootIdx, totalDurationSec);
+    const regionsWerePurged = cleanRegions.length !== regions.length;
+    if (regionsWerePurged) {
+      const normalized = cleanRegions.length === 0 ? EMPTY_MELODYNE_REGIONS : cleanRegions;
+      lastEmittedRegionsSigRef.current = serializeMelodyneRegions(normalized);
+      setRegions(normalized);
+      onRegionsChanged?.(normalized, { silent: true });
+    }
+    const nextSnap: MelodyneRenderSnapshot = {
+      ...latestSnapRef.current,
+      regions: cleanRegions,
+      allSteps: updatedSteps,
+    };
+    const needsDsp =
+      (hasActiveMelodyneRenderWork(
+        nextSnap.effTuningCents,
+        nextSnap.regions,
+        nextSnap.allSteps,
+        nextSnap.voiceTuningRenderMode
+      ) &&
+        nextSnap.rawAudio.length > 0) ||
+      nextSnap.hasExistingCorrectedAudio;
+    if (needsDsp) {
+      scheduler.run(nextSnap);
+    }
+  }, [regions, totalDurationSec, onRegionsChanged, scheduler]);
 
   const updateSelectedRegion = useCallback((partial: Partial<MelodyneRegion>) => {
     if (!selectedRegionId) return;

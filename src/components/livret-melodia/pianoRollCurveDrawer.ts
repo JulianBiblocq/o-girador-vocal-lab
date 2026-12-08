@@ -7,16 +7,16 @@
 import type { PitchCurvePoint, VocalStepData, MelodyneRegion } from '../../types/vocalPack.types';
 import { isVoicedPitchPoint, shouldConnectPitchPoints } from '../../audio/pitchCurveCleaner';
 import { smoothPerceptualPitchCurve } from '../../audio/vocalPerceptualCurveSmoother';
-import { computeCorrectedPitchCurve } from '../../audio/melodynePitchCorrector';
+import { computeCorrectedPitchCurve, filterManualMelodyneRegions } from '../../audio/melodynePitchCorrector';
 
-export function midiToY(midiFloat: number, maxMidi = 72, rowHeight = 22): number {
+export function midiToY(midiFloat: number, maxMidi = 72, rowHeight = 28): number {
   return (maxMidi - midiFloat) * rowHeight + rowHeight * 0.5;
 }
 
 export function getBrickVerticalBounds(
   midiNumber: number,
   maxMidi = 72,
-  rowHeight = 22
+  rowHeight = 28
 ): { y: number; h: number; centerY: number } {
   const centerY = midiToY(midiNumber, maxMidi, rowHeight);
   const h = Math.max(4, rowHeight - 3);
@@ -72,13 +72,14 @@ export function drawDualMelodynePitchCurves(params: {
   const sourceRaw = rawPitchCurve && rawPitchCurve.length > 1 ? rawPitchCurve : pitchCurve;
   if (!sourceRaw || sourceRaw.length < 2) return;
 
+  const manualRegions = filterManualMelodyneRegions(regions);
   const cleanedRaw = sourceRaw.some((p) => p.isBridge === true) ? sourceRaw : smoothPerceptualPitchCurve(sourceRaw);
   const hasBrickPull = allSteps.some((s) => s.active && s.note !== '───' && (s.melodynePullPct ?? 0) > 0);
-  const hasActiveRegions = regions.some((r) => (r.pitchCenterPct ?? 0) > 0 || (r.driftCorrectionPct ?? 0) > 0 || (r.flattenPct ?? 0) > 0);
+  const hasActiveRegions = manualRegions.some((r) => (r.pitchCenterPct ?? 0) > 0 || (r.driftCorrectionPct ?? 0) > 0 || (r.flattenPct ?? 0) > 0);
   const effTotalDur = Math.max(totalDurationSec, tGridStart + gridDur);
 
   const correctedSource = hasBrickPull || hasActiveRegions
-    ? computeCorrectedPitchCurve(cleanedRaw, allSteps, effTotalDur, regions, tGridStart, gridDur)
+    ? computeCorrectedPitchCurve(cleanedRaw, allSteps, effTotalDur, manualRegions, tGridStart, gridDur)
     : pitchCurve && pitchCurve.length > 1 && pitchCurve !== rawPitchCurve
       ? (pitchCurve.some((p) => p.isBridge === true) ? pitchCurve : smoothPerceptualPitchCurve(pitchCurve))
       : cleanedRaw;

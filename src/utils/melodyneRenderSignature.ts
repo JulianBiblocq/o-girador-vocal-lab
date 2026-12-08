@@ -24,11 +24,18 @@ export interface MelodyneRenderSignatureParams {
   allSteps: VocalStepData[];
 }
 
+const isManualRegion = (r: MelodyneRegion): boolean =>
+  !(typeof r.id === 'string' && r.id.startsWith('variaudio_brk_'));
+
 export function serializeMelodyneRegions(regions?: MelodyneRegion[]): string {
   if (!regions || regions.length === 0) {
     return '';
   }
-  return regions
+  const manual = regions.filter(isManualRegion);
+  if (manual.length === 0) {
+    return '';
+  }
+  return manual
     .map((r) => {
       const s = Math.round(r.startSec * 1000);
       const e = Math.round(r.endSec * 1000);
@@ -56,9 +63,10 @@ export function hasActiveMelodyneRenderWork(
 ): boolean {
   const hasRegionActive = regions.some(
     (r) =>
-      (r.pitchCenterPct ?? 0) > 0 ||
-      (r.driftCorrectionPct ?? 0) > 0 ||
-      (r.flattenPct ?? 0) > 0
+      isManualRegion(r) &&
+      ((r.pitchCenterPct ?? 0) > 0 ||
+        (r.driftCorrectionPct ?? 0) > 0 ||
+        (r.flattenPct ?? 0) > 0)
   );
   if (hasRegionActive) {
     return true;

@@ -13,6 +13,7 @@ import { useLanguage } from '../../i18n/LanguageContext';
 import { useToadaProject } from '../../context/ToadaProjectContext';
 import { resolvePatternStepStatus } from '../../utils/projectProgressTracker';
 import { confirmAsync } from '../../stores/useCordelDialogStore';
+import type { PianoRollRowHeightPreset } from './pianoRollKeyboardMetrics';
 
 export interface PianoRollToolbarProps {
   activeTool: PianoRollTool; onSelectTool: (tool: PianoRollTool) => void;
@@ -25,6 +26,8 @@ export interface PianoRollToolbarProps {
   tonic?: string; scaleType?: ScaleType; scaleLockEnabled?: boolean; vocalTuningCents?: number;
   scaleBannerOpen?: boolean; pendingScaleConfirmation?: boolean; onToggleScaleBanner?: () => void;
   onQuickToggleChromatic?: () => void;
+  rowHeightPreset?: PianoRollRowHeightPreset;
+  onChangeRowHeightPreset?: (preset: PianoRollRowHeightPreset) => void;
 }
 
 export const PianoRollToolbar: React.FC<PianoRollToolbarProps> = (props) => {
@@ -34,6 +37,7 @@ export const PianoRollToolbar: React.FC<PianoRollToolbarProps> = (props) => {
     onSnapToGreenLine, onAnalyzeFullSongMelody, onReExtractNotes, globalVariAudioPct = 0, onChangeGlobalVariAudioPct, onPurgeVariAudio,
     tonic = 'A', scaleType = 'natural_minor', scaleLockEnabled = true, vocalTuningCents = 0,
     scaleBannerOpen = false, pendingScaleConfirmation = false, onToggleScaleBanner, onQuickToggleChromatic,
+    rowHeightPreset = 'M', onChangeRowHeightPreset,
   } = props;
   const { t, language } = useLanguage(), isBr = language === 'br';
   const rootPc = Math.max(0, (NOTE_NAMES as readonly string[]).indexOf(tonic));
@@ -146,6 +150,27 @@ export const PianoRollToolbar: React.FC<PianoRollToolbarProps> = (props) => {
             {onPurgeVariAudio && globalVariAudioPct > 0 && (
               <button type="button" onClick={onPurgeVariAudio} title={isBr ? 'Limpar (0 %)' : 'Purger (0 %)'} className="p-0.5 rounded bg-red-600/20 text-red-600 dark:text-red-400 cursor-pointer"><X className="w-3 h-3" /></button>
             )}
+          </div>
+        )}
+        {!foldNotesView && onChangeRowHeightPreset && (
+          <div
+            className="flex items-center border border-theme-border/60 rounded overflow-hidden"
+            title={t('pianoRollRowHeightTitle')}
+          >
+            {(['S', 'M', 'L'] as const).map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                onClick={() => onChangeRowHeightPreset(preset)}
+                className={`px-1.5 py-0.5 text-[10.5px] font-mono border-r last:border-r-0 border-theme-border/40 cursor-pointer ${
+                  rowHeightPreset === preset
+                    ? 'bg-theme-wood text-[#f4ecd8] font-bold'
+                    : 'text-theme-ink/75 hover:bg-white/10'
+                }`}
+              >
+                {preset}
+              </button>
+            ))}
           </div>
         )}
         <div className="flex items-center border border-theme-border/60 rounded overflow-hidden">

@@ -1,15 +1,17 @@
 /**
  * pianoRollSmartTool.ts
- * Logique pure du « Smart Tool » façon Cubase VariAudio au Livret 4 (< 138 lignes) :
- * Sous-zones intelligentes (Cœur MIDI, Haut ◆ VariAudio, Bas ✂ Scission >= 44px, Droite ↔ Tenue >= 44px,
- * Interstice [Lier] ─── ou Mélisme `_` legato, Double-clic médiane verte / création note vide).
+ * Logique pure du « Smart Tool » façon Cubase VariAudio au Livret 4 (< 145 lignes) :
+ * Sous-zones assainies : Corps MIDI (~75-80 % `move_body`), fine barre haute (`variaudio_top`),
+ * bord droit (`resize_right`), découpe basse sur frontière interne (`split_bottom`), interstice (`link_gap`).
  */
 import type { PitchCurvePoint, VocalStepData } from '../../types/vocalPack.types';
 import { midiToNoteName } from '../../utils/noteUtils';
 import { getStepHorizontalBoundsPx, getStepTimeWindowSec } from '../../utils/tripletBeatHelper';
 import { sanitizeVocalStepsInvariants } from '../../utils/vocalStepInvariants';
 import { midiToRowY } from './pianoRollKeyboardMetrics';
+import { getBrickVerticalBounds } from './pianoRollCurveDrawer';
 import { isOnBrickVariAudioHandle } from './pianoRollBricksDrawer';
+import { isOnBrickRightResizeHandle } from './pianoRollBrickInteractions';
 import { findBrickRange, moveBrick } from './pianoRollInteractions';
 
 export const SMART_TOOL_MIN_BRICK_WIDTH_PX = 44;
@@ -26,7 +28,21 @@ export interface SmartToolHoverState {
   linkCandidate: BrickLinkCandidate | null;
 }
 
-export function findAdjacentBrickLinkCandidates(allSteps: VocalStepData[], width: number, maxMidi: number, rowHeight: number): BrickLinkCandidate[] {
+const EMPTY_HOVER_STATE: SmartToolHoverState = {
+  zone: 'empty',
+  cursor: 'default',
+  rootIndex: null,
+  endIndex: null,
+  splitStepIndex: null,
+  linkCandidate: null,
+};
+
+export function findAdjacentBrickLinkCandidates(
+  allSteps: VocalStepData[],
+  width: number,
+  maxMidi: number,
+  rowHeight: number
+): BrickLinkCandidate[] {
   const out: BrickLinkCandidate[] = [];
   if (!allSteps.length || width <= 0) return out;
   for (let i = 0; i < allSteps.length; ) {
@@ -35,14 +51,31 @@ export function findAdjacentBrickLinkCandidates(allSteps: VocalStepData[], width
     const r1 = findBrickRange(allSteps, i);
     if (!r1) { i++; continue; }
     let nextIdx = r1.endIndex + 1, gap = 0;
-    while (nextIdx < allSteps.length && !allSteps[nextIdx].active) { if (allSteps[nextIdx].tripletSlot !== 'unused') gap++; nextIdx++; }
+    while (nextIdx < allSteps.length && !allSteps[nextIdx].active) {
+      if (allSteps[nextIdx].tripletSlot !== 'unused') gap++;
+      nextIdx++;
+    }
     if (nextIdx < allSteps.length && gap <= 1) {
       const r2 = findBrickRange(allSteps, nextIdx);
       if (r2) {
-        const b1 = getStepHorizontalBoundsPx(allSteps, r1.rootIndex, width), b2 = getStepHorizontalBoundsPx(allSteps, r2.rootIndex, width);
-        const m1 = allSteps[r1.rootIndex].midiNumber ?? 60, m2 = allSteps[r2.rootIndex].midiNumber ?? 60;
-        const y1 = midiToRowY(m1, maxMidi, rowHeight) + rowHeight / 2, y2 = midiToRowY(m2, maxMidi, rowHeight) + rowHeight / 2;
-        out.push({ leftRootIndex: r1.rootIndex, leftEndIndex: r1.endIndex, rightRootIndex: r2.rootIndex, x: (b1.xPx + b1.widthPx + b2.xPx) / 2, y: m1 !== m2 ? (y1 + y2) / 2 : y1 - rowHeight * 0.44, isMelisma: m1 !== m2 });
+        const b1 = getStepHorizontalBoundsPx(allSteps, r1.rootIndex, width);
+        const b2 = getStepHorizontalBoundsPx(allSteps, r2.rootIndex, width);
+        const r2Step = allSteps[r2.rootIndex];
+        const m1 = allSteps[r1.rootIndex].midiNumber ?? 60;
+        const m2 = r2Step.midiNumber ?? 60;
+        const isMelisma = m1 !== m2;
+        if (!isMelisma || !(r2Step.isMelisma || r2Step.syllable?.trim() === '_')) {
+          const y1 = midiToRowY(m1, maxMidi, rowHeight) + rowHeight / 2;
+          const y2 = midiToRowY(m2, maxMidi, rowHeight) + rowHeight / 2;
+          out.push({
+            leftRootIndex: r1.rootIndex,
+            leftEndIndex: r1.endIndex,
+            rightRootIndex: r2.rootIndex,
+            x: (b1.xPx + b1.widthPx + b2.xPx) / 2,
+            y: isMelisma ? (y1 + y2) / 2 : y1,
+            isMelisma,
+          });
+        }
       }
     }
     i = r1.endIndex + 1;
@@ -58,33 +91,56 @@ export function resolveSmartToolHoverZone(params: {
   const stepW = width / Math.max(1, allSteps.length);
   if (!foldNotesView) {
     for (const c of findAdjacentBrickLinkCandidates(allSteps, width, maxMidi, rowHeight)) {
-      if (Math.abs(x - c.x) <= 10 && Math.abs(y - c.y) <= 9) {
+      if (Math.abs(x - c.x) <= 5 && Math.abs(y - c.y) <= 6) {
         return { zone: 'link_gap', cursor: 'pointer', rootIndex: c.leftRootIndex, endIndex: c.leftEndIndex, splitStepIndex: null, linkCandidate: c };
       }
     }
   }
   const range = findBrickRange(allSteps, stepIdx);
-  if (!range) return { zone: 'empty', cursor: 'default', rootIndex: null, endIndex: null, splitStepIndex: null, linkCandidate: null };
+  if (!range) return EMPTY_HOVER_STATE;
 
-  const bounds = getStepHorizontalBoundsPx(allSteps, range.rootIndex, width), bx = bounds.xPx, bw = Math.max(4, bounds.widthPx - 2);
-  const rootMidi = allSteps[range.rootIndex].midiNumber ?? 60, by = midiToRowY(rootMidi, maxMidi, rowHeight) + 1.5, bh = Math.max(4, rowHeight - 3);
+  const bounds = getStepHorizontalBoundsPx(allSteps, range.rootIndex, width);
+  if (bounds.hidden || bounds.widthPx <= 0) return EMPTY_HOVER_STATE;
+  const bx = bounds.xPx, bw = Math.max(4, bounds.widthPx - 2);
+  const rootMidi = allSteps[range.rootIndex].midiNumber ?? 60;
+  const { y: by, h: bh } = getBrickVerticalBounds(rootMidi, maxMidi, rowHeight);
+
+  if (!foldNotesView && (y < by - 5 || y > by + bh + 3)) {
+    return EMPTY_HOVER_STATE;
+  }
+
   const isSelected = selectedStepIdx !== null && selectedStepIdx !== undefined && selectedStepIdx >= range.rootIndex && selectedStepIdx <= range.endIndex;
   const canUseEdgeSubzones = bounds.widthPx >= SMART_TOOL_MIN_BRICK_WIDTH_PX || isSelected;
+  const canUseResizeHandle = bounds.widthPx >= 20 || isSelected;
 
   if (!foldNotesView && isOnBrickVariAudioHandle(x, y, range.rootIndex, range.endIndex, rootMidi, stepW, maxMidi, rowHeight, allSteps)) {
     return { zone: 'variaudio_top', cursor: 'ns-resize', rootIndex: range.rootIndex, endIndex: range.endIndex, splitStepIndex: null, linkCandidate: null };
   }
-  if (canUseEdgeSubzones && (foldNotesView || (y >= by - 3 && y <= by + bh + 4)) && x >= bx + bw - 8 && x <= bx + bw + 3) {
+  if (
+    canUseResizeHandle &&
+    isOnBrickRightResizeHandle(x, bx, bw, foldNotesView ? undefined : y, foldNotesView ? undefined : by, foldNotesView ? undefined : bh, 7)
+  ) {
     return { zone: 'resize_right', cursor: 'ew-resize', rootIndex: range.rootIndex, endIndex: range.endIndex, splitStepIndex: null, linkCandidate: null };
   }
-  if (!foldNotesView && canUseEdgeSubzones && range.endIndex > range.rootIndex && y >= by + bh * 0.54 && y <= by + bh + 4) {
-    let bestSplit: number | null = stepIdx > range.rootIndex && stepIdx <= range.endIndex ? stepIdx : null;
+  if (!foldNotesView && canUseEdgeSubzones && range.endIndex > range.rootIndex && y >= by + bh - 4 && y <= by + bh + 3) {
+    let bestSplit: number | null = null;
+    let bestDist = Infinity;
     for (let k = range.rootIndex + 1; k <= range.endIndex; k++) {
-      if (allSteps[k].tripletSlot !== 'unused' && Math.abs(x - getStepHorizontalBoundsPx(allSteps, k, width, false).xPx) <= 7) { bestSplit = k; break; }
+      if (allSteps[k].tripletSlot === 'unused') continue;
+      const dist = Math.abs(x - getStepHorizontalBoundsPx(allSteps, k, width, false).xPx);
+      if (dist <= 6 && dist < bestDist) {
+        bestDist = dist;
+        bestSplit = k;
+      }
     }
-    if (bestSplit !== null) return { zone: 'split_bottom', cursor: 'pointer', rootIndex: range.rootIndex, endIndex: range.endIndex, splitStepIndex: bestSplit, linkCandidate: null };
+    if (bestSplit !== null) {
+      return { zone: 'split_bottom', cursor: 'pointer', rootIndex: range.rootIndex, endIndex: range.endIndex, splitStepIndex: bestSplit, linkCandidate: null };
+    }
   }
-  return { zone: 'move_body', cursor: foldNotesView ? 'pointer' : 'grab', rootIndex: range.rootIndex, endIndex: range.endIndex, splitStepIndex: null, linkCandidate: null };
+  if (!foldNotesView && (y < by - 1 || y > by + bh + 1)) {
+    return EMPTY_HOVER_STATE;
+  }
+  return { zone: 'move_body', cursor: 'grab', rootIndex: range.rootIndex, endIndex: range.endIndex, splitStepIndex: null, linkCandidate: null };
 }
 
 export function linkAdjacentBricksSmart(steps: VocalStepData[], leftRootIndex: number, rightRootIndex: number): VocalStepData[] {

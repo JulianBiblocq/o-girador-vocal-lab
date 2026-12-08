@@ -8,6 +8,17 @@ import { resolveStepIndexAtXPx } from '../../utils/tripletBeatHelper';
 
 export const KEYBOARD_WIDTH = 64;
 
+export type PianoRollRowHeightPreset = 'S' | 'M' | 'L';
+
+export const PIANO_ROLL_ROW_HEIGHT_PRESETS: Record<PianoRollRowHeightPreset, number> = {
+  S: 22,
+  M: 28,
+  L: 36,
+};
+
+export const DEFAULT_ROW_HEIGHT_PRESET: PianoRollRowHeightPreset = 'M';
+export const DEFAULT_ROW_HEIGHT = PIANO_ROLL_ROW_HEIGHT_PRESETS.M;
+
 export function midiToRowY(midi: number, maxMidi: number, rowHeight: number): number {
   return (maxMidi - midi) * rowHeight;
 }

@@ -80,6 +80,19 @@ export function computeRegionMedianPitch(rawPitchCurve: PitchCurvePoint[], start
 
 const isRegionActive = (r: MelodyneRegion) => (r.pitchCenterPct ?? 0) > 0 || (r.driftCorrectionPct ?? 0) > 0 || (r.flattenPct ?? 0) > 0;
 
+export const LEGACY_BRICK_VARIAUDIO_REGION_PREFIX = 'variaudio_brk_';
+
+/**
+ * Filtre les régions Melodyne manuelles en excluant tout résidu legacy `variaudio_brk_*`
+ * issu d'anciennes sauvegardes JSON.
+ */
+export function filterManualMelodyneRegions(regions?: MelodyneRegion[]): MelodyneRegion[] {
+  if (!regions || regions.length === 0) return [];
+  const hasLegacy = regions.some((r) => typeof r.id === 'string' && r.id.startsWith(LEGACY_BRICK_VARIAUDIO_REGION_PREFIX));
+  if (!hasLegacy) return regions;
+  return regions.filter((r) => !(typeof r.id === 'string' && r.id.startsWith(LEGACY_BRICK_VARIAUDIO_REGION_PREFIX)));
+}
+
 function hermiteBorderWeight(t: number, s: number, e: number, ramp = 0.025, hasPrev = false, hasNext = false): number {
   const dur = e - s, eff = Math.min(ramp, dur * 0.35);
   if (dur <= 0 || t < s || t > e) return 0;
@@ -100,7 +113,8 @@ export function computeCorrectedPitchCurve(
   const stepsForCurve = isWarped
     ? allSteps.map((s) => ({ ...s, audioStartSec: undefined, audioEndSec: undefined, physicalOnsetSec: undefined, pCenterSec: undefined }))
     : allSteps;
-  const activeRegions = [...buildBrickVariAudioRegions(stepsForCurve, totalDurationSec, tGridStart, gridDur, isWarped), ...(regions || [])].filter(isRegionActive);
+  const manualRegions = filterManualMelodyneRegions(regions);
+  const activeRegions = [...buildBrickVariAudioRegions(stepsForCurve, totalDurationSec, tGridStart, gridDur, isWarped), ...manualRegions].filter(isRegionActive);
   if (!activeRegions.length) return tunedCurve;
   const bricks = buildNoteBrickSpans(stepsForCurve, tunedCurve, totalDurationSec, tGridStart, gridDur);
   const rawShifts = new Float32Array(tunedCurve.length), activeMask = new Uint8Array(tunedCurve.length);
@@ -138,7 +152,8 @@ export function correctAudioPitchWithMelodyne(
   const audioTuningSt = globalOpts?.voiceTuningRenderMode === 'natural_synth_match' ? 0 : tuningSt;
   const constShiftSt = audioTuningSt + (globalOpts?.transpositionSemitones ?? 0);
   const hasConstShift = Math.abs(constShiftSt) >= 0.025;
-  const activeRegions = [...buildBrickVariAudioRegions(allSteps, totalDurationSec, tGridStart, gridDur), ...(regions || [])].filter(isRegionActive);
+  const manualRegions = filterManualMelodyneRegions(regions);
+  const activeRegions = [...buildBrickVariAudioRegions(allSteps, totalDurationSec, tGridStart, gridDur), ...manualRegions].filter(isRegionActive);
   if (!activeRegions.length && !hasConstShift) return new Float32Array(rawAudio);
   const tunedAudioCurve = shiftPitchCurveBySemitones(audioCurve, tuningSt);
   const bricks = precomputedBricks ?? buildNoteBrickSpans(allSteps, tunedAudioCurve, totalDurationSec, tGridStart, gridDur);
@@ -171,7 +186,18 @@ export function correctAudioPitchWithMelodyne(
   return applyTdPsolaPitchCorrection(rawAudio, sampleRate, analysis, targets);
 }
 
-export function ensureRegionForMovedBrick(regions: MelodyneRegion[], allSteps: VocalStepData[], rootIdx: number, totalDurationSec: number, tGridStart?: number, gridDur?: number): MelodyneRegion[] {
-  if (!allSteps || rootIdx < 0 || rootIdx >= allSteps.length || totalDurationSec <= 0) return regions;
-  return buildBrickVariAudioRegions(allSteps, totalDurationSec, tGridStart, gridDur);
+/**
+ * Assure l'étanchéité de `pattern.melodyneRegions` lors d'un déplacement ou d'une édition de brique :
+ * ne persiste plus jamais de région `variaudio_brk_*` et purge tout résidu legacy tout en
+ * préservant les régions manuelles (`mrg_*`).
+ */
+export function ensureRegionForMovedBrick(
+  regions: MelodyneRegion[],
+  _allSteps: VocalStepData[],
+  _rootIdx: number,
+  _totalDurationSec: number,
+  _tGridStart?: number,
+  _gridDur?: number
+): MelodyneRegion[] {
+  return filterManualMelodyneRegions(regions);
 }

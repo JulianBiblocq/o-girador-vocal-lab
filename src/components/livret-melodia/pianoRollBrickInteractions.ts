@@ -12,17 +12,20 @@ import { findBrickRange } from './pianoRollInteractions';
 
 export function isOnBrickRightResizeHandle(
   xPx: number,
-  canvasWidthPx: number,
-  totalSteps: number,
-  brickEndIndex: number,
-  handleWidthPx = 8,
-  steps?: VocalStepData[]
+  bx: number,
+  bw: number,
+  yPx?: number,
+  by?: number,
+  bh?: number,
+  handleWidthPx = 7
 ): boolean {
-  if (totalSteps <= 0 || canvasWidthPx <= 0) return false;
-  const brickRightX = steps && steps.length > 0
-    ? (() => { const b = getStepHorizontalBoundsPx(steps, brickEndIndex, canvasWidthPx, false); return b.xPx + b.widthPx; })()
-    : (brickEndIndex + 1) * (canvasWidthPx / totalSteps);
-  return xPx >= brickRightX - handleWidthPx && xPx <= brickRightX + 3;
+  if (bw <= 0) return false;
+  const inX = xPx >= bx + bw - handleWidthPx && xPx <= bx + bw + 3;
+  if (!inX) return false;
+  if (yPx !== undefined && by !== undefined && bh !== undefined) {
+    return yPx >= by + 2 && yPx <= by + bh - 2;
+  }
+  return true;
 }
 
 export function findBrickJunctionAtX(

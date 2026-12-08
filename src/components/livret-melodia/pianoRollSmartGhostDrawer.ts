@@ -6,6 +6,7 @@
 import type { VocalStepData } from '../../types/vocalPack.types';
 import { getStepHorizontalBoundsPx } from '../../utils/tripletBeatHelper';
 import { midiToRowY } from './pianoRollKeyboardMetrics';
+import { getBrickVariAudioHandleHorizontalBounds } from './pianoRollBrickHitTester';
 import { findAdjacentBrickLinkCandidates, type SmartToolHoverState } from './pianoRollSmartTool';
 
 function drawVectorChainPill(ctx: CanvasRenderingContext2D, cx: number, cy: number, active: boolean, isMelisma: boolean): void {
@@ -60,11 +61,12 @@ export function drawSmartToolHoverGhost(params: {
 
   if (smartHover.zone === 'variaudio_top') {
     const bw = Math.max(4, bounds.widthPx - 2);
+    const { leftX, rightX } = getBrickVariAudioHandleHorizontalBounds(bounds.xPx, bw);
     ctx.save();
-    ctx.fillStyle = 'rgba(253, 224, 71, 0.30)';
+    ctx.fillStyle = 'rgba(253, 224, 71, 0.35)';
     ctx.strokeStyle = '#fde047';
     ctx.lineWidth = 1.4;
-    ctx.beginPath(); ctx.roundRect(bounds.xPx + 1, by - 4, bw - 2, 10, 2.5); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.roundRect(leftX, by - 4, Math.max(4, rightX - leftX), 7, 2); ctx.fill(); ctx.stroke();
     ctx.restore();
   } else if (smartHover.zone === 'split_bottom' && smartHover.splitStepIndex !== null) {
     const sx = getStepHorizontalBoundsPx(allSteps, smartHover.splitStepIndex, width, false).xPx;

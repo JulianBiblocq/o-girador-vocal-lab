@@ -64,6 +64,8 @@ export interface FinishingPolishTranslations {
   ambitusNeedleSweetSpotTitle: string;
   melodiaFullSongAnalyzedToast: string;
   pianoRollDirectHelpHint: string;
+  pianoRollFoldedHelpHint: string;
+  pianoRollRowHeightTitle: string;
   rhythmChooseHover: string;
   rhythmChooseShortHover: string;
   rhythmSilenceBtn: string;
