@@ -27,6 +27,16 @@ export interface TwoStaffScoreModel {
 const mkSilentSteps = (len: number): ScoreStepLike[] => Array.from({ length: len }, (_, i) => ({ stepIndex: i, active: false, midiNumber: 0, note: '' }));
 const isAct = (s?: ScoreStepLike) => Boolean(s && s.tripletSlot !== 'unused' && s.active && ((s.midiNumber ?? 0) > 0 || (s.syllable && s.syllable !== '0')));
 
+function mergeBeatOverlaySteps(dst: ScoreStepLike[], src: ScoreStepLike[], maxLen: number): void {
+  const len = Math.min(dst.length, src.length, maxLen);
+  for (let i = 0; i < len; i++) {
+    const beatStart = Math.floor(i / 4) * 4;
+    const srcBeatActive = src.slice(beatStart, beatStart + 4).some(isAct);
+    const copyTripletMeta = Boolean(src[i]?.tripletSlot !== undefined && srcBeatActive);
+    if (!isAct(dst[i]) && (isAct(src[i]) || copyTripletMeta)) dst[i] = src[i];
+  }
+}
+
 function preparePatternSteps(pat: any, projectShiftSt: number, sourceProject: any, patIdx = 0) {
   if (!pat) return { ana: [] as ScoreStepLike[], main: [] as ScoreStepLike[], rhythmOnly: false };
   const shift = pat.stepsInTroupeKey || pat.sungReferencePitch ? 0 : Math.round(projectShiftSt || 0);
@@ -34,8 +44,13 @@ function preparePatternSteps(pat: any, projectShiftSt: number, sourceProject: an
   let refCursor = 0, lastMidi = 60;
   const rhythmOnly = Boolean((pat.rhythmOnlyMode || pat.foldNotesView) && refs.length === 0);
   const normArr = (arr: any[] = []): ScoreStepLike[] => arr.map((raw, idx) => {
-    if (!raw || !raw.active || raw.syllable === '0' || raw.syllable === '𝄽') return { stepIndex: idx, active: false, midiNumber: 0, note: '' };
-    if (raw.note === '───' || (raw.isTie && !raw.isMelisma && raw.syllable !== '_')) return { ...raw, stepIndex: idx, active: true, isTie: true, note: '───', midiNumber: lastMidi };
+    const tripletMeta = raw?.tripletSlot !== undefined ? { tripletSlot: raw.tripletSlot } : {};
+    if (!raw || raw.tripletSlot === 'unused' || !raw.active || raw.syllable === '0' || raw.syllable === '𝄽') {
+      return { stepIndex: idx, active: false, midiNumber: 0, note: '', ...tripletMeta };
+    }
+    if (raw.note === '───' || (raw.isTie && !raw.isMelisma && raw.syllable !== '_')) {
+      return { ...raw, stepIndex: idx, active: true, isTie: true, note: '───', midiNumber: lastMidi };
+    }
     let baseMidi = Number(raw.midiNumber || 60);
     if ((pat.rhythmOnlyMode || pat.foldNotesView) && refs[refCursor]) baseMidi = refs[refCursor++];
     lastMidi = Math.max(24, Math.min(108, Math.round(baseMidi + shift)));
@@ -111,8 +126,8 @@ export function buildTwoStaffMeasures(projectOrPack: any, options: { clefMode?: 
         measures.push({ measureNumber: 0, isPickup: true, beatsCount: pBeats, isBaquePause: false, isUnison: Boolean(hasPuxAna && hasCorAna), chords: [], puxSteps: hasPuxAna ? pPrep.ana.slice(firstBeat * 4, spm) : mkSilentSteps(pBeats * 4), corSteps: hasCorAna ? cPrep.ana.slice(firstBeat * 4, spm) : mkSilentSteps(pBeats * 4), puxRhythmOnly: pPrep.rhythmOnly, corRhythmOnly: cPrep.rhythmOnly });
       } else {
         const prev = measures[measures.length - 1];
-        if (hasPuxAna) for (let i = 0; i < Math.min(prev.puxSteps.length, pPrep.ana.length); i++) if (!isAct(prev.puxSteps[i]) && isAct(pPrep.ana[i])) prev.puxSteps[i] = pPrep.ana[i];
-        if (hasCorAna) for (let i = 0; i < Math.min(prev.corSteps.length, cPrep.ana.length); i++) if (!isAct(prev.corSteps[i]) && isAct(cPrep.ana[i])) prev.corSteps[i] = cPrep.ana[i];
+        if (hasPuxAna) mergeBeatOverlaySteps(prev.puxSteps, pPrep.ana, prev.puxSteps.length);
+        if (hasCorAna) mergeBeatOverlaySteps(prev.corSteps, cPrep.ana, prev.corSteps.length);
       }
     }
 
@@ -122,8 +137,8 @@ export function buildTwoStaffMeasures(projectOrPack: any, options: { clefMode?: 
     for (let m = 0; m < mCount; m++) {
       const pSlice = Array.from({ length: spm }, (_, i) => pPrep.main[m * spm + i] || { stepIndex: i, active: false, midiNumber: 0 });
       const cSlice = Array.from({ length: spm }, (_, i) => cPrep.main[m * spm + i] || { stepIndex: i, active: false, midiNumber: 0 });
-      if (m === 0 && pendingPuxTail) { for (let i = 0; i < 4; i++) if (!isAct(pSlice[i]) && isAct(pendingPuxTail[i])) pSlice[i] = pendingPuxTail[i]; pendingPuxTail = null; }
-      if (m === 0 && pendingCorTail) { for (let i = 0; i < 4; i++) if (!isAct(cSlice[i]) && isAct(pendingCorTail[i])) cSlice[i] = pendingCorTail[i]; pendingCorTail = null; }
+      if (m === 0 && pendingPuxTail) { mergeBeatOverlaySteps(pSlice, pendingPuxTail, 4); pendingPuxTail = null; }
+      if (m === 0 && pendingCorTail) { mergeBeatOverlaySteps(cSlice, pendingCorTail, 4); pendingCorTail = null; }
       measures.push({ measureNumber: measNum++, isPickup: false, beatsCount: beatsPerMeasure, isBaquePause: false, isUnison, chords: extractMeasureChords(hGrid, m, beatsPerMeasure), puxSteps: pSlice, corSteps: cSlice, puxRhythmOnly: pPrep.rhythmOnly, corRhythmOnly: cPrep.rhythmOnly });
     }
     const pTail = pPrep.main.slice(mCount * spm, mCount * spm + 4), cTail = cPrep.main.slice(mCount * spm, mCount * spm + 4);

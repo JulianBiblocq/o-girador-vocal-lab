@@ -70,7 +70,7 @@ export function renderVocalSheetRhythmHTML(options: VocalPaperPrintOptions): str
       <div style="height:6mm;max-height:6.5mm;border-bottom:2px solid #000000;padding-bottom:0.8mm;display:flex;justify-content:space-between;align-items:center;">
         <div style="display:flex;align-items:baseline;gap:6px;overflow:hidden;white-space:nowrap;">
           <span style="font-size:9.2pt;font-weight:900;text-transform:uppercase;">FEUILLE 3 — PAROLES & RYTHME (A4 PAYSAGE • 8 TEMPS LIBRES / 32 SUBDIVISIONS)</span>
-          <span style="font-size:6.3pt;font-weight:700;">• TITRE : ${titleText} • TEMPS (1..4) • Trait RYTHME (───) • SYLLABES ouverte • "-" = même mot</span>
+          <span style="font-size:6pt;font-weight:700;">• TITRE : ${titleText} • TEMPS (1..4) • Triolet : ┌ 3 ┐ sur TEMPS (3 tiers) • Trait (───) • "-" = mot</span>
         </div>
         ${renderOpticalSheetCodeBadge('CHANT-RYTHME')}
       </div>

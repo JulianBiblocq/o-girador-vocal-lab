@@ -89,7 +89,7 @@ export function renderVocalSheetNotesHTML(options: VocalPaperPrintOptions): stri
       <div style="height:5.5mm;max-height:6mm;border-bottom:2px solid #000000;padding-bottom:0.5mm;display:flex;justify-content:space-between;align-items:center;">
         <div style="display:flex;align-items:baseline;gap:6px;overflow:hidden;white-space:nowrap;">
           <span style="font-size:8.8pt;font-weight:900;text-transform:uppercase;">FEUILLE 2 — PATTERNS & NOTES (A4 PAYSAGE • 3 LIGNES • A EN BAS ➔ G# EN HAUT)</span>
-          <span style="font-size:6pt;font-weight:700;">• TITRE : ${titleText} • TEMPS (1..4) • Trait (───) = note • SYLLABES sous le trait</span>
+          <span style="font-size:5.8pt;font-weight:700;">• TITRE : ${titleText} • TEMPS (1..4) • Triolet : ┌ 3 ┐ sur TEMPS (3 tiers) • Trait (───) = note</span>
         </div>
         ${renderOpticalSheetCodeBadge(code)}
       </div>

@@ -45,7 +45,9 @@ export function renderVocalSheetInstructionsHTML(): string {
           <div>
             • <b>Trait horizontal (───) :</b> Tracer un trait continu dans la ligne de la note (Feuille 2) ou dans la bande <i>RYTHME</i> (Feuille 3) de la double-croche d'attaque (1..4) jusqu'à la fin de sa durée.<br/>
             • <b>Bande SYLLABES ouverte (11.5mm / 11mm) :</b> Sans sous-cases de doubles-croches pour écrire en <b>MAJUSCULES BÂTONS</b> juste sous le début de chaque trait.<br/>
-            • <b>Tiret "-" :</b> Soude les syllabes d'un même mot (ex: <b>VO-</b> &nbsp; <b>VÓ</b> &nbsp; <b>FA-</b> &nbsp; <b>LOU</b>) • <b>Apostrophe :</b> Élision sur une même attaque (ex: <b>E'O</b>, <b>D'Á-</b>).
+            • <b>Tiret "-" :</b> Soude les syllabes d'un même mot (ex: <b>VO-</b> &nbsp; <b>VÓ</b> &nbsp; <b>FA-</b> &nbsp; <b>LOU</b>) • <b>Apostrophe :</b> Élision sur une même attaque (ex: <b>E'O</b>, <b>D'Á-</b>).<br/>
+            • <b>Triolets — Feuille 5 (CHANT-TAB-4E) :</b> inscrire <b>(3)</b> ou <b>┌3┐</b> sur le temps et des durées dont le total fait <b>3</b> (<b>1 &nbsp; 1 &nbsp; 1</b> ou <b>2 &nbsp; 1</b> ; soudures <b>/</b> ex. 4/4, 1/1, 4/3).<br/>
+            • <b>Triolets — Feuilles 2 (CHANT-NOTES) &amp; 3 (CHANT-RYTHME) :</b> coiffer le temps de <b>┌ 3 ┐</b> dans la bande <b>TEMPS</b> et tracer ses traits répartis sur <b>3 tiers</b>.
           </div>
         </div>
 

@@ -56,6 +56,15 @@ export interface ScannedVocalStepCell {
   octave?: number;
   octaveShift?: number;
   isTriplet?: boolean;
+  tripletSlot?: 1 | 2 | 3 | 'unused';
+}
+
+export interface ScannedTab4EBeat {
+  beatNumber?: number | string | null;
+  isTriplet?: boolean;
+  subdivisions?: Array<number | string>;
+  notes?: string[];
+  syllables?: string[];
 }
 
 export interface ScannedVocalPatternBlock {
@@ -63,11 +72,14 @@ export interface ScannedVocalPatternBlock {
   name?: string;
   officialLyricsText?: string;
   sheetCode: VocalSheetOpticalCode;
+  timeSignature?: TimeSignatureString;
   measuresCount?: 1 | 2 | 3 | 4;
   hasAnacrusis?: boolean;
   hasTailBeat?: boolean;
   rhythmOnlyMode: boolean;
   beatNumbers?: Array<number | string | null>;
+  tripletBeats?: number[];
+  beats?: ScannedTab4EBeat[];
   subdivisionLine?: string;
   notesLine?: string;
   syllablesLine?: string;

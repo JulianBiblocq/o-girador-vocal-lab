@@ -28,7 +28,7 @@ Analyse l'ensemble des photos de feuilles A4 Noir & Blanc fournies (repérées p
 - [CODE: CHANT-SEQ] : Feuille 1 (Séquence à 2 lignes superposées PUX et COR sur les mesures M1..M32).
 - [CODE: CHANT-NOTES-1M] / [CODE: CHANT-NOTES-2M] (3 systèmes complets [P1]..[P3] par page A4 Paysage) : Feuille 2 (Grille universelle à 8 colonnes de temps libres = 32 subdivisions, colonne gauche compacte 8.5mm avec lettres A..G seules, bande TEMPS de 5.5mm, bande OCT 3/4/5 de 5.5mm, clavier Piano Roll 12 demi-tons de 21.6mm où les notes MONTENT DU BAS (A, juste au-dessus de SYLLABES) VERS LE HAUT (G#, juste sous OCT), et bande SYLLABES ouverte de 11.5mm).
 - [CODE: CHANT-RYTHME] (6 systèmes par page A4 Paysage) : Feuille 3 (Grille universelle à 8 colonnes de temps libres [ P1..Pn ] : bande supérieure TEMPS vierge, bande centrale RYTHME divisée en 32 subdivisions 1..4 pour les traits horizontaux ───, et bande inférieure SYLLABES ouverte sans sous-cases).
-- [CODE: CHANT-TAB-4E] (5 systèmes [P1]..[P5] par page A4 Paysage) : Feuille 5 (Tablature 4 étages : 1. TEMPS, 2. SUBDIVISIONS avec soudures '/' ex. '4/4', '2+2' ou '1/4/3', 3. NOTES / 0 ex. 'C D F# A3 0', 4. SYLLABES / _ ex. 'MAR- CA- ÇÃO _'). Restitue "sheetCode": "CHANT-TAB-4E", "beatNumbers", "subdivisionLine", "notesLine" et "syllablesLine".${refBlock}
+- [CODE: CHANT-TAB-4E] (5 systèmes [P1]..[P5] par page A4 Paysage) : Feuille 5 (Tablature 4 étages : 1. TEMPS avec marqueur triolet optionnel '(3)' ou '┌3┐', 2. SUBDIVISIONS en base 4 ou base 3 sur triolet avec soudures '/' ex. '4/4', '1/1', '4/3', 3. NOTES / 0 ex. 'C4 Bb3 F3 0', 4. SYLLABES / _ ex. 'MAR- CA- ÇÃO _'). Restitue "sheetCode": "CHANT-TAB-4E", "beatNumbers", "tripletBeats" (indices 0..7 des temps en triolet), et de préférence "beats": [{ "beatNumber": 2, "isTriplet": true, "subdivisions": [1, 1, 1], "notes": ["C4", "C4", "Bb3"], "syllables": ["VEM", "DE", "LU"] }] (ou "subdivisionLine", "notesLine", "syllablesLine").${refBlock}
 
 RÈGLES STRICTES D'EXTRACTION :
 1. SÉQUENCE (PUX / COR) :
@@ -44,6 +44,9 @@ RÈGLES STRICTES D'EXTRACTION :
    - Chaque trait horizontal ("───") indique la double-croche d'attaque ("stepIndex") et sa durée ("durationSteps").
    - La bande "OCT (3/4/5)" indique l'octave (3 -> octaveShift:-1, 4 -> octaveShift:0, 5 -> octaveShift:+1).
    - La bande inférieure "SYLLABES" est ouverte : associer chaque syllabe manuscrite en majuscules au début du trait situé juste au-dessus d'elle, en conservant les tirets "-" (ex: "VO-", "FA-") et apostrophes d'élision (ex: "E'O").
+4. TRIOLETS MANUSCRITS ('(3)' / '┌ 3 ┐') SUR TOUTES LES FEUILLES :
+   - Sur CHANT-TAB-4E en mesure binaire (4/4, 2/4), si un temps porte '(3)' ou '┌3┐' OU si la somme des subdivisions manuscrites de ce temps vaut 3 (ex. '1 1 1' ou '2 1'), marque ce temps avec "isTriplet": true dans "beats" et son indice de colonne (0..7) dans "tripletBeats".
+   - Sur CHANT-NOTES et CHANT-RYTHME, si un temps est coiffé de '┌ 3 ┐' ou '(3)' dans la bande TEMPS, ajoute son indice (0..7) dans "tripletBeats" et attribue "isTriplet": true + "tripletSlot": 1 | 2 | 3 à chaque note de ce temps (sur les 3 tiers base+0, base+1, base+2, jamais rabattu en doubles-croches binaires).
 
 FORMAT JSON STRICT ATTENDU (sans balise markdown autour) :
 {

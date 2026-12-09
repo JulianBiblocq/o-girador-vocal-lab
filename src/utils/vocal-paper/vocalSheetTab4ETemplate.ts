@@ -66,7 +66,7 @@ export function renderVocalSheetTab4EHTML(options: VocalPaperPrintOptions): stri
               ${tempsCells}
             </tr>
             <tr style="border-bottom:1.5px solid #000000;">
-              <td style="width:18mm;height:6.5mm;font-size:4.8pt;font-weight:900;border-right:2px solid #000000;line-height:1.05;">2. SUBDIV.<br/>(ex: 4, 2+2, 4/4)</td>
+              <td style="width:18mm;height:6.5mm;font-size:4.7pt;font-weight:900;border-right:2px solid #000000;line-height:1.05;">2. SUBDIV.<br/>(4 • 4/4 • (3): 1 1 1)</td>
               ${subdivCells}
             </tr>
             <tr style="border-bottom:1.5px solid #000000;">
@@ -90,7 +90,7 @@ export function renderVocalSheetTab4EHTML(options: VocalPaperPrintOptions): stri
       <div style="height:5.5mm;max-height:5.8mm;border-bottom:1.8px solid #000000;padding:0 3mm 0.6mm 3mm;display:flex;justify-content:space-between;align-items:center;gap:8px;">
         <div style="min-width:0;flex:1;display:flex;align-items:baseline;gap:5px;overflow:hidden;white-space:nowrap;">
           <span style="font-size:8.6pt;font-weight:900;text-transform:uppercase;flex-shrink:0;">FEUILLE 5 — TABLATURE 4 ÉTAGES (A4 PAYSAGE • 8 TEMPS)</span>
-          <span style="font-size:5.7pt;font-weight:700;overflow:hidden;text-overflow:ellipsis;">• TITRE : ${titleText} • '/' = durée soudée (4/4) • '0' = silence • '_' = mélisme/tenue • '-' = mot coupé</span>
+          <span style="font-size:5.5pt;font-weight:700;overflow:hidden;text-overflow:ellipsis;">• ${titleText} • '/'=soudée • Triolet : (3)/┌3┐ + total 3 (1 1 1, 2 1) • '0'=silence • '_'=tenue • '-'=mot</span>
         </div>
         ${renderOpticalSheetCodeBadge('CHANT-TAB-4E')}
       </div>
