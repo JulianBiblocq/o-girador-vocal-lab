@@ -20,6 +20,7 @@ import { doesToadaPackMatchProject } from '../utils/cloudMasterSyncHelpers';
 import { extractVocalSyllableAnchorsFromSteps, sanitizeVocalSyllableAnchors } from '../utils/vocalLearning/vocalSyllableAnchors';
 import { ensureProjectVocalSyllableAnchors } from '../utils/vocalSyllableAnchorsBackfill';
 import { stripUndefinedFirestoreDeep } from '../utils/firestorePayloadSanitizer';
+import { resolvePatternReferenceLyrics } from '../utils/vocal-score/toadaLyricsRefResolver';
 import { resolveActiveTenantContext } from './activeTenantResolver';
 
 export function buildLightweightToadaScorePack(
@@ -75,6 +76,7 @@ export function buildLightweightToadaScorePack(
       sungReferencePitch: p.referencePitch || 'A3', transpositionSemitones: shiftSt,
       packTranspositionSemitones: shiftSt,
       stepsInTroupeKey: true, referenceMidiNotes: p.referenceMidiNotes || [],
+      lyrics: resolvePatternReferenceLyrics(p, project, idx),
       assignedLyricsText: p.assignedLyricsText || '', assignedPhoneticText: p.assignedPhoneticText || '',
       rawLineCode: p.rawLineCode || '', harmonyGrid: p.harmonyGrid || null,
       anacrusisSteps: transposeVocalSteps(sungAna, shiftSt), mainSteps: transposeVocalSteps(sungMain, shiftSt),

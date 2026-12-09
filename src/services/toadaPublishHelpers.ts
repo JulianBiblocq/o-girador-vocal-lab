@@ -13,6 +13,7 @@ import {
   extractVocalSyllableAnchorsFromSteps,
   rebaseVocalSyllableAnchors,
 } from '../utils/vocalLearning/vocalSyllableAnchors';
+import { resolvePatternReferenceLyrics } from '../utils/vocal-score/toadaLyricsRefResolver';
 
 export const EXPORT_WAV_SAMPLE_RATE = 48000;
 
@@ -22,6 +23,7 @@ export interface SanitizePatternMeta {
   ignoreMelodyPitch?: boolean;
   recordedBpm?: number;
   rawT1OffsetSec?: number;
+  lyrics?: string;
 }
 
 export function resamplePcmHermite(pcm: Float32Array, srcRate: number, dstRate = EXPORT_WAV_SAMPLE_RATE): Float32Array {
@@ -158,6 +160,7 @@ export function sanitizePatternForFirestore(
 
   return {
     ...patternRest,
+    lyrics: meta?.lyrics ?? resolvePatternReferenceLyrics(p),
     isReady: Boolean(resolvedAudioUrl || isPatternReadyForSequenciador(p)),
     bpm: recBpm, baseBpm: recBpm, recordedBpm: recBpm, sampleRate: EXPORT_WAV_SAMPLE_RATE,
     sungKey: meta?.sungKey ?? (p as any).sungKey, troupeKey: meta?.troupeKey ?? (p as any).troupeKey,

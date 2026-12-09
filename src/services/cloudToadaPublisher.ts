@@ -28,6 +28,7 @@ import { resolvePatternPlaybackBuffer, resolvePatternRecordedBpm } from '../util
 import { alignPitchCurveToResolvedFrame, doesPatternRequireSinglePassDsp } from '../utils/patternSinglePassDsp';
 import { ensureProjectVocalSyllableAnchors } from '../utils/vocalSyllableAnchorsBackfill';
 import { stripUndefinedFirestoreDeep } from '../utils/firestorePayloadSanitizer';
+import { resolvePatternReferenceLyrics } from '../utils/vocal-score/toadaLyricsRefResolver';
 
 export const removeUndefinedFields = stripUndefinedFirestoreDeep;
 
@@ -55,12 +56,18 @@ export function buildSequencerToadaPackDocument(
   const vocalTuningCents = sanitizeVocalTuningCents(project.vocalTuningCents);
   const sequenciadorExportMode = project.sequenciadorExportMode ?? 'rhythm_only', ignoreMelodyPitch = sequenciadorExportMode === 'rhythm_only';
   const sourcePatterns = getActiveTimelinePatterns(project);
-  const patterns = (processedPatterns ?? sourcePatterns.map((p) => {
+  const patterns = (processedPatterns ?? sourcePatterns.map((p, idx) => {
     const recBpm = resolvePatternRecordedBpm(p, projectBpm);
     return sanitizePatternForFirestore(p, p.audioUrl, undefined, p.t1OffsetSec, undefined, shiftSt, {
       sungKey: dualScale.sungScaleLabel, troupeKey: dualScale.troupeScaleLabel, ignoreMelodyPitch, recordedBpm: recBpm,
+      lyrics: resolvePatternReferenceLyrics(p, project, idx),
     });
-  })).map((pat) => ({ ...pat, sungKey: pat.sungKey ?? dualScale.sungScaleLabel, troupeKey: pat.troupeKey ?? dualScale.troupeScaleLabel, transpositionSemitones: pat.transpositionSemitones ?? shiftSt, ignoreMelodyPitch }));
+  })).map((pat, idx) => ({
+    ...pat,
+    lyrics: pat.lyrics ?? resolvePatternReferenceLyrics(pat, project, idx),
+    sungKey: pat.sungKey ?? dualScale.sungScaleLabel, troupeKey: pat.troupeKey ?? dualScale.troupeScaleLabel,
+    transpositionSemitones: pat.transpositionSemitones ?? shiftSt, ignoreMelodyPitch,
+  }));
 
   return stripUndefinedFirestoreDeep({
     id: toadaId, documentId: project.toadaMeta?.id, title: project.title, groupId, ownerId, bpm: projectBpm, timeSignature: project.timeSignature,
@@ -179,6 +186,7 @@ export async function publishToadaToSequencer(
     processedPatterns.push(sanitizePatternForFirestore(p, audioUrl, slicedDurationSec, exportedT1OffsetSec, startOffsetSec, shiftSt, {
       sungKey: dualScale.sungScaleLabel, troupeKey: dualScale.troupeScaleLabel, ignoreMelodyPitch, recordedBpm,
       rawT1OffsetSec: resolved?.t1OffsetSec,
+      lyrics: resolvePatternReferenceLyrics(p, normalizedProject, i),
     }));
   }
 

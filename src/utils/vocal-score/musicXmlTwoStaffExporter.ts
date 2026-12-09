@@ -8,6 +8,7 @@ import { buildTwoStaffMeasures, type TwoStaffMeasure } from './stepsToTwoStaffMe
 import { quantizeMeasureStepsToFigures, type QuantizedNoteFigure } from './rhythmQuantizerToFigures';
 import { parseChordSymbolForMusicXml, type ClefModeOption, type ResolvedStaffClef } from './scoreTheoryHelper';
 import { escXml } from './twoStaffSvgPrimitives';
+import { MEASURES_PER_SYSTEM } from './twoStaffLayoutHelper';
 
 function renderFigureXml(fig: QuantizedNoteFigure): string {
   let xml = '      <note>\n';
@@ -31,7 +32,12 @@ function renderFigureXml(fig: QuantizedNoteFigure): string {
   if (fig.tuplet?.start) nots.push('<tuplet type="start" bracket="yes"/>');
   if (fig.tuplet?.stop) nots.push('<tuplet type="stop"/>');
   if (nots.length > 0) xml += `        <notations>${nots.join('')}</notations>\n`;
-  if (!fig.isRest && fig.lyricText) xml += `        <lyric number="1"><syllabic>${fig.syllabic || 'single'}</syllabic><text>${escXml(fig.lyricText)}</text></lyric>\n`;
+  if (!fig.isRest && fig.lyricText) {
+    const extTag = fig.hasMelismaExtend ? '<extend/>' : '';
+    xml += `        <lyric number="1"><syllabic>${fig.syllabic || 'single'}</syllabic><text>${escXml(fig.lyricText)}</text>${extTag}</lyric>\n`;
+  } else if (!fig.isRest && fig.isMelisma && !fig.slurStop) {
+    xml += '        <lyric number="1"><extend/></lyric>\n';
+  }
   return `${xml}      </note>\n`;
 }
 
@@ -50,6 +56,9 @@ export function exportTwoStaffMusicXml(projectOrPack: any, options: { clefMode?:
     model.measures.map((m: TwoStaffMeasure, mIdx: number) => {
       const numAttr = m.isPickup ? 'number="0" implicit="yes"' : `number="${m.measureNumber}"`;
       let mXml = `    <measure ${numAttr}>\n`;
+      if (partId === 'P1' && mIdx > 0 && mIdx % MEASURES_PER_SYSTEM === 0) {
+        mXml += '      <print new-system="yes"/>\n';
+      }
       if (mIdx === 0) {
         mXml += `      <attributes><divisions>12</divisions><key><fifths>${model.keySig.fifths}</fifths><mode>${model.keySig.mode}</mode></key><time><beats>${model.beatsPerMeasure}</beats><beat-type>${model.beatType}</beat-type></time><clef><sign>G</sign><line>2</line>${clef === 'treble_8vb' ? '<clef-octave-change>-1</clef-octave-change>' : ''}</clef></attributes>\n`;
         if (partId === 'P1') {

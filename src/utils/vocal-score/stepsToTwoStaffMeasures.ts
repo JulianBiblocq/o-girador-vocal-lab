@@ -4,10 +4,13 @@
  * Transposition troupeKey, armure, La=XXX Hz, clé auto/Sol/Sol 8vb, anacrouse M0, tuilages +1T, unisson et [PAUSE XM] (< 132 lignes).
  */
 import { parseScoreKeySignature, resolveStaffClef, type ClefModeOption, type ResolvedStaffClef, type ParsedKeySignature } from './scoreTheoryHelper';
+import type { ChoralSyllabicType } from './choralSyllabicHelper';
+import { applySyllabicTypesToPatternSteps, resolvePatternReferenceLyrics } from './toadaLyricsRefResolver';
 
 export interface ScoreStepLike {
   stepIndex?: number; active?: boolean; isTie?: boolean; isMelisma?: boolean; note?: string;
   midiNumber?: number; syllable?: string; syllableAttack?: boolean; tripletSlot?: 1 | 2 | 3 | 'unused';
+  syllabic?: ChoralSyllabicType; hasMelismaExtend?: boolean;
 }
 export interface MeasureChordEvent { beat: number; symbol: string; }
 export interface TwoStaffMeasure {
@@ -24,7 +27,7 @@ export interface TwoStaffScoreModel {
 const mkSilentSteps = (len: number): ScoreStepLike[] => Array.from({ length: len }, (_, i) => ({ stepIndex: i, active: false, midiNumber: 0, note: '' }));
 const isAct = (s?: ScoreStepLike) => Boolean(s && s.tripletSlot !== 'unused' && s.active && ((s.midiNumber ?? 0) > 0 || (s.syllable && s.syllable !== '0')));
 
-function preparePatternSteps(pat: any, projectShiftSt: number) {
+function preparePatternSteps(pat: any, projectShiftSt: number, sourceProject: any, patIdx = 0) {
   if (!pat) return { ana: [] as ScoreStepLike[], main: [] as ScoreStepLike[], rhythmOnly: false };
   const shift = pat.stepsInTroupeKey || pat.sungReferencePitch ? 0 : Math.round(projectShiftSt || 0);
   const refs: number[] = Array.isArray(pat.referenceMidiNotes) ? pat.referenceMidiNotes : [];
@@ -38,7 +41,11 @@ function preparePatternSteps(pat: any, projectShiftSt: number) {
     lastMidi = Math.max(24, Math.min(108, Math.round(baseMidi + shift)));
     return { ...raw, stepIndex: idx, active: true, isTie: false, midiNumber: lastMidi };
   });
-  return { ana: normArr(pat.anacrusisSteps || pat.pack?.alignment?.anacrusis?.steps || []), main: normArr(pat.mainSteps || pat.pack?.grid?.steps || []), rhythmOnly };
+  const refText = resolvePatternReferenceLyrics(pat, sourceProject, patIdx);
+  const rawAna = normArr(pat.anacrusisSteps || pat.pack?.alignment?.anacrusis?.steps || []);
+  const rawMain = normArr(pat.mainSteps || pat.pack?.grid?.steps || []);
+  const { ana, main } = applySyllabicTypesToPatternSteps(rawAna, rawMain, refText, pat.hasAnacrusis !== false);
+  return { ana, main, rhythmOnly };
 }
 
 function extractMeasureChords(grid: any, mIdx: number, beatsPerM: number): MeasureChordEvent[] {
@@ -70,14 +77,17 @@ export function buildTwoStaffMeasures(projectOrPack: any, options: { clefMode?: 
   const referencePitchHz = Math.max(415, Math.min(466, Math.round(Number(src.referencePitchHz ?? src.toadaMeta?.referencePitchHz ?? 440))));
   const diapasonLabel = referencePitchHz !== 440 ? `La = ${referencePitchHz} Hz` : '';
 
-  const patterns: any[] = Array.isArray(src.patterns) ? src.patterns : [], patMap = new Map<string, any>(patterns.map((p) => [p.id, p]));
+  const patterns: any[] = Array.isArray(src.patterns) ? src.patterns : [];
+  const patMap = new Map<string, any>(patterns.map((p) => [p.id, p]));
+  const patIndexMap = new Map<string, number>(patterns.map((p, i) => [p.id, i]));
   const rawSlots: any[] = Array.isArray(src.slots) && src.slots.length > 0 ? src.slots : Array.isArray(src.arrangementSlots) && src.arrangementSlots.length > 0 ? src.arrangementSlots
     : patterns.map((p, i) => ({ slotId: `auto_${i}`, puxadorPatternId: p.role === 'puxador' ? p.id : null, coroPatternId: p.role === 'coro' ? p.id : null, advanceMeasures: p.measuresCount || 1 }));
 
   const measures: TwoStaffMeasure[] = [];
   let measNum = 1, pendingPuxTail: ScoreStepLike[] | null = null, pendingCorTail: ScoreStepLike[] | null = null;
 
-  for (const sl of rawSlots) {
+  for (let sIdx = 0; sIdx < rawSlots.length; sIdx++) {
+    const sl = rawSlots[sIdx];
     const puxPat = sl.puxadorPatternId ? patMap.get(sl.puxadorPatternId) : null, corPat = sl.coroPatternId ? patMap.get(sl.coroPatternId) : null;
     if (!puxPat && !corPat) {
       const pCount = Math.max(1, Number(sl.advanceMeasures || 1));
@@ -90,7 +100,8 @@ export function buildTwoStaffMeasures(projectOrPack: any, options: { clefMode?: 
       continue;
     }
 
-    const pPrep = preparePatternSteps(puxPat, shiftSt), cPrep = preparePatternSteps(corPat, shiftSt);
+    const pPrep = preparePatternSteps(puxPat, shiftSt, src, puxPat ? (patIndexMap.get(puxPat.id) ?? sIdx) : sIdx);
+    const cPrep = preparePatternSteps(corPat, shiftSt, src, corPat ? (patIndexMap.get(corPat.id) ?? sIdx) : sIdx);
     const hasPuxAna = Boolean(puxPat && puxPat.hasAnacrusis !== false && pPrep.ana.some(isAct)), hasCorAna = Boolean(corPat && corPat.hasAnacrusis !== false && cPrep.ana.some(isAct));
     if (hasPuxAna || hasCorAna) {
       if (measures.length === 0) {

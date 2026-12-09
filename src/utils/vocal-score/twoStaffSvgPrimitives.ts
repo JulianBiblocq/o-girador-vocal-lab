@@ -5,6 +5,13 @@
  */
 import type { ResolvedStaffClef } from './scoreTheoryHelper';
 import type { QuantizedNoteFigure } from './rhythmQuantizerToFigures';
+import { DEFAULT_LYRIC_FONT_SIZE, estimateLyricTextWidth, type PlacedScoreLyric } from './twoStaffLayoutHelper';
+
+export interface MeasureRenderLayoutOptions {
+  xByDiv?: Map<number, number> | null;
+  lyricFontSize?: number;
+  measureIdx?: number;
+}
 
 export const escXml = (s: unknown): string => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const SHARP_STAFF_POS = [8, 5, 9, 6, 3, 7, 4], FLAT_STAFF_POS = [4, 7, 3, 6, 2, 5, 1];
@@ -30,16 +37,25 @@ export function renderClefKeyTimeSvg(
   return { svg: out, widthUsed: x - xStart + 4 };
 }
 
-export function renderMeasureFiguresSvg(
-  figs: QuantizedNoteFigure[], x0: number, w: number, staffTopY: number, ls: number, totalDiv12: number
-): string {
+export function renderMeasureFiguresDetailed(
+  figs: QuantizedNoteFigure[], x0: number, w: number, staffTopY: number, ls: number, totalDiv12: number, layoutOpts: MeasureRenderLayoutOptions = {}
+): { svg: string; placedLyrics: PlacedScoreLyric[] } {
   let out = '';
   const padL = 10, usableW = Math.max(24, w - 18);
+  const xByDiv = layoutOpts.xByDiv || null;
+  const lyricFontSize = layoutOpts.lyricFontSize || DEFAULT_LYRIC_FONT_SIZE;
+  const measureIdx = layoutOpts.measureIdx ?? 0;
+  const lyricY = staffTopY + 4 * ls + 18;
   let curDiv = 0;
   const coords: Array<{ x: number; y: number; stemUp: boolean; stemX: number; stemTipY: number; fig: QuantizedNoteFigure }> = [];
+  const placedLyrics: PlacedScoreLyric[] = [];
 
   for (const fig of figs) {
-    const fx = fig.isWholeMeasureRest ? x0 + w / 2 : x0 + padL + (curDiv / Math.max(12, totalDiv12)) * usableW;
+    const fx = fig.isWholeMeasureRest
+      ? x0 + w / 2
+      : (xByDiv && xByDiv.has(curDiv)
+          ? xByDiv.get(curDiv)!
+          : x0 + padL + (curDiv / Math.max(12, totalDiv12)) * usableW);
     curDiv += fig.divisions12;
 
     if (fig.isRest) {
@@ -71,8 +87,19 @@ export function renderMeasureFiguresSvg(
     if (fig.figureType !== 'whole') out += `<line x1="${stemX}" y1="${ny}" x2="${stemX}" y2="${stemTipY}" stroke="#000" stroke-width="1.2"/>`;
     coords.push({ x: fx, y: ny, stemUp, stemX, stemTipY, fig });
 
-    if (fig.displayLyric) {
-      out += `<text x="${fx}" y="${staffTopY + 4 * ls + 18}" text-anchor="middle" font-family="Arial,sans-serif" font-size="8.6" font-weight="700" fill="#000">${escXml(fig.displayLyric)}</text>`;
+    if (fig.lyricText) {
+      const textWidth = estimateLyricTextWidth(fig.lyricText, lyricFontSize);
+      const syllabic = fig.syllabic || 'single';
+      out += `<text x="${fx.toFixed(1)}" y="${lyricY}" text-anchor="middle" font-family="Arial,sans-serif" font-size="${lyricFontSize}" font-weight="700" fill="#000" data-syllabic="${syllabic}">${escXml(fig.lyricText)}</text>`;
+      placedLyrics.push({ x: fx, textWidth, syllabic, lyricText: fig.lyricText, measureIdx, rightBarX: x0 + w });
+    } else if (fig.isMelisma) {
+      const prevLyr = placedLyrics[placedLyrics.length - 1];
+      if (!prevLyr || prevLyr.syllabic === 'end' || prevLyr.syllabic === 'single') {
+        const xStartExt = prevLyr ? prevLyr.x + prevLyr.textWidth / 2 + 2.5 : x0 + 4;
+        if (fx + 4 > xStartExt + 2) {
+          out += `<line x1="${xStartExt.toFixed(1)}" y1="${lyricY + 1}" x2="${(fx + 4).toFixed(1)}" y2="${lyricY + 1}" stroke="#000" stroke-width="0.95"/>`;
+        }
+      }
     }
   }
 
@@ -114,7 +141,13 @@ export function renderMeasureFiguresSvg(
       out += `<text x="${(c.x + endT.x) / 2}" y="${ty - 1.5}" text-anchor="middle" font-family="monospace" font-size="8" font-weight="900" fill="#000">3</text>`;
     }
   }
-  return out;
+  return { svg: out, placedLyrics };
+}
+
+export function renderMeasureFiguresSvg(
+  figs: QuantizedNoteFigure[], x0: number, w: number, staffTopY: number, ls: number, totalDiv12: number, layoutOpts: MeasureRenderLayoutOptions = {}
+): string {
+  return renderMeasureFiguresDetailed(figs, x0, w, staffTopY, ls, totalDiv12, layoutOpts).svg;
 }
 
 export function wrapA4PortraitScoreDocument(innerPagesHtml: string, title = 'Partition — O Girador'): string {

@@ -14,6 +14,7 @@ export interface QuantizedNoteFigure {
   beatIndex: number; beamGroupId: number | null; tuplet?: { actual: 3; normal: 2; start: boolean; stop: boolean };
   tieStart: boolean; tieStop: boolean; slurStart: boolean; slurStop: boolean;
   pitch?: SpelledPitch; isRhythmOnly?: boolean; lyricText?: string; displayLyric?: string; syllabic?: LyricSyllabic;
+  isMelisma?: boolean; hasMelismaExtend?: boolean;
 }
 
 const BINARY_TABLE: Array<{ steps: number; type: NoteFigureType; dotted: boolean; div12: number; validStart: (s: number) => boolean }> = [
@@ -56,16 +57,26 @@ export function quantizeMeasureStepsToFigures(
   const figures: QuantizedNoteFigure[] = [];
   let wordOpen = false, stepCursor = 0;
 
-  const attachLyricAndSlur = (fig: QuantizedNoteFigure, rawSyl: string, isMelismaStep: boolean) => {
-    const trimmed = String(rawSyl || '').trim().replace(/───/g, '');
+  const attachLyricAndSlur = (fig: QuantizedNoteFigure, stepObj?: ScoreStepLike) => {
+    const rawSyl = stepObj?.syllable || '';
+    const isMelismaStep = Boolean(stepObj?.isMelisma);
+    const trimmed = String(rawSyl).trim().replace(/───/g, '');
     if (isMelismaStep || trimmed === '_') {
       for (let p = figures.length - 1; p >= 0; p--) if (!figures[p].isRest) { figures[p].slurStart = true; fig.slurStop = true; break; }
-      fig.displayLyric = '_'; return;
+      for (let p = figures.length - 1; p >= 0; p--) if (figures[p].lyricText) { figures[p].hasMelismaExtend = true; break; }
+      fig.isMelisma = true;
+      return;
     }
     if (!trimmed || trimmed === '0' || trimmed === '𝄽') return;
-    const endsWithHyphen = trimmed.endsWith('-') && trimmed.length > 1, cleanText = endsWithHyphen ? trimmed.slice(0, -1) : trimmed;
-    fig.syllabic = wordOpen ? (endsWithHyphen ? 'middle' : 'end') : (endsWithHyphen ? 'begin' : 'single');
-    wordOpen = endsWithHyphen; fig.lyricText = cleanText; fig.displayLyric = endsWithHyphen ? `${cleanText} -` : cleanText;
+    const endsWithHyphen = trimmed.endsWith('-') && trimmed.length > 1;
+    const cleanText = (endsWithHyphen ? trimmed.slice(0, -1) : trimmed).replace(/^-+/, '').trim();
+    if (!cleanText) return;
+    const resolvedSyllabic: LyricSyllabic = stepObj?.syllabic || (wordOpen ? (endsWithHyphen ? 'middle' : 'end') : (endsWithHyphen ? 'begin' : 'single'));
+    wordOpen = resolvedSyllabic === 'begin' || resolvedSyllabic === 'middle';
+    fig.syllabic = resolvedSyllabic;
+    fig.lyricText = cleanText;
+    fig.displayLyric = cleanText;
+    if (stepObj?.hasMelismaExtend) fig.hasMelismaExtend = true;
   };
 
   while (stepCursor < totalSteps) {
@@ -76,7 +87,7 @@ export function quantizeMeasureStepsToFigures(
         const act = Boolean(st && st.active && st.syllable !== '0' && st.syllable !== '𝄽'), isTieCont = Boolean(act && (st.isTie || st.note === '───'));
         if (isTieCont && figures.length > 0 && !figures[figures.length - 1].isRest) figures[figures.length - 1].tieStart = true;
         const fig: QuantizedNoteFigure = { isRest: !act, figureType: 'eighth', dotted: false, divisions12: 4, beatIndex: beatIdx, beamGroupId: act ? beatIdx * 10 + 1 : null, tuplet: { actual: 3, normal: 2, start: tIdx === 0, stop: tIdx === 2 }, tieStart: false, tieStop: isTieCont, slurStart: false, slurStop: false, pitch: act ? spellMidiPitch(st.midiNumber || 60, fifths, clef) : undefined, isRhythmOnly };
-        if (act && !isTieCont) attachLyricAndSlur(fig, st.syllable || '', Boolean(st.isMelisma));
+        if (act && !isTieCont) attachLyricAndSlur(fig, st);
         figures.push(fig);
       });
       stepCursor += 4; continue;
@@ -102,7 +113,7 @@ export function quantizeMeasureStepsToFigures(
       if (incomingTie && figures.length > 0 && !figures[figures.length - 1].isRest) figures[figures.length - 1].tieStart = true;
       parts.forEach((p, pIdx) => {
         const bId = Math.floor(p.step / 4), fig: QuantizedNoteFigure = { isRest: false, figureType: p.type, dotted: p.dotted, divisions12: p.div12, beatIndex: bId, beamGroupId: p.type === 'eighth' || p.type === '16th' ? bId : null, tieStart: pIdx < parts.length - 1, tieStop: pIdx > 0 || incomingTie, slurStart: false, slurStop: false, pitch: sp, isRhythmOnly };
-        if (pIdx === 0 && !incomingTie) attachLyricAndSlur(fig, head.syllable || '', Boolean(head.isMelisma));
+        if (pIdx === 0 && !incomingTie) attachLyricAndSlur(fig, head);
         figures.push(fig);
       });
     }

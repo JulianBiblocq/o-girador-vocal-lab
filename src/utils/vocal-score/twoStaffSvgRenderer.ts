@@ -6,12 +6,23 @@
 import { buildTwoStaffMeasures, type TwoStaffScoreModel, type TwoStaffMeasure } from './stepsToTwoStaffMeasures';
 import { quantizeMeasureStepsToFigures } from './rhythmQuantizerToFigures';
 import type { ClefModeOption } from './scoreTheoryHelper';
-import { escXml, renderClefKeyTimeSvg, renderMeasureFiguresSvg, wrapA4PortraitScoreDocument } from './twoStaffSvgPrimitives';
+import { escXml, renderClefKeyTimeSvg, renderMeasureFiguresDetailed, wrapA4PortraitScoreDocument } from './twoStaffSvgPrimitives';
+import {
+  MEASURES_PER_SYSTEM,
+  computeMeasureTimeSlotXMap,
+  computeSystemMeasureWidths,
+  renderSystemChoralHyphensSvg,
+  type PlacedScoreLyric,
+} from './twoStaffLayoutHelper';
+
+export { MEASURES_PER_SYSTEM };
 
 export interface TwoStaffSvgRenderResult {
   model: TwoStaffScoreModel;
   svgPages: string[];
   fullHtml: string;
+  measuresPerSystem: number;
+  systems: TwoStaffMeasure[][];
 }
 
 function drawFiveStaffLines(x0: number, x1: number, topY: number, ls: number): string {
@@ -28,7 +39,7 @@ export function renderTwoStaffScoreSvgPages(
   options: { clefMode?: ClefModeOption; measuresPerSystem?: number; systemsPerPage?: number } = {}
 ): TwoStaffSvgRenderResult {
   const model = buildTwoStaffMeasures(projectOrPack, { clefMode: options.clefMode || 'auto' });
-  const measPerSys = options.measuresPerSystem || 3;
+  const measPerSys = options.measuresPerSystem || MEASURES_PER_SYSTEM;
   const sysPerPage = options.systemsPerPage || 4;
   const W = 794, H = 1123, leftM = 54, rightM = W - 26, ls = 6.5;
 
@@ -82,16 +93,22 @@ export function renderTwoStaffScoreSvgPages(
 
       const contentX0 = leftM + Math.max(puxHead.widthUsed, corHead.widthUsed);
       const availW = rightM - contentX0;
-      const weights = sysMeasures.map((m) => (m.isPickup ? Math.max(0.45, m.beatsCount / model.beatsPerMeasure) : 1));
-      const weightSum = weights.reduce((a, b) => a + b, 0) || 1;
-
+      const sysEntries = sysMeasures.map((meas) => ({
+        meas,
+        puxFigs: quantizeMeasureStepsToFigures(meas.puxSteps, meas.beatsCount, model.keySig.fifths, model.puxClef, Boolean(meas.puxRhythmOnly)),
+        corFigs: quantizeMeasureStepsToFigures(meas.corSteps, meas.beatsCount, model.keySig.fifths, model.corClef, Boolean(meas.corRhythmOnly)),
+      }));
+      const widths = computeSystemMeasureWidths(sysEntries, availW);
+      const puxPlacedAll: PlacedScoreLyric[] = [];
+      const corPlacedAll: PlacedScoreLyric[] = [];
       let mx = contentX0;
-      sysMeasures.forEach((meas, mIdx) => {
-        const mw = (weights[mIdx] / weightSum) * availW;
+      let sysFontSize = 8.6;
+
+      sysEntries.forEach(({ meas, puxFigs, corFigs }, mIdx) => {
+        const mw = widths[mIdx];
         const mLabel = meas.isPickup ? 'Ana.' : `M${meas.measureNumber}`;
         svg += `<text x="${mx + 3}" y="${puxTopY - 8}" font-family="monospace" font-size="8.5" font-weight="700" fill="#000">${mLabel}${meas.isUnison ? ' (Unisson)' : ''}</text>`;
 
-        // Accords au-dessus de la portée supérieure (Puxador)
         for (const ch of meas.chords) {
           const cx = mx + 10 + ((ch.beat - 1) / Math.max(1, meas.beatsCount)) * (mw - 18);
           svg += `<text x="${cx}" y="${puxTopY - 19}" font-family="monospace" font-size="10" font-weight="900" fill="#000">${escXml(ch.symbol)}</text>`;
@@ -101,11 +118,14 @@ export function renderTwoStaffScoreSvgPages(
           svg += `<text x="${mx + mw / 2}" y="${(puxTopY + 4 * ls + corTopY) / 2 + 4}" text-anchor="middle" font-family="monospace" font-size="9.5" font-weight="900" fill="#000">[ ${escXml(meas.pauseLabel)} ]</text>`;
         }
 
-        const puxFigs = quantizeMeasureStepsToFigures(meas.puxSteps, meas.beatsCount, model.keySig.fifths, model.puxClef, Boolean(meas.puxRhythmOnly));
-        const corFigs = quantizeMeasureStepsToFigures(meas.corSteps, meas.beatsCount, model.keySig.fifths, model.corClef, Boolean(meas.corRhythmOnly));
         const div12 = meas.beatsCount * 12;
-        svg += renderMeasureFiguresSvg(puxFigs, mx, mw, puxTopY, ls, div12);
-        svg += renderMeasureFiguresSvg(corFigs, mx, mw, corTopY, ls, div12);
+        const { xByDiv, lyricFontSize } = computeMeasureTimeSlotXMap(puxFigs, corFigs, mx, mw, div12);
+        sysFontSize = Math.min(sysFontSize, lyricFontSize);
+        const puxRendered = renderMeasureFiguresDetailed(puxFigs, mx, mw, puxTopY, ls, div12, { xByDiv, lyricFontSize, measureIdx: mIdx });
+        const corRendered = renderMeasureFiguresDetailed(corFigs, mx, mw, corTopY, ls, div12, { xByDiv, lyricFontSize, measureIdx: mIdx });
+        svg += puxRendered.svg + corRendered.svg;
+        puxPlacedAll.push(...puxRendered.placedLyrics);
+        corPlacedAll.push(...corRendered.placedLyrics);
 
         const barX = mx + mw;
         const isFinalMeas = pIdx === totalPages - 1 && sLocalIdx === pageSystems.length - 1 && mIdx === sysMeasures.length - 1;
@@ -113,6 +133,8 @@ export function renderTwoStaffScoreSvgPages(
         if (isFinalMeas) svg += `<line x1="${barX - 4}" y1="${puxTopY}" x2="${barX - 4}" y2="${corBottomY}" stroke="#000" stroke-width="1"/>`;
         mx = barX;
       });
+      svg += renderSystemChoralHyphensSvg(puxPlacedAll, puxTopY + 4 * ls + 18, sysFontSize);
+      svg += renderSystemChoralHyphensSvg(corPlacedAll, corTopY + 4 * ls + 18, sysFontSize);
     });
 
     svg += `</svg>`;
@@ -120,5 +142,5 @@ export function renderTwoStaffScoreSvgPages(
   }
 
   const innerHtml = svgPages.map((s) => `<div class="vocal-score-portrait-page">${s}</div>`).join('\n');
-  return { model, svgPages, fullHtml: wrapA4PortraitScoreDocument(innerHtml, `${model.title} — Partition 2 Portées`) };
+  return { model, svgPages, fullHtml: wrapA4PortraitScoreDocument(innerHtml, `${model.title} — Partition 2 Portées`), measuresPerSystem: measPerSys, systems };
 }
