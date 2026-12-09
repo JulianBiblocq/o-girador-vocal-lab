@@ -21,14 +21,14 @@ export const HeaderUndoRedoButtons: React.FC = () => {
   const redoTitle = redoCount > 0 ? t('redoWithSteps', { count: redoCount }) : t('redo');
 
   return (
-    <div className="h-8 cordel-card-sm inline-flex items-center overflow-hidden font-mono text-xs select-none">
+    <div className="h-8 cordel-card-sm inline-flex items-center overflow-hidden font-mono text-xs select-none shrink-0">
       <button
         type="button"
         onClick={undo}
         disabled={!undoEnabled}
         title={undoTitle}
         aria-label={undoTitle}
-        className={`h-full px-2 inline-flex items-center justify-center gap-1 border-r border-[var(--cordel-border-sub)] transition-colors ${
+        className={`h-full px-1.5 inline-flex items-center justify-center gap-1 border-r border-[var(--cordel-border-sub)] transition-colors ${
           undoEnabled ? 'text-theme-ink hover:bg-white/10 cursor-pointer' : 'opacity-40 cursor-not-allowed'
         }`}
       >
@@ -41,7 +41,7 @@ export const HeaderUndoRedoButtons: React.FC = () => {
         disabled={!redoEnabled}
         title={redoTitle}
         aria-label={redoTitle}
-        className={`h-full px-2 inline-flex items-center justify-center gap-1 transition-colors ${
+        className={`h-full px-1.5 inline-flex items-center justify-center gap-1 transition-colors ${
           redoEnabled ? 'text-theme-ink hover:bg-white/10 cursor-pointer' : 'opacity-40 cursor-not-allowed'
         }`}
       >

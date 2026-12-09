@@ -89,7 +89,7 @@ export const ToadaLibraryDropdown: React.FC<Props> = ({ onOpenOrganizador, group
       <button
         type="button"
         onClick={() => { setIsOpen((prev) => { if (!prev) refreshList(); return !prev; }); }}
-        className="h-8 px-2.5 cordel-card-sm text-xs font-mono font-bold flex items-center gap-1.5 hover:opacity-90 text-theme-ink transition-colors cursor-pointer max-w-[210px]"
+        className="h-8 px-2 cordel-card-sm text-xs font-mono font-bold flex items-center gap-1 hover:opacity-90 text-theme-ink transition-colors cursor-pointer max-w-[135px] xl:max-w-[155px] 2xl:max-w-[205px]"
         title={`Toadas — ${project.title || 'Sans titre'}`}
       >
         <FolderKanban className="w-3.5 h-3.5 text-[var(--cordel-accent-text)] shrink-0" />

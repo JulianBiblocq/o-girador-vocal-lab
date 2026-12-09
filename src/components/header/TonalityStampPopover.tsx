@@ -96,9 +96,9 @@ export const TonalityStampPopover: React.FC = () => {
 
   return (
     <div className="relative inline-flex items-center" ref={popRef}>
-      <button type="button" onClick={() => setIsOpen((p) => !p)} title={t('stampTonalityTitle')} className="h-8 px-2.5 cordel-card-sm text-xs font-mono font-bold inline-flex items-center gap-1.5 hover:border-amber-500/70 transition-colors cursor-pointer">
+      <button type="button" onClick={() => setIsOpen((p) => !p)} title={t('stampTonalityTitle')} className="h-8 px-2 cordel-card-sm text-xs font-mono font-bold inline-flex items-center gap-1 whitespace-nowrap hover:border-amber-500/70 transition-colors cursor-pointer">
         <Music2 className="w-3.5 h-3.5 text-[#9a3412] dark:text-amber-300 shrink-0" />
-        <span className="text-theme-ink font-black truncate max-w-[165px]">{stampText}</span>
+        <span className="text-theme-ink font-black truncate max-w-[115px] 2xl:max-w-[160px]">{stampText}</span>
         {isSeqDriven && <Lock className="w-3 h-3 text-[#9a3412] dark:text-amber-300 shrink-0" />}
         {pitchHz !== DEFAULT_REFERENCE_PITCH_HZ && <span className="text-[10px] text-[#0f766e] dark:text-teal-300 font-bold">{pitchHz}Hz</span>}
         <ChevronDown className="w-3 h-3 opacity-60 shrink-0" />

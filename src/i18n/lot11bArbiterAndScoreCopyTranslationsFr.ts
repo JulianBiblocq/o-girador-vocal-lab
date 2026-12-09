@@ -13,6 +13,7 @@ export const lot11bArbiterAndScoreCopyTranslationsFr: Lot11bArbiterAndScoreCopyT
   voiceVsScoreRetouchBtn: 'Retoucher aussi la voix (TD-PSOLA)',
   voiceVsScoreRetouchTitle: 'Active la correction acoustique TD-PSOLA de la voix vers les briques MIDI selon le dosage en %.',
   voiceVsScoreNaturalBadge: '0 % TD-PSOLA',
+  voiceVsScoreAllValidatedBadge: '0 doute — Toutes les notes de la phrase sont validées',
   voiceVsScorePullLabel: 'Retouche :',
   quickListenVoiceBtn: 'Voix',
   quickListenDuoBtn: 'Voix + Guide MIDI',

@@ -98,7 +98,7 @@ export const SyncAndExportDropdown: React.FC<Props> = ({
 
   return (
     <div className="relative inline-flex items-center" ref={dropdownRef}>
-      <button type="button" disabled={isBusy} onClick={() => setIsOpen((p) => !p)} className={`h-8 px-2.5 cordel-card-sm text-xs font-mono font-bold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60 ${isOk ? CORDEL_SUCCESS_BTN_CLASS : 'bg-theme-wood hover:bg-theme-wood/90 text-[var(--cordel-on-primary)]'}`}>
+      <button type="button" disabled={isBusy} onClick={() => setIsOpen((p) => !p)} className={`h-8 px-2 cordel-card-sm text-xs font-mono font-bold flex items-center gap-1 whitespace-nowrap transition-colors cursor-pointer disabled:opacity-60 ${isOk ? CORDEL_SUCCESS_BTN_CLASS : 'bg-theme-wood hover:bg-theme-wood/90 text-[var(--cordel-on-primary)]'}`}>
         {isBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : isOk ? <Check className="w-3.5 h-3.5" /> : <Save className="w-3.5 h-3.5" />}
         <span>{label}</span><ChevronDown className="w-3 h-3 opacity-80" />
       </button>

@@ -5,7 +5,13 @@
 import React, { useState } from 'react';
 import type { VocalPatternItem, VocalRole } from '../../types/toadaProject.types';
 import { useLanguage } from '../../i18n/LanguageContext';
+import {
+  resolveAnacrusisBadgeText,
+  resolvePatternRecordedDurationSec,
+} from '../../utils/phraseProgressHelper';
 import { Trash2, ArrowLeftRight, X } from 'lucide-react';
+
+export { resolveAnacrusisBadgeText, resolvePatternRecordedDurationSec };
 
 interface PatternCardItemProps {
   pat: VocalPatternItem; isActive: boolean; isSelected?: boolean; sourcePatternName?: string | null;
@@ -13,28 +19,6 @@ interface PatternCardItemProps {
   onSelect: () => void; onToggleSelect?: () => void; onRename: (newName: string) => void;
   onDelete: () => void; onMirrorToRole: (targetRole: VocalRole) => void;
   onDuplicateVariation?: () => void; onUnlink: () => void; canDelete: boolean; isManualStructureEdit?: boolean;
-}
-
-export function resolveAnacrusisBadgeText(pat: VocalPatternItem): string | null {
-  if (pat.hasAnacrusis === false) return null;
-  const anaAnchors = (pat.timeAnchors || []).filter(
-    (a) => a.measureOffset === 0 && !a.isRest && !a.isInitialRest && a.beat >= 1 && a.beat <= 4
-  );
-  if (anaAnchors.length > 0) return `+Ana T${Math.min(...anaAnchors.map((a) => a.beat))}`;
-  if (typeof pat.anacrusisBeats === 'number' && pat.anacrusisBeats > 0 && pat.anacrusisBeats < 4) {
-    return `+Ana T${4 + 1 - pat.anacrusisBeats}`;
-  }
-  return '+Ana';
-}
-
-export function resolvePatternRecordedDurationSec(pat: VocalPatternItem): number {
-  const varRec = pat.variants?.[pat.activeVariantKey]?.recordingResult;
-  const rec = pat.recordingResult?.pcm?.length ? pat.recordingResult : varRec;
-  const pcmLen = rec?.pcm?.length || pat.rawAudioSamples?.length || 0;
-  const sr = rec?.sampleRate || 44100;
-  if (pcmLen <= 0) return 0;
-  if (pat.trimEndSec > pat.trimStartSec && pat.trimEndSec <= pcmLen / sr + 0.5) return Math.max(0.1, pat.trimEndSec - pat.trimStartSec);
-  return Math.max(0.1, pcmLen / sr);
 }
 
 export const PatternCardItem: React.FC<PatternCardItemProps> = ({

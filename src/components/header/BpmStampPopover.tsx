@@ -87,7 +87,7 @@ export const BpmStampPopover: React.FC = () => {
         type="button"
         onClick={() => setIsOpen((prev) => !prev)}
         title={stampTitle}
-        className="h-8 px-2.5 cordel-card-sm text-xs font-mono font-bold inline-flex items-center gap-1.5 hover:border-amber-500/70 transition-colors cursor-pointer"
+        className="h-8 px-2 cordel-card-sm text-xs font-mono font-bold inline-flex items-center gap-1 whitespace-nowrap hover:border-amber-500/70 transition-colors cursor-pointer"
       >
         <Drum className="w-3.5 h-3.5 text-[#9a3412] dark:text-amber-300 shrink-0" />
         <span className="text-theme-ink font-black">{bpm} BPM{hasBlockBpm ? ` • ${isBr ? 'bloco' : 'bloc'}` : ''}</span>

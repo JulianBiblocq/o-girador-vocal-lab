@@ -11,7 +11,7 @@ export const BrandHeaderLogo: React.FC = () => {
 
   return (
     <div
-      className="inline-flex items-center gap-2 select-none cursor-default shrink-0 leading-none"
+      className="inline-flex items-center gap-1.5 select-none cursor-default shrink-0 leading-none"
       title={`O Girador — Cantador (${subtitle})`}
     >
       <span className="font-cactus text-[var(--cordel-text)] text-base sm:text-lg tracking-wider uppercase leading-none font-bold">

@@ -7,7 +7,12 @@ import React from 'react';
 import { ChevronLeft, ChevronRight, Repeat } from 'lucide-react';
 import { useToadaProject } from '../../context/ToadaProjectContext';
 import { useLanguage } from '../../i18n/LanguageContext';
-import { getPatternTwinRepeatCount, isTwinBannerDismissed, setTwinBannerDismissed } from '../common/TwinPatternsManagerBar';
+import {
+  countDistinctRecordedTwinTakes,
+  getPatternTwinRepeatCount,
+  isTwinBannerDismissed,
+  setTwinBannerDismissed,
+} from '../common/TwinPatternsManagerBar';
 
 interface AFitaFrameProps {
   title: string;
@@ -43,6 +48,7 @@ export const AFitaFrame: React.FC<AFitaFrameProps> = ({
   const curIdx = Math.max(0, project.patterns.findIndex((p) => p.id === activePattern.id));
   const total = project.patterns.length;
   const repeatCount = getPatternTwinRepeatCount(project, activePattern.id);
+  const distinctTakesCount = countDistinctRecordedTwinTakes(project, activePattern.id);
   const measureSuffix = isBr ? 'C' : 'M';
   const isPux = activePattern.role === 'puxador';
 
@@ -90,16 +96,25 @@ export const AFitaFrame: React.FC<AFitaFrameProps> = ({
             <button type="button" onClick={() => stepPattern(1)} disabled={total <= 1} title={t('fitaNextPhrase')} className="p-1 cordel-card-sm rounded cursor-pointer disabled:opacity-40">
               <ChevronRight className="w-3.5 h-3.5" />
             </button>
-            {repeatCount > 1 && (
+            {repeatCount > 1 && distinctTakesCount >= 2 && (
               <button
                 type="button"
-                onClick={() => setTwinBannerDismissed(project, activePattern, !isTwinBannerDismissed(activePattern))}
+                onClick={() => setTwinBannerDismissed(project, activePattern, !isTwinBannerDismissed(activePattern, project.id))}
                 className="px-2 py-0.5 cordel-card-sm rounded text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer hover:border-amber-500/70"
                 title={isBr ? 'Gerir tomadas gêmeas' : 'Gérer les prises jumelles'}
               >
                 <Repeat className="w-3 h-3 text-amber-600 dark:text-amber-400" />
                 <span>{isBr ? `Gêmeos (${repeatCount})` : `Jumeaux (${repeatCount})`}</span>
               </button>
+            )}
+            {repeatCount > 1 && distinctTakesCount < 2 && (
+              <span
+                className="px-2 py-0.5 cordel-card-sm rounded text-[10.5px] font-bold inline-flex items-center gap-1 opacity-85"
+                title={isBr ? 'Frase repetida na frise do canto' : 'Phrase répétée dans la frise du chant'}
+              >
+                <Repeat className="w-3 h-3 text-amber-600 dark:text-amber-400" />
+                <span>{isBr ? `Gêmeos (${repeatCount})` : `Jumeaux (${repeatCount})`}</span>
+              </span>
             )}
           </div>
         )}

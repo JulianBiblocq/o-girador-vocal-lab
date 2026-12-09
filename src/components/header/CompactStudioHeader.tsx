@@ -3,7 +3,7 @@
  * En-tête compact 1 ligne Studio (3 poinçons + Sync) et En-tête Dédié Élève épuré (< 125 lignes).
  */
 import React, { useState } from 'react';
-import { Sun, Moon, Headphones, ArrowLeft, BookOpen, Compass } from 'lucide-react';
+import { Sun, Moon, Headphones, ArrowLeft, BookOpen } from 'lucide-react';
 import { useToadaProject } from '../../context/ToadaProjectContext';
 import { useOrganizadorAuth } from '../../hooks/useOrganizadorAuth';
 import { useOrganizadorDeepLink } from '../../hooks/useOrganizadorDeepLink';
@@ -50,32 +50,23 @@ export const CompactStudioHeader: React.FC<Props> = ({
   const lexCount = project.toadaMeta?.notesLexique?.length || 0;
 
   return (
-    <header className="relative z-40 w-full cordel-card px-4 py-2 flex flex-wrap items-center justify-between gap-2">
-      <div className="flex items-center gap-2.5 flex-wrap">
+    <header className="relative z-40 w-full cordel-card px-4 py-1.5 flex flex-wrap xl:flex-nowrap items-center justify-between gap-1.5 xl:gap-2">
+      <div className="flex items-center gap-1.5 xl:gap-2 flex-wrap xl:flex-nowrap min-w-0 shrink">
         <BrandHeaderLogo />
         <ToadaLibraryDropdown onOpenOrganizador={() => setIsOrganizadorOpen(true)} groupName={groupId || undefined} />
       </div>
 
       {!isEleve && (
-        <div className="flex items-center gap-1.5 flex-wrap">
+        <div className="flex items-center gap-1 xl:gap-1.5 flex-wrap xl:flex-nowrap min-w-0">
           <HeaderUndoRedoButtons />
           <BpmStampPopover />
           <TonalityStampPopover />
           <HardwareStampPopover />
           <PuxadorProfileStampPopover />
-          <button
-            type="button"
-            onClick={() => useVocalTransportStore.getState().setDictationModalOpen(true)}
-            title={t('dialOpenDictationTitle')}
-            className="h-8 px-2.5 cordel-card-sm text-xs font-mono font-bold inline-flex items-center gap-1.5 cursor-pointer hover:border-amber-500/60"
-          >
-            <Compass className="w-3.5 h-3.5 text-[#9a3412] dark:text-amber-300" />
-            <span className="hidden lg:inline">{t('dialOpenDictationBtn')}</span>
-          </button>
         </div>
       )}
 
-      <div className="flex items-center gap-1.5 flex-wrap">
+      <div className="flex items-center gap-1 xl:gap-1.5 flex-wrap xl:flex-nowrap shrink-0">
         {isEleve ? (
           <>
             {lexCount > 0 && (
@@ -110,12 +101,12 @@ export const CompactStudioHeader: React.FC<Props> = ({
 
         <PwaInstallButton isInstalled={isInstalled} onInstall={onTriggerInstall} />
 
-        <div className="h-8 cordel-card-sm inline-flex items-center p-0.5 text-[11px] font-mono select-none">
-          <button type="button" onClick={() => setLocale('fr')} className={`h-full px-2 font-bold flex items-center justify-center cursor-pointer rounded ${locale === 'fr' ? 'bg-theme-wood text-[var(--cordel-on-primary)]' : 'opacity-65 hover:opacity-100'}`}>FR</button>
-          <button type="button" onClick={() => setLocale('br')} className={`h-full px-2 font-bold flex items-center justify-center cursor-pointer rounded ${locale === 'br' ? 'bg-theme-wood text-[var(--cordel-on-primary)]' : 'opacity-65 hover:opacity-100'}`}>BR</button>
+        <div className="h-8 cordel-card-sm inline-flex items-center p-0.5 text-[11px] font-mono select-none shrink-0">
+          <button type="button" onClick={() => setLocale('fr')} className={`h-full px-1.5 font-bold flex items-center justify-center cursor-pointer rounded ${locale === 'fr' ? 'bg-theme-wood text-[var(--cordel-on-primary)]' : 'opacity-65 hover:opacity-100'}`}>FR</button>
+          <button type="button" onClick={() => setLocale('br')} className={`h-full px-1.5 font-bold flex items-center justify-center cursor-pointer rounded ${locale === 'br' ? 'bg-theme-wood text-[var(--cordel-on-primary)]' : 'opacity-65 hover:opacity-100'}`}>BR</button>
         </div>
 
-        <button type="button" onClick={onToggleTheme} className="h-8 w-8 cordel-card-sm inline-flex items-center justify-center cursor-pointer" title={t('themeToggle')}>
+        <button type="button" onClick={onToggleTheme} className="h-8 w-8 cordel-card-sm inline-flex items-center justify-center cursor-pointer shrink-0" title={t('themeToggle')}>
           {theme === 'dark' ? <Sun className="w-3.5 h-3.5 text-theme-accent" /> : <Moon className="w-3.5 h-3.5 text-theme-accent" />}
         </button>
 

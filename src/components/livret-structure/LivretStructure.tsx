@@ -92,25 +92,28 @@ export const LivretStructure: React.FC = () => {
         <ToadaConductorStrip outputDeviceId={selectedOutputDeviceId} isManualStructureEdit={isManualStructureEdit} onRequestManualEdit={ensureManualEdit} frameless />
       </AFitaFrame>
 
-      <PhraseProgressDashboard />
-
-      <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-        <div className="lg:col-span-6 h-full"><PatternLibraryBar isManualStructureEdit={isManualStructureEdit} /></div>
-        <div className="lg:col-span-6 h-full">
+      <PhraseProgressDashboard
+        selectedPhraseDetail={(
           <BlockMusicalSettingsCard
-            activePattern={activePattern} timeSignature={project.timeSignature || '4/4'} isManualStructureEdit={isManualStructureEdit}
-            onTimeSignatureChange={updateScopedTimeSignature} onMeasuresCountChange={updateScopedMeasuresCount}
+            activePattern={activePattern}
+            timeSignature={project.timeSignature || '4/4'}
+            isManualStructureEdit={isManualStructureEdit}
+            embedded
+            onRequestManualEdit={() => { void ensureManualEdit(); }}
+            onTimeSignatureChange={updateScopedTimeSignature}
+            onMeasuresCountChange={updateScopedMeasuresCount}
             onHasAnacrusisChange={updateScopedHasAnacrusis}
             onHasTailBeatChange={(has) => updatePattern(activePattern.id, { hasTailBeat: has, exitBeat: has ? 1 : undefined })}
             onLyricsChange={(lyrics) => updatePattern(activePattern.id, { assignedLyricsText: lyrics })}
           />
-        </div>
-      </div>
+        )}
+      />
 
       <TripleSyncSummaryPanel />
 
       <CordelAccordion title={t('drawerStructureToolsTitle')} defaultOpen={false}>
         <div className="flex flex-col gap-3 pt-2">
+          <PatternLibraryBar isManualStructureEdit={isManualStructureEdit} />
           {project.patterns.length > 1 && <PatternInjectionBar sourcePattern={activePattern} coroPatterns={coroPatterns} onInject={injectPatternIntoTarget} onCreateMirror={(srcId) => mirrorPatternToRole(srcId, 'coro')} defaultAudioChecked={true} />}
           <SequenciadorExportBar />
         </div>

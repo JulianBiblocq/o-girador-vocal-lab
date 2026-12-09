@@ -1,42 +1,38 @@
 /**
  * TwinPatternsManagerBar.tsx
  * Bandeau repliable de gestion des prises répétées / patterns jumeaux (Livrets 1, 3 et 4).
- * Se replie automatiquement après action ou clic sur [ ✕ ] et se rouvre via le bouton [ Jumeaux (N) ] de l'en-tête (< 135 lignes).
+ * Affiché uniquement lorsqu'il existe au moins 2 prises audio distinctes à départager (< 135 lignes).
  */
 import React, { useEffect, useRef, useState } from 'react';
-import { X } from 'lucide-react';
+import { ArrowRight, Play, Square, X } from 'lucide-react';
 import { useToadaProject } from '../../context/ToadaProjectContext';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { getSharedAudioContext, stopAllActiveAudioEngines } from '../../audio/sharedAudioContext';
 import {
   findTwinPatterns, findTwinSlotIndices, assignSingleBestTwinToAll,
-  assignTwinPairAB, copyMidiAndSyllablesToTwins, normalizePatternLyricKey,
+  assignTwinPairAB, copyMidiAndSyllablesToTwins,
 } from '../../utils/twinPatternsHelper';
+import {
+  countDistinctRecordedTwinTakes,
+  dismissedRepeatBannerPatternIds,
+  isTwinBannerDismissed,
+  setTwinBannerDismissed,
+  shouldShowTwinArbitrationBanner,
+} from '../../utils/twinBannerVisibility';
 import type { ToadaProject, VocalPatternItem } from '../../types/toadaProject.types';
 
-const TWIN_SESSION_KEY = 'ogirador_dismissed_twins_v1';
-export const dismissedRepeatBannerPatternIds = new Set<string>(
-  (() => { try { return JSON.parse(sessionStorage.getItem(TWIN_SESSION_KEY) || '[]'); } catch { return []; } })()
-);
+export {
+  countDistinctRecordedTwinTakes,
+  dismissedRepeatBannerPatternIds,
+  isTwinBannerDismissed,
+  setTwinBannerDismissed,
+  shouldShowTwinArbitrationBanner,
+};
 
 export function getPatternTwinRepeatCount(project: ToadaProject, patternId: string): number {
   const twins = findTwinPatterns(project, patternId);
   const slotIndices = findTwinSlotIndices(project, patternId);
   return Math.max(twins.length, slotIndices.length);
-}
-
-export function isTwinBannerDismissed(pat: VocalPatternItem): boolean {
-  const key = normalizePatternLyricKey(pat) || pat.id;
-  return dismissedRepeatBannerPatternIds.has(key) || dismissedRepeatBannerPatternIds.has(pat.id);
-}
-
-export function setTwinBannerDismissed(project: ToadaProject, pat: VocalPatternItem, dismissed: boolean): void {
-  const key = normalizePatternLyricKey(pat) || pat.id;
-  const twins = findTwinPatterns(project, pat.id);
-  if (dismissed) { dismissedRepeatBannerPatternIds.add(key); twins.forEach((tw) => dismissedRepeatBannerPatternIds.add(tw.id)); }
-  else { dismissedRepeatBannerPatternIds.delete(key); twins.forEach((tw) => dismissedRepeatBannerPatternIds.delete(tw.id)); }
-  try { sessionStorage.setItem(TWIN_SESSION_KEY, JSON.stringify([...dismissedRepeatBannerPatternIds])); } catch {}
-  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('twin-banner-changed'));
 }
 
 function getShortTag(pat: VocalPatternItem, fallbackIdx: number): string {
@@ -68,12 +64,12 @@ export const TwinPatternsManagerBar: React.FC = () => {
   }, []);
 
   if (!activePat) return null;
+  if (!shouldShowTwinArbitrationBanner({ project, pattern: activePat, dismissedKeys: dismissedRepeatBannerPatternIds })) {
+    return null;
+  }
 
   const twins = findTwinPatterns(project, activePat.id);
   const repeatCount = getPatternTwinRepeatCount(project, activePat.id);
-  if (twins.length <= 1 && repeatCount <= 1) return null;
-  if (isTwinBannerDismissed(activePat)) return null;
-
   const dismissGroup = () => setTwinBannerDismissed(project, activePat, true);
   const recordedTwins = twins.filter((p) => Boolean(p.recordingResult?.pcm?.length || p.rawAudioSamples?.length));
   const patA = recordedTwins[0] || twins[0];
@@ -114,23 +110,30 @@ export const TwinPatternsManagerBar: React.FC = () => {
           return (
             <div key={tw.id} className="inline-flex items-center rounded border border-[var(--cordel-border)] overflow-hidden">
               <button type="button" onClick={() => setActivePatternId(tw.id)} className={`px-1.5 py-0.5 font-bold cursor-pointer ${isCur ? 'bg-[var(--cordel-accent)] text-[var(--cordel-paper)]' : 'bg-[var(--cordel-bg)] text-[var(--cordel-text)]'}`}>{tr(`Prise ${tag}`, `Tomada ${tag}`)}</button>
-              {hasAudio && <button type="button" onClick={() => handlePreviewTake(tw)} className="px-1.5 py-0.5 bg-[var(--cordel-panel)] text-[var(--cordel-text)] hover:bg-[var(--cordel-wood)] hover:text-[var(--cordel-paper)] cursor-pointer border-l border-[var(--cordel-border)]">{playingId === tw.id ? '■' : `▶ Prise ${tag}`}</button>}
+              {hasAudio && (
+                <button type="button" onClick={() => handlePreviewTake(tw)} className="px-1.5 py-0.5 bg-[var(--cordel-panel)] text-[var(--cordel-text)] hover:bg-[var(--cordel-wood)] hover:text-[var(--cordel-paper)] cursor-pointer border-l border-[var(--cordel-border)] inline-flex items-center gap-1">
+                  {playingId === tw.id ? <Square className="w-2.5 h-2.5 fill-current" /> : <Play className="w-2.5 h-2.5 fill-current" />}
+                  {playingId !== tw.id && <span>{tr(`Prise ${tag}`, `Tomada ${tag}`)}</span>}
+                </button>
+              )}
             </div>
           );
         })}
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
-        <button type="button" onClick={() => { stopPreview(); loadProject(assignSingleBestTwinToAll(project, activePat.id)); dismissGroup(); fireToast(tr(`✓ Prise ${activeTag} assignée aux ${repeatCount} répétitions`, `✓ Tomada ${activeTag} atribuída às ${repeatCount} repetições`)); }} className="px-2 py-0.5 rounded border border-[var(--cordel-border)] bg-[var(--cordel-bg)] text-[var(--cordel-text)] hover:bg-[var(--cordel-wood)] hover:text-[var(--cordel-paper)] font-bold cursor-pointer">
+        <button type="button" onClick={() => { stopPreview(); dismissGroup(); loadProject(assignSingleBestTwinToAll(project, activePat.id)); fireToast(tr(`Prise ${activeTag} assignée aux ${repeatCount} répétitions`, `Tomada ${activeTag} atribuída às ${repeatCount} repetições`)); }} className="px-2 py-0.5 rounded border border-[var(--cordel-border)] bg-[var(--cordel-bg)] text-[var(--cordel-text)] hover:bg-[var(--cordel-wood)] hover:text-[var(--cordel-paper)] font-bold cursor-pointer">
           {tr(`Garder uniquement cette prise (${activeTag}) pour les ${repeatCount}`, `Manter apenas esta tomada (${activeTag}) para as ${repeatCount}`)}
         </button>
         {twins.length >= 2 && patA.id !== patB.id && (
-          <button type="button" onClick={() => { stopPreview(); loadProject(assignTwinPairAB(project, patA.id, patB.id)); dismissGroup(); fireToast(tr(`✓ Paire (${tagA} + ${tagB}) assignée sur les ${repeatCount} mesures`, `✓ Par (${tagA} + ${tagB}) atribuído nos ${repeatCount} compassos`)); }} className="px-2 py-0.5 rounded border border-[var(--cordel-border)] bg-[var(--cordel-bg)] text-[var(--cordel-text)] hover:bg-[var(--cordel-wood)] hover:text-[var(--cordel-paper)] font-bold cursor-pointer">
+          <button type="button" onClick={() => { stopPreview(); dismissGroup(); loadProject(assignTwinPairAB(project, patA.id, patB.id)); fireToast(tr(`Paire (${tagA} + ${tagB}) assignée sur les ${repeatCount} mesures`, `Par (${tagA} + ${tagB}) atribuído nos ${repeatCount} compassos`)); }} className="px-2 py-0.5 rounded border border-[var(--cordel-border)] bg-[var(--cordel-bg)] text-[var(--cordel-text)] hover:bg-[var(--cordel-wood)] hover:text-[var(--cordel-paper)] font-bold cursor-pointer">
             {tr(`Garder 2 prises (Paire ${tagA} + ${tagB}) et répéter sur la suite`, `Manter 2 tomadas (Par ${tagA} + ${tagB}) e repetir a seguir`)}
           </button>
         )}
         {twins.length > 1 && (
-          <button type="button" onClick={() => { loadProject(copyMidiAndSyllablesToTwins(project, activePat.id)); dismissGroup(); fireToast(tr('✓ Notes MIDI, rythme et syllabes copiés vers le pattern jumeau (Audio conservé)', '✓ Notas MIDI, ritmo e sílabas copiados para o padrão gêmeo (Áudio preservado)')); }} className="px-2 py-0.5 rounded border border-[var(--cordel-accent)] bg-[var(--cordel-accent)] text-[var(--cordel-paper)] font-bold cursor-pointer">
-            {tr(`Copier Notes & Syllabes ➔ Jumeaux (${twins.length - 1}) (garder leur Audio)`, `Copiar Notas & Sílabas ➔ Gêmeos (${twins.length - 1}) (manter Áudio)`)}
+          <button type="button" onClick={() => { dismissGroup(); loadProject(copyMidiAndSyllablesToTwins(project, activePat.id)); fireToast(tr('Notes MIDI, rythme et syllabes copiés vers le pattern jumeau (Audio conservé)', 'Notas MIDI, ritmo e sílabas copiados para o padrão gêmeo (Áudio preservado)')); }} className="px-2 py-0.5 rounded border border-[var(--cordel-accent)] bg-[var(--cordel-accent)] text-[var(--cordel-paper)] font-bold cursor-pointer inline-flex items-center gap-1">
+            <span>{tr('Copier Notes & Syllabes', 'Copiar Notas & Sílabas')}</span>
+            <ArrowRight className="w-3 h-3 shrink-0" />
+            <span>{tr(`Jumeaux (${twins.length - 1}) (garder leur Audio)`, `Gêmeos (${twins.length - 1}) (manter Áudio)`)}</span>
           </button>
         )}
         <button type="button" onClick={() => { stopPreview(); dismissGroup(); }} title={tr('Fermer ce bandeau', 'Fechar esta faixa')} className="p-1 rounded border border-[var(--cordel-border)] bg-[var(--cordel-bg)] text-[var(--cordel-secondary-text)] hover:text-red-500 hover:border-red-500/50 cursor-pointer"><X className="w-3.5 h-3.5" /></button>

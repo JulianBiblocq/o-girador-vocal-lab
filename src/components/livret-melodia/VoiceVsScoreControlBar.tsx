@@ -1,15 +1,13 @@
 /**
  * VoiceVsScoreControlBar.tsx
  * Barre principale claire du Livret 4 séparant strictement l'édition de partition
- * (« Voix 100 % naturelle ») de la retouche vocale TD-PSOLA, avec sélecteur d'écoute rapide
- * [ Voix | Voix + Guide MIDI | Guide MIDI seul ] (<= 115 L utiles).
+ * (« Voix 100 % naturelle ») de la retouche vocale TD-PSOLA, et affichant à droite le badge vert
+ * « 0 doute — Toutes les notes de la phrase sont validées » lorsqu'aucune note '?' ne subsiste (<= 105 L utiles).
  */
 import React from 'react';
-import { Music, X } from 'lucide-react';
-import type { MelodicPlayMode } from '../../audio/MelodicPreviewPlayer';
+import { CheckCircle2, X } from 'lucide-react';
 import type { VoiceTuningRenderMode } from '../../types/toadaProject.types';
 import { useLanguage } from '../../i18n/LanguageContext';
-import { CordelMic, CordelPiano } from '../common/CordelIcons';
 import { ScaleTuningRenderModeToggle } from './ScaleTuningRenderModeToggle';
 
 export interface VoiceVsScoreControlBarProps {
@@ -17,12 +15,12 @@ export interface VoiceVsScoreControlBarProps {
   referencePitchHz?: number;
   vocalTuningCents?: number;
   globalVariAudioPct: number;
-  playMode: MelodicPlayMode;
   foldNotesView?: boolean;
+  hasActiveNotes?: boolean;
+  uncertainCount?: number;
   onChangeVoiceTuningRenderMode: (mode: VoiceTuningRenderMode) => void;
   onChangeGlobalVariAudioPct: (pct: number) => void;
   onPurgeVariAudio: () => void;
-  onSetPlayMode: (mode: MelodicPlayMode) => void;
 }
 
 export const VoiceVsScoreControlBar: React.FC<VoiceVsScoreControlBarProps> = ({
@@ -30,12 +28,12 @@ export const VoiceVsScoreControlBar: React.FC<VoiceVsScoreControlBarProps> = ({
   referencePitchHz,
   vocalTuningCents = 0,
   globalVariAudioPct,
-  playMode,
   foldNotesView = false,
+  hasActiveNotes = false,
+  uncertainCount = 0,
   onChangeVoiceTuningRenderMode,
   onChangeGlobalVariAudioPct,
   onPurgeVariAudio,
-  onSetPlayMode,
 }) => {
   const { t } = useLanguage();
   const isRetouchActive = voiceTuningRenderMode === 'tune_voice_to_ref' || globalVariAudioPct > 0;
@@ -51,12 +49,6 @@ export const VoiceVsScoreControlBar: React.FC<VoiceVsScoreControlBarProps> = ({
       onChangeGlobalVariAudioPct(50);
     }
   };
-
-  const listenModes: Array<{ id: MelodicPlayMode; label: string; icon: React.FC<{ className?: string }> }> = [
-    { id: 'voice', label: t('quickListenVoiceBtn'), icon: CordelMic },
-    { id: 'duo', label: t('quickListenDuoBtn'), icon: Music },
-    { id: 'synth', label: t('quickListenMidiBtn'), icon: CordelPiano },
-  ];
 
   return (
     <div className="cordel-card px-2.5 py-1.5 rounded flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
@@ -101,26 +93,12 @@ export const VoiceVsScoreControlBar: React.FC<VoiceVsScoreControlBarProps> = ({
         )}
       </div>
 
-      <div
-        className="inline-flex items-center border border-[var(--cordel-border-sub)] rounded overflow-hidden bg-[var(--cordel-surface)]"
-        role="group"
-      >
-        {listenModes.map(({ id, label, icon: Icon }) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => onSetPlayMode(id)}
-            className={`px-2 py-1 text-[11px] font-mono inline-flex items-center gap-1 border-r last:border-r-0 border-[var(--cordel-border-sub)] cursor-pointer transition-colors ${
-              playMode === id
-                ? 'bg-theme-wood text-[#f4ecd8] font-bold'
-                : 'text-theme-ink/75 hover:bg-white/10'
-            }`}
-          >
-            <Icon className="w-3 h-3 shrink-0" />
-            <span>{label}</span>
-          </button>
-        ))}
-      </div>
+      {!foldNotesView && hasActiveNotes && uncertainCount === 0 && (
+        <span className="px-2.5 py-1 rounded bg-emerald-700/10 border border-emerald-500/40 text-emerald-900 dark:text-emerald-300 text-[11px] font-mono font-bold inline-flex items-center gap-1.5">
+          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+          <span>{t('voiceVsScoreAllValidatedBadge')}</span>
+        </span>
+      )}
     </div>
   );
 };

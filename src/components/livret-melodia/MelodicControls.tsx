@@ -1,7 +1,7 @@
 /**
  * MelodicControls.tsx
  * Barre de contrôle épurée bilingue (FR / PT-BR) du Livret 4 :
- * [ Retour à la Prise ], [ Synthé | Voix seule | Duo ] + Clic et [ ÉCOUTER / ARRÊTER ] (< 100 lignes).
+ * [ Retour à la Prise ], [ Guide MIDI seul | Voix seule | Voix + Guide MIDI ] + Clic et [ ÉCOUTER / ARRÊTER ] (< 100 lignes).
  */
 import React from 'react';
 import type { MelodicPlayMode } from '../../audio/MelodicPreviewPlayer';

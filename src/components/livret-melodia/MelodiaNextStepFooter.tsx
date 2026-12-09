@@ -1,6 +1,6 @@
 /**
  * MelodiaNextStepFooter.tsx
- * Pied de page compact de fin d'étape pour LivretMelodia (boutons courts + info-bulles complètes) (< 95 lignes).
+ * Pied de page compact de fin d'étape pour LivretMelodia (boutons courts + info-bulles complètes) (< 125 lignes).
  */
 import React, { useState } from 'react';
 import { useToadaProject } from '../../context/ToadaProjectContext';
@@ -11,24 +11,25 @@ import { usePuxadorProfileStore } from '../../store/usePuxadorProfileStore';
 import { getBeatsPerMeasure } from '../../utils/musicalMath';
 import { validatePatternAndLearnImprint } from '../../utils/vocalLearning/patternValidationHelper';
 import { findNextUnvalidatedAudioPattern } from '../../utils/tripleSyncStatusHelper';
-import { CheckCircle2, Mic, Headphones, RefreshCw, Layers } from 'lucide-react';
+import { hasPatternRecordedAudio } from '../../utils/sequenciadorMasterLock';
+import { ArrowRight, CheckCircle2, RefreshCw, Layers } from 'lucide-react';
 
 export const MelodiaNextStepFooter: React.FC = () => {
   const { project, activePattern, setActivePatternId, updatePattern, loadProject } = useToadaProject();
   const activeProfile = usePuxadorProfileStore((s) => s.getActiveProfile());
   const commitLearnedProfile = usePuxadorProfileStore((s) => s.commitLearnedProfile);
   const setActiveLivret = useVocalTransportStore((s) => s.setActiveLivret);
-  const setViewRoleMode = useVocalTransportStore((s) => s.setViewRoleMode);
   const { t, language } = useLanguage(), isBr = language === 'br';
   const [isPushingOrg, setIsPushingOrg] = useState(false);
 
   const activeNotesCount = [...(activePattern.anacrusisSteps || []), ...(activePattern.mainSteps || [])]
     .filter((s) => s.active && s.note !== '───').length;
 
-  const nextPattern = project.patterns.find(
-    (p) => p.id !== activePattern.id && (!p.recordingResult || p.recordingResult.pcm.length === 0)
-  ) ?? project.patterns.find((p) => p.id !== activePattern.id);
+  const isCurrentValidated = Boolean(activePattern.stepStatus?.notesValidated || activePattern.isNotesValidated);
+  const curIdx = project.patterns.findIndex((p) => p.id === activePattern.id);
+  const nextSequentialPattern = curIdx >= 0 && curIdx + 1 < project.patterns.length ? project.patterns[curIdx + 1] : null;
   const nextUnvalidatedAudio = findNextUnvalidatedAudioPattern(project, activePattern.id);
+  const showPrimaryValidateAndNext = !isCurrentValidated && Boolean(nextUnvalidatedAudio);
 
   const handlePushToOrganizador = async () => {
     if (isPushingOrg) return;
@@ -70,6 +71,14 @@ export const MelodiaNextStepFooter: React.FC = () => {
     }
   };
 
+  const handleGoNextPhrase = () => {
+    if (!nextSequentialPattern) return;
+    setActivePatternId(nextSequentialPattern.id);
+    if (!hasPatternRecordedAudio(nextSequentialPattern)) {
+      setActiveLivret('prise');
+    }
+  };
+
   return (
     <div className="cordel-card px-3 py-2 flex flex-wrap items-center justify-between gap-2.5 rounded">
       <div className="flex items-center gap-2 text-xs font-mono">
@@ -80,7 +89,7 @@ export const MelodiaNextStepFooter: React.FC = () => {
       </div>
 
       <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
-        {nextUnvalidatedAudio ? (
+        {showPrimaryValidateAndNext && nextUnvalidatedAudio ? (
           <button
             type="button"
             onClick={() => handleValidateAndMemorize(true)}
@@ -125,22 +134,17 @@ export const MelodiaNextStepFooter: React.FC = () => {
           <span>Organizador</span>
         </button>
 
-        <button
-          type="button"
-          onClick={() => { if (nextPattern) setActivePatternId(nextPattern.id); setActiveLivret('prise'); }}
-          title={nextPattern ? t('melodiaRecordNextTitle', { name: nextPattern.name }) : t('melodiaRecordNewTitle')}
-          className="cordel-card-sm px-2.5 py-1 font-bold flex items-center gap-1.5 cursor-pointer rounded"
-        >
-          <Mic className="w-3.5 h-3.5 text-theme-accent" />
-          <span>{isBr ? 'Próxima frase' : 'Phrase suiv.'}</span>
-        </button>
-
-        <button
-          type="button" onClick={() => setViewRoleMode('eleve')} title={t('melodiaGoTreinoTitle')}
-          className="px-2.5 py-1 rounded bg-[#0f766e] hover:opacity-90 text-white font-bold flex items-center gap-1.5 cursor-pointer"
-        >
-          <Headphones className="w-3.5 h-3.5" /><span>{t('btnStudentPreview')}</span>
-        </button>
+        {isCurrentValidated && nextSequentialPattern && (
+          <button
+            type="button"
+            onClick={handleGoNextPhrase}
+            title={t('melodiaRecordNextTitle', { name: nextSequentialPattern.name })}
+            className="cordel-card-sm px-2 py-1 text-[11px] font-bold flex items-center gap-1 cursor-pointer rounded opacity-85 hover:opacity-100"
+          >
+            <span>{isBr ? 'Próxima frase' : 'Phrase suiv.'}</span>
+            <ArrowRight className="w-3 h-3 text-theme-accent" />
+          </button>
+        )}
       </div>
     </div>
   );

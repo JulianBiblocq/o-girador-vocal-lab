@@ -33,7 +33,7 @@ export const UserAvatarMenu: React.FC<UserAvatarMenuProps> = ({ isInstalled = fa
 
   if (isLoading) {
     return (
-      <div className="w-9 h-9 rounded-full cordel-card-sm flex items-center justify-center bg-[var(--cordel-subcard-bg)] text-[var(--cordel-secondary-text)]">
+      <div className="w-8 h-8 rounded-full cordel-card-sm flex items-center justify-center bg-[var(--cordel-subcard-bg)] text-[var(--cordel-secondary-text)] shrink-0">
         <Loader2 className="w-3.5 h-3.5 animate-spin" />
       </div>
     );
@@ -49,7 +49,7 @@ export const UserAvatarMenu: React.FC<UserAvatarMenuProps> = ({ isInstalled = fa
         type="button"
         onClick={() => setIsOpen((prev) => !prev)}
         title={currentUser ? displayName : (t('authLogin') || 'Connexion')}
-        className="w-9 h-9 rounded-full overflow-hidden border border-[var(--cordel-border-sub)] shadow-sm cursor-pointer flex items-center justify-center bg-[var(--cordel-subcard-bg)] hover:opacity-90 transition-opacity"
+        className="w-8 h-8 rounded-full overflow-hidden border border-[var(--cordel-border-sub)] shadow-sm cursor-pointer flex items-center justify-center bg-[var(--cordel-subcard-bg)] hover:opacity-90 transition-opacity shrink-0"
       >
         {currentUser?.photoURL ? (
           <img src={currentUser.photoURL} alt="" className="w-full h-full object-cover" />

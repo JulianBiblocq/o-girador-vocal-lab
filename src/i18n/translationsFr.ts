@@ -86,7 +86,7 @@ export const translationsFr: VocalLabTranslations = {
   rulerMeasures: 'MESURES', rulerBeats: 'TEMPS', rulerElan: 'ÉLAN (M-1)', rulerMeasure1: 'M1',
   pianoRollHint: "Clic Droit = Palette d'outils — Règle cliquable = Seek",
 
-  modeIsolatedVoice: 'Voix seule', modeSynthesizer: 'Synthé seul', modeDuo: 'Duo (Voix + Synthé)',
+  modeIsolatedVoice: 'Voix seule', modeSynthesizer: 'Guide MIDI seul', modeDuo: 'Voix + Guide MIDI',
   metronomeClick: 'Clic métronome', backToRecording: 'Retour à la Prise', downloadPack: 'Pack JSON', stopPlayback: '■ ARRÊTER LA LECTURE',
   letraTitle: 'LETRA DA TOADA (Paroles & Alignement)', alignBtn: 'Aligner', syllableCount: 'syllabes détectées',
   syntaxGuide: 'Syntaxe : tiret (-) ou (--) pour mélisme, apostrophe (\') ou (_) pour élision.',

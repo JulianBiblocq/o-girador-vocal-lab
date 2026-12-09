@@ -78,7 +78,7 @@ export const PuxadorProfileStampPopover: React.FC = () => {
         type="button"
         onClick={() => setIsOpen((v) => !v)}
         title={t('puxadorStampTitle')}
-        className="h-8 px-2.5 cordel-card-sm text-xs font-mono font-bold inline-flex items-center gap-1.5 hover:border-amber-500/70 transition-colors cursor-pointer max-w-[190px]"
+        className="h-8 px-2 cordel-card-sm text-xs font-mono font-bold inline-flex items-center gap-1 whitespace-nowrap hover:border-amber-500/70 transition-colors cursor-pointer max-w-[120px] 2xl:max-w-[175px]"
       >
         <VoiceprintSvgIcon className="w-3.5 h-3.5 text-theme-accent shrink-0" />
         <span className="truncate text-[var(--cordel-text)]">{displayName}</span>

@@ -13,6 +13,7 @@ export interface Lot11bArbiterAndScoreCopyTranslations {
   voiceVsScoreRetouchBtn: string;
   voiceVsScoreRetouchTitle: string;
   voiceVsScoreNaturalBadge: string;
+  voiceVsScoreAllValidatedBadge: string;
   voiceVsScorePullLabel: string;
   quickListenVoiceBtn: string;
   quickListenDuoBtn: string;

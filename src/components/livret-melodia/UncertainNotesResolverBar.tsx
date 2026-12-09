@@ -3,7 +3,7 @@
  * Barre de résolution en 1 clic des briques en « Point de Doute » (`?`) au-dessus du Piano Roll (< 110 lignes).
  */
 import React from 'react';
-import { HelpCircle, Check, CheckCircle2, Compass } from 'lucide-react';
+import { HelpCircle, Check, Compass } from 'lucide-react';
 import type { VocalStepData } from '../../types/vocalPack.types';
 import type { ScaleType } from '../../audio/scaleQuantizer';
 import { noteNameToMidi, midiToNoteName } from '../../utils/noteUtils';
@@ -42,15 +42,7 @@ export const UncertainNotesResolverBar: React.FC<UncertainNotesResolverBarProps>
   const activeRoots = allSteps.map((step, idx) => ({ step, idx })).filter(({ step }) => step.active && step.tripletSlot !== 'unused' && !step.isTie && step.note !== '───');
   const uncertainBricks = activeRoots.filter(({ step }) => isUncertainVocalAttackStep(step));
 
-  if (activeRoots.length === 0) return null;
-  if (uncertainBricks.length === 0) {
-    return (
-      <div className="px-2.5 py-1 rounded bg-emerald-700/10 border border-emerald-500/40 text-emerald-900 dark:text-emerald-300 text-[11px] font-mono font-bold inline-flex items-center gap-1.5 w-fit">
-        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-        <span>{isBr ? '0 dúvida — Todas as notas da frase estão validadas' : '0 doute — Toutes les notes de la phrase sont validées'}</span>
-      </div>
-    );
-  }
+  if (activeRoots.length === 0 || uncertainBricks.length === 0) return null;
 
   const handleChooseNote = (rootIdx: number, targetNote: string) => {
     const targetMidi = noteNameToMidi(targetNote) || allSteps[rootIdx]?.midiNumber || 60;

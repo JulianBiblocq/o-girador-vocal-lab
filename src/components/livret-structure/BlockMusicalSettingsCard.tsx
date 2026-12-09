@@ -5,18 +5,25 @@
  * - Mode Organizador Épuré vs Mode Création / Édition Manuelle (< 138 lignes).
  */
 import React, { useEffect, useState } from 'react';
-import { Repeat } from 'lucide-react';
+import { Edit3, Repeat } from 'lucide-react';
 import type { TimeSignatureString } from '../../types/vocalPack.types';
 import type { VocalPatternItem } from '../../types/toadaProject.types';
 import { useToadaProject } from '../../context/ToadaProjectContext';
 import { useLanguage } from '../../i18n/LanguageContext';
-import { resolveAnacrusisBadgeText } from '../conductor/PatternCardItem';
-import { getPatternTwinRepeatCount, isTwinBannerDismissed, setTwinBannerDismissed } from '../common/TwinPatternsManagerBar';
+import { resolveAnacrusisBadgeText } from '../../utils/phraseProgressHelper';
+import { getPatternTwinRepeatCount } from '../common/TwinPatternsManagerBar';
+import {
+  countDistinctRecordedTwinTakes,
+  isTwinBannerDismissed,
+  setTwinBannerDismissed,
+} from '../../utils/twinBannerVisibility';
 
 export interface BlockMusicalSettingsCardProps {
   activePattern: VocalPatternItem;
   timeSignature: TimeSignatureString;
   isManualStructureEdit: boolean;
+  embedded?: boolean;
+  onRequestManualEdit?: () => void;
   onTimeSignatureChange: (sig: TimeSignatureString) => void;
   onMeasuresCountChange: (count: 1 | 2 | 3 | 4) => void;
   onHasAnacrusisChange: (has: boolean) => void;
@@ -25,7 +32,7 @@ export interface BlockMusicalSettingsCardProps {
 }
 
 export const BlockMusicalSettingsCard: React.FC<BlockMusicalSettingsCardProps> = ({
-  activePattern, timeSignature, isManualStructureEdit,
+  activePattern, timeSignature, isManualStructureEdit, embedded = false, onRequestManualEdit,
   onTimeSignatureChange, onMeasuresCountChange, onHasAnacrusisChange, onHasTailBeatChange, onLyricsChange,
 }) => {
   const { t, language } = useLanguage();
@@ -38,7 +45,8 @@ export const BlockMusicalSettingsCard: React.FC<BlockMusicalSettingsCardProps> =
   const anaBadge = resolveAnacrusisBadgeText(activePattern);
   const measureSuffix = isBr ? 'C' : 'M';
   const repeatCount = getPatternTwinRepeatCount(project, activePattern.id);
-  const bannerDismissed = isTwinBannerDismissed(activePattern);
+  const distinctTakesCount = countDistinctRecordedTwinTakes(project, activePattern.id);
+  const bannerDismissed = isTwinBannerDismissed(activePattern, project.id);
 
   useEffect(() => {
     const onToggle = () => setTick((v) => v + 1);
@@ -46,8 +54,12 @@ export const BlockMusicalSettingsCard: React.FC<BlockMusicalSettingsCardProps> =
     return () => window.removeEventListener('twin-banner-changed', onToggle);
   }, []);
 
+  const containerClass = embedded
+    ? 'p-2.5 rounded border border-[var(--cordel-border-sub)] bg-[var(--cordel-surface)] flex flex-col gap-1.5 text-xs font-mono'
+    : 'cordel-card p-3 rounded flex flex-col gap-2 text-xs font-mono';
+
   return (
-    <div className="cordel-card p-3 rounded flex flex-col gap-2 text-xs font-mono">
+    <div className={containerClass}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 flex-wrap">
           <span className={`px-1.5 py-0.5 text-[9.5px] font-black uppercase tracking-wider rounded ${isPuxador ? 'bg-role-puxador text-white' : 'bg-role-coro text-white'}`}>
@@ -67,7 +79,7 @@ export const BlockMusicalSettingsCard: React.FC<BlockMusicalSettingsCardProps> =
               +1T
             </span>
           )}
-          {repeatCount > 1 && (
+          {repeatCount > 1 && distinctTakesCount >= 2 && (
             <button
               type="button"
               onClick={() => setTwinBannerDismissed(project, activePattern, !bannerDismissed)}
@@ -78,7 +90,28 @@ export const BlockMusicalSettingsCard: React.FC<BlockMusicalSettingsCardProps> =
               <span>{isBr ? `Gêmeos (${repeatCount})` : `Jumeaux (${repeatCount})`}</span>
             </button>
           )}
+          {repeatCount > 1 && distinctTakesCount < 2 && (
+            <span
+              className="px-2 py-0.5 rounded border border-[var(--cordel-border-sub)] bg-[var(--cordel-subcard-bg)] text-[var(--cordel-secondary-text)] text-[10.5px] font-bold inline-flex items-center gap-1"
+              title={isBr ? 'Frase repetida na frise do canto' : 'Phrase répétée dans la frise du chant'}
+            >
+              <Repeat className="w-3 h-3 text-amber-600 dark:text-amber-400" />
+              <span>{isBr ? `Gêmeos (${repeatCount})` : `Jumeaux (${repeatCount})`}</span>
+            </span>
+          )}
         </div>
+
+        {!isManualStructureEdit && onRequestManualEdit && (
+          <button
+            type="button"
+            onClick={onRequestManualEdit}
+            title={isBr ? 'Editar os parâmetros e a letra desta frase' : 'Modifier les paramètres et les paroles de cette phrase'}
+            className="px-2 py-0.5 rounded cordel-card-sm text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer hover:border-amber-500/70"
+          >
+            <Edit3 className="w-3 h-3 text-theme-accent" />
+            <span>{isBr ? 'Editar' : 'Éditer'}</span>
+          </button>
+        )}
 
         {isManualStructureEdit && (
           <div className="flex flex-wrap items-center gap-2">

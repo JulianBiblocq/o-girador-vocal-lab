@@ -55,11 +55,11 @@ export const HardwareStampPopover: React.FC = () => {
 
   return (
     <div className="relative inline-flex items-center" ref={popRef}>
-      <button type="button" onClick={() => setIsOpen((p) => !p)} title={t('stampHardwareTitle')} className="h-8 px-2.5 cordel-card-sm text-xs font-mono font-bold inline-flex items-center gap-1.5 hover:border-amber-500/70 transition-colors cursor-pointer">
+      <button type="button" onClick={() => setIsOpen((p) => !p)} title={t('stampHardwareTitle')} className="h-8 px-2 cordel-card-sm text-xs font-mono font-bold inline-flex items-center gap-1 whitespace-nowrap hover:border-amber-500/70 transition-colors cursor-pointer">
         <span className={`w-2 h-2 rounded-full shrink-0 ${allReady ? 'bg-emerald-600 dark:bg-emerald-400' : 'bg-amber-500'}`} />
         <Sliders className="w-3.5 h-3.5 text-theme-accent shrink-0" />
         <span className="text-theme-ink font-bold">{isBr ? 'Áudio' : 'Matériel'}</span>
-        <span className="text-[10px] opacity-75 hidden md:inline">{latencyMs > 0 ? `+${latencyMs}` : latencyMs}ms</span>
+        <span className="text-[10px] opacity-75 hidden 2xl:inline">{latencyMs > 0 ? `+${latencyMs}` : latencyMs}ms</span>
         {isMidiConnected && <Piano className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-300 shrink-0" />}
         <ChevronDown className="w-3 h-3 opacity-60 shrink-0" />
       </button>
