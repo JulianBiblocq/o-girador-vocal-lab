@@ -1,17 +1,17 @@
 /**
  * ScaleTuningBanner.tsx
- * Bandeau Cordel bilingue (FR / PT-BR) d'affichage et de pilotage direct de la Tonalité,
- * du mode « Voix brute (piano accordé) » vs « Accorder la voix à 440 Hz » et de l'accordage continu (<= 150 L utiles).
+ * Bandeau Cordel bilingue (FR / PT-BR) de Tonalité & Accordage :
+ * - Replié automatiquement en barre compacte 1 ligne lorsque la tonalité est confirmée ;
+ * - Dépliable à la demande via « Ajuster » pour éditer tonalité, alternatives et cents (<= 160 L utiles).
  */
 import React, { useState } from 'react';
-import { Check, Lock, Music2, RefreshCw, Unlock, X } from 'lucide-react';
+import { Check, ChevronDown, Lock, Music2, RefreshCw, Unlock, X } from 'lucide-react';
 import type { ProjectScaleSuggestion, VoiceTuningRenderMode } from '../../types/toadaProject.types';
 import type { ScaleType } from '../../audio/scaleQuantizer';
 import { formatProjectScaleLabel, getKeySignatureInfo } from '../../audio/projectScaleAnalyzer';
 import { sanitizePitchHz } from '../../utils/pitchHzContract';
 import { NOTE_NAMES } from '../../utils/noteUtils';
 import { useLanguage } from '../../i18n/LanguageContext';
-import { ScaleTuningRenderModeToggle } from './ScaleTuningRenderModeToggle';
 import { ScaleTuningCentsStepper, ScaleTuningManualPicker } from './ScaleTuningCentsAndPicker';
 
 export interface ScaleTuningBannerProps {
@@ -33,6 +33,7 @@ export interface ScaleTuningBannerProps {
   onChangeVoiceTuningRenderMode?: (mode: VoiceTuningRenderMode) => void;
   onToggleChromaticFree: () => void;
   onAutoDetect: () => void;
+  onOpen?: () => void;
   onClose: () => void;
 }
 
@@ -43,13 +44,11 @@ export const ScaleTuningBanner: React.FC<ScaleTuningBannerProps> = ({
   isOpen, tonic, scaleType, scaleLockEnabled, vocalTuningCents,
   voiceTuningRenderMode = 'natural_synth_match', referencePitchHz, hasAnyNonZeroTuning,
   pendingConfirmation, suggestion, onConfirm, onSelectScale, onChangeVocalTuningCents,
-  onAdjustVocalTuningDelta, onResetVocalTuningRaw, onChangeVoiceTuningRenderMode,
-  onToggleChromaticFree, onAutoDetect, onClose,
+  onAdjustVocalTuningDelta, onResetVocalTuningRaw,
+  onToggleChromaticFree, onAutoDetect, onOpen, onClose,
 }) => {
   const { t, language } = useLanguage();
   const [showManualPicker, setShowManualPicker] = useState(false);
-
-  if (!isOpen) return null;
 
   const rootPc = Math.max(0, (NOTE_NAMES as readonly string[]).indexOf(tonic));
   const sig = getKeySignatureInfo(rootPc, scaleType);
@@ -67,6 +66,43 @@ export const ScaleTuningBanner: React.FC<ScaleTuningBannerProps> = ({
         : t('scaleBannerNaturalMatchInfo', { synthCents: formatSigned(-vocalTuningCents) });
   const pickerMode: ScaleType = scaleType === 'chromatic' ? 'natural_minor' : scaleType;
 
+  // Barre compacte d'une seule ligne lorsque la tonalité est déjà confirmée et le détail replié
+  if (!isOpen && !pendingConfirmation) {
+    return (
+      <div className="cordel-card px-2.5 py-1.5 rounded flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <Music2 className="w-3.5 h-3.5 text-[#9a3412] dark:text-amber-300 shrink-0" />
+          {scaleLockEnabled ? (
+            <span className="font-bold text-theme-ink">
+              {t('scaleBannerActiveTitle')}{' '}
+              <strong className="text-[#9a3412] dark:text-amber-300">
+                {scaleLabel} ({sig.badge})
+              </strong>
+            </span>
+          ) : (
+            <span className="font-bold text-theme-ink">{t('scaleBannerChromaticTitle')}</span>
+          )}
+          <span className="px-1.5 py-0.5 rounded bg-[var(--cordel-subcard-bg)] border border-[var(--cordel-border-sub)] text-[10.5px] font-bold text-emerald-800 dark:text-emerald-300">
+            {tuningBadgeText} • A4={refHzLabel}Hz
+          </span>
+        </div>
+        {onOpen && (
+          <button
+            type="button"
+            onClick={onOpen}
+            title={t('scaleBannerToolbarBadgeTitle')}
+            className="px-2 py-0.5 rounded cordel-btn text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+          >
+            <span>{t('scaleBannerAdjustBtn')}</span>
+            <ChevronDown className="w-3 h-3" />
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  if (!isOpen) return null;
+
   return (
     <div className="cordel-card p-2.5 rounded border-2 border-amber-500/65 bg-amber-500/10 flex flex-col gap-2 text-xs font-mono shadow-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -83,11 +119,12 @@ export const ScaleTuningBanner: React.FC<ScaleTuningBannerProps> = ({
             <span className="font-bold text-theme-ink">{t('scaleBannerChromaticTitle')}</span>
           )}
           <span className="px-1.5 py-0.5 rounded bg-[var(--cordel-subcard-bg)] border border-[var(--cordel-border-sub)] text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
-            {tuningBadgeText}
+            {tuningBadgeText} • A4={refHzLabel}Hz
           </span>
         </div>
-        <button type="button" onClick={onClose} className="p-0.5 opacity-65 hover:opacity-100 cursor-pointer" title={t('dialogCancel')}>
+        <button type="button" onClick={onClose} className="px-1.5 py-0.5 rounded cordel-card-sm opacity-80 hover:opacity-100 cursor-pointer inline-flex items-center gap-1 text-[10.5px] font-bold" title={t('scaleBannerCollapseBtn')}>
           <X className="w-3.5 h-3.5" />
+          <span>{t('scaleBannerCollapseBtn')}</span>
         </button>
       </div>
 
@@ -97,14 +134,6 @@ export const ScaleTuningBanner: React.FC<ScaleTuningBannerProps> = ({
             <Check className="w-3.5 h-3.5" />
             <span>{t('scaleBannerValidateBtn')}</span>
           </button>
-        )}
-
-        {onChangeVoiceTuningRenderMode && (
-          <ScaleTuningRenderModeToggle
-            mode={voiceTuningRenderMode}
-            referencePitchHz={referencePitchHz}
-            onChangeMode={onChangeVoiceTuningRenderMode}
-          />
         )}
 
         {alternatives.length > 0 && (

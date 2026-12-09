@@ -1,18 +1,18 @@
 /**
- * PianoRollToolbar.tsx — Barre d'outils compacte bilingue (FR / PT-BR) du Piano Roll :
- * Boutons courts (Icône + 1-2 mots + title complet), 5 outils, Cadrage et Correction Voix (< 120 lignes).
+ * PianoRollToolbar.tsx — Barre d'outils épurée bilingue (FR / PT-BR) du Piano Roll (< 160 L utiles) :
+ * Modes Rythme/Mélodie, Validation, 5 outils Smart/Edition, Undo/Redo, Cadrage, Calque Sœurs,
+ * Cherche-Notes Arbitre et Zoom. Les outils occasionnels sont regroupés dans MelodiaAdvancedDrawer.
  */
 import React from 'react';
 import type { PianoRollTool } from './pianoRollInteractions';
-import { MousePointer, Pencil, Scissors, Link2, Eraser, ZoomIn, Minus, Plus, RefreshCw, Target, X, Drum, Piano, Globe, Check, Music2, Unlock } from 'lucide-react';
-import { formatProjectScaleLabel, getKeySignatureInfo } from '../../audio/projectScaleAnalyzer';
-import type { ScaleType } from '../../audio/scaleQuantizer';
-import { NOTE_NAMES } from '../../utils/noteUtils';
+import {
+  MousePointer, Pencil, Scissors, Link2, Eraser,
+  ZoomIn, Minus, Plus, Target, Drum, Piano, Globe, Check, Compass,
+} from 'lucide-react';
 import { UndoIcon, RedoIcon } from '../icons/CordelActionIcons';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { useToadaProject } from '../../context/ToadaProjectContext';
 import { resolvePatternStepStatus } from '../../utils/projectProgressTracker';
-import { confirmAsync } from '../../stores/useCordelDialogStore';
 import type { PianoRollRowHeightPreset } from './pianoRollKeyboardMetrics';
 
 export interface PianoRollToolbarProps {
@@ -21,29 +21,24 @@ export interface PianoRollToolbarProps {
   foldNotesView?: boolean; onToggleFoldNotes?: (folded: boolean) => void; onApplyFoldToAllPatterns?: (folded: boolean) => void;
   alignedPatternsCount?: number; totalPatternsCount?: number;
   canUndo?: boolean; canRedo?: boolean; historyCount?: number; onUndo?: () => void; onRedo?: () => void;
-  onSnapToGreenLine?: () => void; onAnalyzeFullSongMelody?: () => void; onReExtractNotes?: () => void;
-  globalVariAudioPct?: number; onChangeGlobalVariAudioPct?: (pct: number) => void; onPurgeVariAudio?: () => void;
-  tonic?: string; scaleType?: ScaleType; scaleLockEnabled?: boolean; vocalTuningCents?: number;
-  scaleBannerOpen?: boolean; pendingScaleConfirmation?: boolean; onToggleScaleBanner?: () => void;
-  onQuickToggleChromatic?: () => void;
+  onSnapToGreenLine?: () => void;
   rowHeightPreset?: PianoRollRowHeightPreset;
   onChangeRowHeightPreset?: (preset: PianoRollRowHeightPreset) => void;
+  copyScoreSlot?: React.ReactNode;
+  arbiterOpen?: boolean;
+  onToggleArbiter?: () => void;
+  uncertainCount?: number;
 }
 
 export const PianoRollToolbar: React.FC<PianoRollToolbarProps> = (props) => {
   const {
     activeTool, onSelectTool, zoomLevel, onSetZoom, foldNotesView = false, onToggleFoldNotes, onApplyFoldToAllPatterns,
     alignedPatternsCount, totalPatternsCount, canUndo, canRedo, historyCount, onUndo, onRedo,
-    onSnapToGreenLine, onAnalyzeFullSongMelody, onReExtractNotes, globalVariAudioPct = 0, onChangeGlobalVariAudioPct, onPurgeVariAudio,
-    tonic = 'A', scaleType = 'natural_minor', scaleLockEnabled = true, vocalTuningCents = 0,
-    scaleBannerOpen = false, pendingScaleConfirmation = false, onToggleScaleBanner, onQuickToggleChromatic,
-    rowHeightPreset = 'M', onChangeRowHeightPreset,
+    onSnapToGreenLine, rowHeightPreset = 'M', onChangeRowHeightPreset,
+    copyScoreSlot, arbiterOpen = false, onToggleArbiter, uncertainCount = 0,
   } = props;
-  const { t, language } = useLanguage(), isBr = language === 'br';
-  const rootPc = Math.max(0, (NOTE_NAMES as readonly string[]).indexOf(tonic));
-  const sig = getKeySignatureInfo(rootPc, scaleType);
-  const scaleShort = scaleLockEnabled ? `${formatProjectScaleLabel(tonic, scaleType, language)} (${sig.badge})` : t('scaleBannerChromaticBadge');
-  const centsBadge = vocalTuningCents !== 0 ? ` • ${vocalTuningCents > 0 ? '+' : ''}${vocalTuningCents}c` : '';
+  const { t, language } = useLanguage();
+  const isBr = language === 'br';
   const { activePattern, project, updatePatternStepStatus } = useToadaProject();
   const patStatus = resolvePatternStepStatus(activePattern, project);
   const tools: { id: PianoRollTool; label: string; icon: React.FC<{ className?: string }> }[] = [
@@ -106,52 +101,32 @@ export const PianoRollToolbar: React.FC<PianoRollToolbarProps> = (props) => {
             <Target className="w-3.5 h-3.5" /><span>{isBr ? 'Alinhar' : 'Cadrer'}</span>
           </button>
         )}
-        {onAnalyzeFullSongMelody && (
-          <button type="button" onClick={onAnalyzeFullSongMelody} title={isBr ? 'Re-analisar a melodia de toda a toada preservando o ritmo' : 'Analyser la mélodie de tout le chant en préservant le rythme'} className="px-2 py-1 text-xs font-mono font-bold flex items-center gap-1 border border-teal-500/60 bg-teal-600/15 text-teal-900 dark:text-teal-300 rounded cursor-pointer">
-            <Globe className="w-3.5 h-3.5" /><span>{isBr ? 'Analisar tudo' : 'Analyser tout'}</span>
-          </button>
-        )}
-        {onReExtractNotes && (
-          <button type="button" onClick={async () => { const ok = await confirmAsync({ title: t('reExtractNotes'), message: t('reExtractNotesConfirm'), confirmLabel: t('dialogConfirm'), cancelLabel: t('dialogCancel'), variant: 'warning' }); if (ok) onReExtractNotes(); }} title={isBr ? 'Reiniciar Ritmo e Notas deste bloco' : 'Réinitialiser le rythme et les notes de ce bloc'} className="px-2 py-1 text-xs font-mono font-bold flex items-center gap-1 border border-amber-500/50 bg-amber-500/15 text-amber-900 dark:text-amber-300 rounded cursor-pointer">
-            <RefreshCw className="w-3.5 h-3.5" /><span>{isBr ? 'Reiniciar' : 'Ré-extraire'}</span>
+
+        {copyScoreSlot}
+
+        {onToggleArbiter && (
+          <button
+            type="button"
+            onClick={onToggleArbiter}
+            title={t('arbiterToolbarBtnTitle')}
+            className={`px-2 py-1 text-xs font-mono font-bold inline-flex items-center gap-1 rounded border cursor-pointer ${
+              arbiterOpen
+                ? 'bg-[#9a3412] text-[#f4ecd8] border-[#9a3412]'
+                : 'cordel-card-sm text-theme-ink hover:border-amber-500/70'
+            }`}
+          >
+            <Compass className="w-3.5 h-3.5 shrink-0" />
+            <span>{t('arbiterToolbarBtn')}</span>
+            {uncertainCount > 0 && (
+              <span className="px-1 py-0 rounded bg-amber-500 text-stone-950 text-[10px] font-black">
+                {uncertainCount}?
+              </span>
+            )}
           </button>
         )}
       </div>
 
       <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
-        {onToggleScaleBanner && (
-          <div className="inline-flex items-center gap-1">
-            <button
-              type="button"
-              onClick={onToggleScaleBanner}
-              title={t('scaleBannerToolbarBadgeTitle')}
-              className={`px-2 py-0.5 rounded font-bold inline-flex items-center gap-1 border cursor-pointer ${scaleBannerOpen || pendingScaleConfirmation ? 'bg-amber-600/20 border-amber-500 text-[#9a3412] dark:text-amber-200' : 'cordel-card-sm text-theme-ink hover:border-amber-500/60'}`}
-            >
-              <Music2 className="w-3 h-3 text-[#9a3412] dark:text-amber-300 shrink-0" />
-              <span>{scaleShort}{centsBadge}</span>
-            </button>
-            {onQuickToggleChromatic && scaleLockEnabled && (
-              <button
-                type="button"
-                onClick={onQuickToggleChromatic}
-                title={t('scaleBannerChromaticBtn')}
-                className="px-1.5 py-0.5 rounded cordel-card-sm hover:border-amber-500 text-[10px] font-bold inline-flex items-center gap-0.5 cursor-pointer"
-              >
-                <Unlock className="w-3 h-3" />
-              </button>
-            )}
-          </div>
-        )}
-        {!foldNotesView && onChangeGlobalVariAudioPct && (
-          <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-[var(--cordel-subcard-bg)] border border-[var(--cordel-border-sub)]" title={isBr ? 'Correção de Voz Global' : 'Correction Voix Globale'}>
-            <span className="font-bold text-theme-ink/85">{isBr ? 'Voz :' : 'Voix :'}</span>
-            <input type="range" min={0} max={100} step={5} value={globalVariAudioPct} onChange={(e) => onChangeGlobalVariAudioPct(Number(e.target.value))} className="w-16 accent-[#9a3412] cursor-pointer" />
-            <span className={`font-bold min-w-[34px] ${globalVariAudioPct > 0 ? 'text-[#9a3412] dark:text-amber-400' : 'text-emerald-700 dark:text-emerald-400'}`}>{globalVariAudioPct}%</span>
-            {onPurgeVariAudio && globalVariAudioPct > 0 && (
-              <button type="button" onClick={onPurgeVariAudio} title={isBr ? 'Limpar (0 %)' : 'Purger (0 %)'} className="p-0.5 rounded bg-red-600/20 text-red-600 dark:text-red-400 cursor-pointer"><X className="w-3 h-3" /></button>
-            )}
-          </div>
-        )}
         {!foldNotesView && onChangeRowHeightPreset && (
           <div
             className="flex items-center border border-theme-border/60 rounded overflow-hidden"

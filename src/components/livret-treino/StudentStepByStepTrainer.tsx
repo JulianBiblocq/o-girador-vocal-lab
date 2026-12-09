@@ -1,10 +1,10 @@
 /**
  * StudentStepByStepTrainer.tsx
  * Mode Élève « Pas-à-pas (Cherche-Notes) » sur Bourdon tonique (troupeKey) :
- * Validation syllabe par syllabe en mod 12 (<= 35 cents / 500 ms) ➔ bascule directe Bourdon + Clic (< 132 lignes).
+ * Validation syllabe par syllabe en mod 12 (<= 35 cents / 500 ms) -> bascule directe Bourdon + Clic (< 150 lignes).
  */
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
-import { Mic, MicOff, Volume2, RotateCcw, Check, ArrowRight } from 'lucide-react';
+import { Mic, MicOff, Volume2, RotateCcw, Check, ArrowRight, Play, Square } from 'lucide-react';
 import { useToadaProject } from '../../context/ToadaProjectContext';
 import { useAudioHardware } from '../../context/AudioHardwareContext';
 import { useLanguage } from '../../i18n/LanguageContext';
@@ -15,6 +15,9 @@ import { sharedTonicDrone, playReferenceNotePing } from '../../audio/tonicDroneS
 import { registerTreinoKillSwitch } from '../../audio/maracatuVocalGameEngine';
 import { resolveProjectDualScale } from '../../utils/scaleTranspositionHelper';
 import { sanitizePitchHz } from '../../utils/pitchHzContract';
+import { SlowReferenceStretchPlayer } from '../../audio/slowReferenceStretchPlayer';
+import { resolvePatternPlaybackBuffer } from '../../utils/patternAudioGeometry';
+import { getBeatsPerMeasure } from '../../utils/musicalMath';
 import { buildStudentStepByStepTargets, SamePitchReImpulseGate } from './studentStepByStepHelper';
 import type { TrainerPatternOption } from './TrainerConfigBar';
 
@@ -34,22 +37,38 @@ export const StudentStepByStepTrainer: React.FC<StudentStepByStepTrainerProps> =
   const targets = useMemo(() => buildStudentStepByStepTargets(activePattern, dual.transpositionSemitones, language), [activePattern, dual.transpositionSemitones, language]);
 
   const [curIdx, setCurIdx] = useState(0), [isMicOn, setIsMicOn] = useState(false), [isDroneOn, setIsDroneOn] = useState(false);
+  const [isSlowListening, setIsSlowListening] = useState(false);
   const curIdxRef = useRef(0), targetsRef = useRef(targets), detectorRef = useRef<SlowNoteDetectorEngine | null>(null);
+  const slowPlayerRef = useRef<SlowReferenceStretchPlayer | null>(null);
   const gateRef = useRef(new SamePitchReImpulseGate()), micLevelRef = useRef<MicLevel>({ rms: 0, peak: 0 });
   curIdxRef.current = curIdx; targetsRef.current = targets;
   const curTarget = targets[curIdx] ?? null, allValidated = targets.length > 0 && curIdx >= targets.length;
 
   const liveDialRef = useRef<UnifiedPitchDialLiveState>({
     isVoiced: false, centsDelta: 0, holdProgress01: 0,
-    primaryNoteLabel: curTarget ? curTarget.syllable : '✓',
+    primaryNoteLabel: curTarget ? curTarget.syllable : 'OK',
     secondaryLabel: curTarget ? `${curTarget.paperCode} • ${curTarget.solfegeLabel}` : '',
   });
 
   const stopAll = useCallback(() => {
+    slowPlayerRef.current?.stop(); setIsSlowListening(false);
     detectorRef.current?.stop(); detectorRef.current = null; setIsMicOn(false);
     sharedTonicDrone.stopImmediate(); setIsDroneOn(false);
     liveDialRef.current.isVoiced = false; liveDialRef.current.holdProgress01 = 0; micLevelRef.current.rms = 0; micLevelRef.current.peak = 0;
   }, []);
+
+  const hasSlowAudio = useMemo(() => Boolean(resolvePatternPlaybackBuffer(activePattern, project.bpm)), [activePattern, project.bpm]);
+  const toggleSlowListen = useCallback(async () => {
+    if (isSlowListening) { slowPlayerRef.current?.stop(); setIsSlowListening(false); return; }
+    detectorRef.current?.stop(); detectorRef.current = null; setIsMicOn(false);
+    if (!slowPlayerRef.current) slowPlayerRef.current = new SlowReferenceStretchPlayer();
+    const res = await slowPlayerRef.current.play({
+      pattern: activePattern, projectBpm: project.bpm, speedRatio: 0.65,
+      beatsPerMeasure: getBeatsPerMeasure(project.timeSignature), clickEnabled: true,
+      droneEnabled: false, referencePitchHz: refHz, onEnded: () => setIsSlowListening(false),
+    });
+    if (res) setIsSlowListening(true);
+  }, [isSlowListening, activePattern, project.bpm, project.timeSignature, refHz]);
 
   useEffect(() => {
     setCurIdx(0); gateRef.current.prepareNextTarget(false);
@@ -58,7 +77,7 @@ export const StudentStepByStepTrainer: React.FC<StudentStepByStepTrainerProps> =
 
   useEffect(() => {
     const tgt = targets[curIdx];
-    liveDialRef.current.primaryNoteLabel = tgt ? tgt.syllable : '✓';
+    liveDialRef.current.primaryNoteLabel = tgt ? tgt.syllable : 'OK';
     liveDialRef.current.secondaryLabel = tgt ? `${tgt.paperCode} • ${tgt.solfegeLabel}` : '';
     liveDialRef.current.holdProgress01 = 0;
     if (tgt) detectorRef.current?.updateOptions({ targetMidi: tgt.targetMidi });
@@ -75,7 +94,7 @@ export const StudentStepByStepTrainer: React.FC<StudentStepByStepTrainerProps> =
     await det.start({ targetMidi: firstTgt?.targetMidi ?? 60, octaveInvariant: true, requiredHoldMs: 500, toleranceCents: 35, referencePitchHz: refHz, deviceId: selectedDeviceId }, (tk) => {
       micLevelRef.current.rms = tk.rms; micLevelRef.current.peak = tk.peak;
       const idx = curIdxRef.current, tgt = targetsRef.current[idx];
-      if (!tgt) { liveDialRef.current = { isVoiced: false, centsDelta: 0, holdProgress01: 1, primaryNoteLabel: '✓', secondaryLabel: '' }; return; }
+      if (!tgt) { liveDialRef.current = { isVoiced: false, centsDelta: 0, holdProgress01: 1, primaryNoteLabel: 'OK', secondaryLabel: '' }; return; }
       const armed = gateRef.current.observeTick(tk, 16);
       if (!armed) det.resetHold();
       liveDialRef.current = { isVoiced: tk.isVoiced, isFrozen: tk.isFrozen, centsDelta: tk.centsDelta, holdProgress01: armed ? tk.holdProgress01 : 0, primaryNoteLabel: tgt.syllable, secondaryLabel: `${tgt.paperCode} • ${tgt.solfegeLabel}` };
@@ -103,6 +122,12 @@ export const StudentStepByStepTrainer: React.FC<StudentStepByStepTrainerProps> =
           </button>
           {targets[0] && <button type="button" onClick={() => void pingNote(targets[0].targetMidi)} className="cordel-btn px-2.5 py-1 rounded text-[11px] font-bold cursor-pointer">{t('stepListenFirstNoteBtn')}</button>}
           {curTarget && <button type="button" onClick={() => void pingNote(curTarget.targetMidi)} className="cordel-btn px-2.5 py-1 rounded text-[11px] font-bold cursor-pointer">{t('stepListenCurrentNoteBtn')}</button>}
+          {hasSlowAudio && (
+            <button type="button" onClick={() => void toggleSlowListen()} title={t('studentSlowListenTitle')} className={`px-2.5 py-1 rounded text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer border ${isSlowListening ? 'bg-red-800 text-[#f4ecd8] border-red-700' : 'cordel-btn'}`}>
+              {isSlowListening ? <Square className="w-3 h-3 fill-current" /> : <Play className="w-3 h-3 fill-current" />}
+              <span>{isSlowListening ? t('studentSlowListenStopBtn') : t('studentSlowListenBtn')}</span>
+            </button>
+          )}
           <button type="button" onClick={() => { setCurIdx(0); detectorRef.current?.resetHold(); gateRef.current.prepareNextTarget(false); }} className="cordel-btn px-2 py-1 rounded text-[11px] inline-flex items-center gap-1 cursor-pointer"><RotateCcw className="w-3 h-3" /><span>{t('stepResetSyllablesBtn')}</span></button>
           <button type="button" onClick={toggleMic} className={`px-3 py-1 rounded text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer border ${isMicOn ? 'bg-[#c25e38] text-white border-[#c25e38]' : 'cordel-btn-primary'}`}>
             {isMicOn ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}<span>{isMicOn ? t('dialMicStopBtn') : t('dialMicStartBtn')}</span>

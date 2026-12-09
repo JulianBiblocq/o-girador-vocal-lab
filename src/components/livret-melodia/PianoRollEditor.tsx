@@ -33,6 +33,9 @@ export interface PianoRollEditorProps {
   rawPCM?: Float32Array; sampleRate?: number; vocalBounds?: Partial<EffectiveVocalBounds>;
   referenceMidiNotes?: number[] | null; grooveOffsetSec?: number; alphaRubato?: number; referencePitchHz?: number;
   vocalTuningCents?: number; scaleLockEnabled?: boolean; scaleBannerSlot?: React.ReactNode;
+  voiceVsScoreSlot?: React.ReactNode; copyScoreSlot?: React.ReactNode;
+  arbiterOpen?: boolean; onToggleArbiter?: () => void; onOpenSlowArbiter?: () => void; uncertainCount?: number;
+  arbiterDrawerSlot?: React.ReactNode;
   scaleBannerOpen?: boolean; pendingScaleConfirmation?: boolean;
   onToggleScaleBanner?: () => void; onQuickToggleChromatic?: () => void;
   totalDurationSec: number; anacrusisDurationSec: number; beatsPerMeasure: number; beatResolutions: number[];
@@ -144,9 +147,11 @@ export const PianoRollEditor: React.FC<PianoRollEditorProps> = (p) => {
 
   return (
     <div className="flex flex-col gap-2 w-full">
-      {!p.readOnly && (<PianoRollToolbar activeTool={activeTool} onSelectTool={setActiveTool} zoomLevel={zoomLevel} onSetZoom={setZoomAnchoredOnPlayhead} foldNotesView={isFolded} onToggleFoldNotes={p.onToggleFoldNotes} onApplyFoldToAllPatterns={p.onApplyFoldToAllPatterns} alignedPatternsCount={p.alignedPatternsCount} totalPatternsCount={p.totalPatternsCount} canUndo={p.canUndo} canRedo={p.canRedo} historyCount={p.historyCount} onUndo={p.onUndo} onRedo={p.onRedo} onSnapToGreenLine={p.onSnapToGreenLine} onAnalyzeFullSongMelody={p.onAnalyzeFullSongMelody} onReExtractNotes={p.onReExtractNotes} globalVariAudioPct={p.globalVariAudioPct} onChangeGlobalVariAudioPct={p.onChangeGlobalVariAudioPct} onPurgeVariAudio={p.onPurgeVariAudio} tonic={p.tonic} scaleType={p.scaleType} scaleLockEnabled={p.scaleLockEnabled} vocalTuningCents={p.vocalTuningCents} scaleBannerOpen={p.scaleBannerOpen} pendingScaleConfirmation={p.pendingScaleConfirmation} onToggleScaleBanner={p.onToggleScaleBanner} onQuickToggleChromatic={p.onQuickToggleChromatic} rowHeightPreset={rowHeightPreset} onChangeRowHeightPreset={handleChangeRowHeightPreset} />)}
+      {!p.readOnly && (<PianoRollToolbar activeTool={activeTool} onSelectTool={setActiveTool} zoomLevel={zoomLevel} onSetZoom={setZoomAnchoredOnPlayhead} foldNotesView={isFolded} onToggleFoldNotes={p.onToggleFoldNotes} onApplyFoldToAllPatterns={p.onApplyFoldToAllPatterns} alignedPatternsCount={p.alignedPatternsCount} totalPatternsCount={p.totalPatternsCount} canUndo={p.canUndo} canRedo={p.canRedo} historyCount={p.historyCount} onUndo={p.onUndo} onRedo={p.onRedo} onSnapToGreenLine={p.onSnapToGreenLine} rowHeightPreset={rowHeightPreset} onChangeRowHeightPreset={handleChangeRowHeightPreset} copyScoreSlot={p.copyScoreSlot} arbiterOpen={p.arbiterOpen} onToggleArbiter={p.onToggleArbiter} uncertainCount={p.uncertainCount} />)}
       {!p.readOnly && p.scaleBannerSlot}
-      {!p.readOnly && !isFolded && (<UncertainNotesResolverBar allSteps={p.allSteps} hasAnacrusis={p.hasAnacrusis} beatsPerMeasure={p.beatsPerMeasure} resPerBeat={subdivPerBeat} tonic={p.tonic} scaleType={effScaleType} preferFlats={preferFlats} onUpdateSteps={handleSanitizedUpdateSteps} onPlayNotePreview={p.onPlayNotePreview} />)}
+      {!p.readOnly && p.voiceVsScoreSlot}
+      {!p.readOnly && p.arbiterDrawerSlot}
+      {!p.readOnly && !isFolded && (<UncertainNotesResolverBar allSteps={p.allSteps} hasAnacrusis={p.hasAnacrusis} beatsPerMeasure={p.beatsPerMeasure} resPerBeat={subdivPerBeat} tonic={p.tonic} scaleType={effScaleType} preferFlats={preferFlats} onUpdateSteps={handleSanitizedUpdateSteps} onPlayNotePreview={p.onPlayNotePreview} onOpenSlowArbiter={p.onOpenSlowArbiter} />)}
       <div className="flex items-center justify-between text-[11px] font-mono px-1">
         <span className="font-bold text-theme-accent flex items-center gap-1.5">{isFolded ? <Drum className="w-3.5 h-3.5" /> : <Piano className="w-3.5 h-3.5" />}<span>{isFolded ? (language === 'br' ? `PISTA RÍTMICA (NOTAS RECOLHIDAS • ${zoomLevel.toFixed(1)}x)` : `PISTE RYTHMIQUE (NOTES REPLIÉES • ${zoomLevel.toFixed(1)}x)`) : `PIANO ROLL • ${formatMidiNoteLabel(minMidi, preferFlats)} ➔ ${formatMidiNoteLabel(maxMidi, preferFlats)} (${zoomLevel.toFixed(1)}x)`}</span></span>
         <span className="text-[10px] text-theme-ink/70 hidden sm:inline">{p.readOnly ? t('rulerClickSeekHint') : isFolded ? t('pianoRollFoldedHelpHint') : t('pianoRollDirectHelpHint')}</span>
