@@ -12,6 +12,7 @@ import { ActiveToadaLexiconStrip } from './ActiveToadaLexiconStrip';
 import { SoundCardItem } from './SoundCardItem';
 import { ToadaLexiconModal } from '../lexicon/ToadaLexiconModal';
 import { detectToadaLexicon } from '../../utils/toadaLexiconDetector';
+import { extractCleanPhoneticLines, resolvePatternPhoneticLine } from '../../utils/phoneticLineExtractor';
 import { registerTreinoKillSwitch } from '../../audio/maracatuVocalGameEngine';
 
 const DEFAULT_DEMO_PHRASES: ToadaPhraseEntry[] = [
@@ -36,12 +37,13 @@ export const PronunciationCardsPanel: React.FC = () => {
       const stepLyrics = [...(pat.anacrusisSteps || []), ...(pat.mainSteps || [])]
         .filter((s) => s.active && s.syllable).map((s) => s.syllable).join(' ').trim();
       const orig = (pat.assignedLyricsText || stepLyrics).trim();
-      if (orig) list.push({ id: pat.id, roleLabel: `${pat.role.toUpperCase()} — ${pat.name}`, originalText: orig, phoneticText: (pat.assignedPhoneticText || orig).trim(), pattern: pat });
+      const resolvedPhon = resolvePatternPhoneticLine(pat, project);
+      if (orig) list.push({ id: pat.id, roleLabel: `${pat.role.toUpperCase()} — ${pat.name}`, originalText: orig, phoneticText: (resolvedPhon || orig).trim(), pattern: pat });
     }
     const meta = project.toadaMeta;
     if (list.length === 0 && meta?.parolesOriginales && typeof meta.parolesOriginales === 'string') {
       const origLines = meta.parolesOriginales.split(/\r?\n/).filter((l) => l.trim().length > 0);
-      const phonLines = typeof meta.parolesPhonetiques === 'string' ? meta.parolesPhonetiques.split(/\r?\n/) : [];
+      const phonLines = extractCleanPhoneticLines(meta.parolesPhonetiques);
       origLines.forEach((line, idx) => list.push({ id: `meta-${idx}`, roleLabel: idx % 2 === 0 ? 'PUXADOR' : 'CORO', originalText: line.trim(), phoneticText: (phonLines[idx] || line).trim() }));
     }
     return list.length > 0 ? list : DEFAULT_DEMO_PHRASES;

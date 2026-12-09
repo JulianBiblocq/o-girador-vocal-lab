@@ -99,3 +99,87 @@ export function makeLegacyBackfillProjectFixture(sampleRate = 48000) {
     ],
   };
 }
+
+/** HTML riche Organizador multi-vers simulant le champ `phonetique` complet d'une Toada. */
+export const SAMPLE_ORGANIZADOR_PHONETIC_HTML = [
+  '<p><strong>Négrou&nbsp;vein di Louanda</strong></p>',
+  '<p>trazendou baqui viradou naçan</p>',
+  '<p><em>Di Nortchi a Soul</em><br/>ou maracatou chegô</p>',
+  '<p><span>Axé&#39;dji &amp; &quot;Xangô&quot;</span></p>',
+].join('');
+
+export const LOT11D_AUDITED_FILES = [
+  'src/components/icons/CordelActionIcons.tsx',
+  'src/components/livret-structure/TripleSyncSummaryPanel.tsx',
+  'src/components/livret-structure/TripleSyncTargetBadge.tsx',
+  'src/components/livret-structure/BlockMusicalSettingsCard.tsx',
+  'src/components/livret-treino/StudentToadaSheetPanel.tsx',
+  'src/components/livret-treino/PronunciationCardsPanel.tsx',
+  'src/i18n/lot11aStudioTriageTranslations.types.ts',
+  'src/i18n/lot11aStudioTriageTranslationsFr.ts',
+  'src/i18n/lot11aStudioTriageTranslationsBr.ts',
+  'src/utils/tripleSyncBadgeHelper.ts',
+  'src/utils/tripleSyncStatusHelper.ts',
+  'src/utils/phoneticLineExtractor.ts',
+  'src/utils/phoneticTextScoring.ts',
+  'src/utils/vocalSyllableAnchorsBackfill.ts',
+  'src/hooks/useVocalSyllableAnchorsBackfill.ts',
+];
+
+/** Motif déjà horodaté sur les pas (voie directe sans recalcul acoustique). */
+export function makeDirectTimestampedPatternFixture(sampleRate = 48000) {
+  const pcm = new Float32Array(sampleRate * 3);
+  const pattern = {
+    ...createDefaultVocalPattern('puxador', '#1 Direct', 1, 88, 'A3'),
+    id: 'pat-direct-1',
+    hasAnacrusis: false,
+    anacrusisSteps: [],
+    recordedBpm: 88,
+    t1OffsetSec: 0.25,
+    trimStartSec: 0.2,
+    trimEndSec: 2.8,
+    recordingResult: { pcm, sampleRate, t1OffsetSec: 0.25, recordedBpm: 88 },
+    vocalSyllableAnchors: undefined,
+    mainSteps: Array.from({ length: 16 }, (_, idx) => {
+      if (idx === 0) {
+        return makeStep(0, 57, 'cha', {
+          physicalOnsetSec: 0.22,
+          pCenterSec: 0.29,
+          audioStartSec: 0.29,
+          audioEndSec: 0.56,
+        });
+      }
+      if (idx === 4) {
+        return makeStep(4, 60, 'mã', {
+          physicalOnsetSec: 0.9,
+          pCenterSec: 0.94,
+          audioStartSec: 0.94,
+          audioEndSec: 1.15,
+        });
+      }
+      return makeStep(idx, 0, '');
+    }),
+  };
+  return { pcm, sampleRate, pattern };
+}
+
+/** Couple Puxador ancré + Coro vierge pour valider la préservation des ancres à la copie. */
+export function makePuxadorAndCoroAnchorFixtures() {
+  const pux = {
+    ...createDefaultVocalPattern('puxador', '#1 Puxador', 1, 90, 'A3'),
+    id: 'pux-src',
+    hasAnacrusis: false,
+    anacrusisSteps: [],
+    mainSteps: [makeStep(0, 57, 'cha'), makeStep(4, 60, 'mã')],
+    vocalSyllableAnchors: [
+      { stepIndex: 0, audioStartSec: 0.12, pCenterSec: 0.18, consonantHeadRatio: 0.21 },
+      { stepIndex: 4, audioStartSec: 0.81, pCenterSec: 0.85, consonantHeadRatio: 0.14 },
+    ],
+  };
+  const coro = {
+    ...createDefaultVocalPattern('coro', '#2 Coro', 1, 90, 'A3'),
+    id: 'coro-dst',
+    vocalSyllableAnchors: undefined,
+  };
+  return { pux, coro };
+}

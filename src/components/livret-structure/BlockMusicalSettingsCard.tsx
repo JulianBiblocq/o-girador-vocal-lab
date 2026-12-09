@@ -4,13 +4,14 @@
  * - En-tête du pattern avec badges [XM] [+Ana] [+1T] et bouton discret [ Jumeaux (N) ] pour rouvrir le bandeau jumeaux.
  * - Mode Organizador Épuré vs Mode Création / Édition Manuelle (< 138 lignes).
  */
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Edit3, Repeat } from 'lucide-react';
 import type { TimeSignatureString } from '../../types/vocalPack.types';
 import type { VocalPatternItem } from '../../types/toadaProject.types';
 import { useToadaProject } from '../../context/ToadaProjectContext';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { resolveAnacrusisBadgeText } from '../../utils/phraseProgressHelper';
+import { resolvePatternPhoneticLine } from '../../utils/phoneticLineExtractor';
 import { getPatternTwinRepeatCount } from '../common/TwinPatternsManagerBar';
 import {
   countDistinctRecordedTwinTakes,
@@ -47,6 +48,10 @@ export const BlockMusicalSettingsCard: React.FC<BlockMusicalSettingsCardProps> =
   const repeatCount = getPatternTwinRepeatCount(project, activePattern.id);
   const distinctTakesCount = countDistinctRecordedTwinTakes(project, activePattern.id);
   const bannerDismissed = isTwinBannerDismissed(activePattern, project.id);
+  const resolvedPhonetic = useMemo(
+    () => resolvePatternPhoneticLine(activePattern, project),
+    [activePattern, project]
+  );
 
   useEffect(() => {
     const onToggle = () => setTick((v) => v + 1);
@@ -147,10 +152,10 @@ export const BlockMusicalSettingsCard: React.FC<BlockMusicalSettingsCardProps> =
         </div>
       )}
 
-      {activePattern.assignedPhoneticText && (
+      {resolvedPhonetic && (
         <div className="text-[10.5px] font-mono text-[var(--cordel-secondary-text)] italic px-1 flex items-center gap-1">
           <span className="opacity-60 font-bold">[Phon.]</span>
-          <span>{activePattern.assignedPhoneticText}</span>
+          <span>{resolvedPhonetic}</span>
         </div>
       )}
     </div>

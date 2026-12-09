@@ -4,7 +4,7 @@
  * et ré-export des aides d'avancement par phrase (< 128 L utiles).
  */
 import type { ToadaProject } from '../types/toadaProject.types';
-import type { TripleSyncStatusSummary, TripleSyncTargetState } from '../types/tripleSync.types';
+import type { TripleSyncStatusSummary, TripleSyncTargetBadgeInfo, TripleSyncTargetState } from '../types/tripleSync.types';
 import { hasPatternRecordedAudio, getSequenciadorMasterPresetId, isProjectDrivenBySequenciador } from './sequenciadorMasterLock';
 import { getPatternUsageCount } from './unusedPatternsPurger';
 import { resolveProjectDualScale } from './scaleTranspositionHelper';
@@ -12,13 +12,18 @@ import { resolveCanonicalToadaPackId, isLegacyDefaultToadaId } from './toadaPack
 import { VOCAL_GRAMMAR_VERSION } from './vocalGrammarV2';
 import { isPatternReadyForSequenciador } from './toadaPackExporter';
 import {
+  buildOrganizadorTargetBadge,
+  buildSequenciadorTargetBadge,
+  buildVocalPackTargetBadge,
+} from './tripleSyncBadgeHelper';
+import {
   computePhraseProgressRows,
   findNextUnvalidatedAudioPattern,
   type PhraseProgressRow,
 } from './phraseProgressHelper';
 
 export { computePhraseProgressRows, findNextUnvalidatedAudioPattern };
-export type { PhraseProgressRow, TripleSyncStatusSummary, TripleSyncTargetState };
+export type { PhraseProgressRow, TripleSyncStatusSummary, TripleSyncTargetBadgeInfo, TripleSyncTargetState };
 
 export function computeTripleSyncStatus(
   project: ToadaProject,
@@ -53,6 +58,9 @@ export function computeTripleSyncStatus(
     (isOrgLinked && project.toadaMeta?.cantadorValidated === true)
   );
   const orgState: TripleSyncTargetState = !orgCanSync ? 'incomplete' : orgSynced ? 'synced' : 'ready';
+  const validatedNotesCount = effectivePatterns.filter((p) =>
+    Boolean(p.stepStatus?.notesValidated || p.isNotesValidated)
+  ).length;
 
   const readyAudioCount = effectivePatterns.filter(hasPatternRecordedAudio).length;
   const notesReadyCount = effectivePatterns.filter((p) =>
@@ -80,18 +88,44 @@ export function computeTripleSyncStatus(
   const seqState: TripleSyncTargetState =
     totalActivePatterns === 0 || readyPatternsCount === 0
       ? 'incomplete'
-      : Boolean(project.sequenciadorSyncedAt && isSeqLinked)
+      : project.sequenciadorSyncedAt && isSeqLinked
         ? 'synced'
         : isSeqLinked || readyPatternsCount >= totalActivePatterns
           ? 'ready'
           : 'incomplete';
 
+  const orgBadge = buildOrganizadorTargetBadge({
+    state: orgState,
+    canSync: orgCanSync,
+    isLinked: isOrgLinked,
+    validatedNotesCount,
+    totalActivePatterns,
+    language,
+  });
+  const packBadge = buildVocalPackTargetBadge({
+    state: packState,
+    readyAudioCount,
+    anchorsReadyCount,
+    totalActivePatterns,
+    language,
+  });
+  const seqBadge = buildSequenciadorTargetBadge({
+    state: seqState,
+    isLinked: isSeqLinked,
+    readyPatternsCount,
+    totalActivePatterns,
+    language,
+  });
+
   return {
     organizador: {
       state: orgState,
+      badge: orgBadge,
       documentId,
       isLinked: isOrgLinked,
       hasLyrics,
+      validatedNotesCount,
+      totalActivePatterns,
       grammarVersion: project.grammarVersion ?? VOCAL_GRAMMAR_VERSION,
       troupeKey: dualScale.troupeScaleLabel,
       officialBpm,
@@ -99,6 +133,7 @@ export function computeTripleSyncStatus(
     },
     vocalPack: {
       state: packState,
+      badge: packBadge,
       packId: resolveCanonicalToadaPackId(project),
       readyAudioCount,
       notesReadyCount,
@@ -109,6 +144,7 @@ export function computeTripleSyncStatus(
     },
     sequenciador: {
       state: seqState,
+      badge: seqBadge,
       linkedPresetId,
       isLinked: isSeqLinked,
       isMasterDriven: isProjectDrivenBySequenciador(project),

@@ -12,11 +12,15 @@ import {
 
 function buildBackfillAttemptSignature(project: ToadaProject): string {
   const parts = (project.patterns || []).map((p) => {
+    const variantPcmLen = Object.values(p.variants || {}).reduce(
+      (sum, v) => sum + (v?.recordingResult?.pcm?.length || 0),
+      0
+    );
     const pcmLen =
       p.correctedAudioSamples?.length ||
       p.rawAudioSamples?.length ||
       p.recordingResult?.pcm?.length ||
-      0;
+      variantPcmLen;
     const activeCount =
       (p.anacrusisSteps || []).filter((s) => s.active && !s.isTie).length +
       (p.mainSteps || []).filter((s) => s.active && !s.isTie).length;

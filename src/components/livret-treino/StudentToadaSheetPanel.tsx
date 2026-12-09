@@ -11,6 +11,7 @@ import { useAudioHardware } from '../../context/AudioHardwareContext';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { resolveProjectDualScale } from '../../utils/scaleTranspositionHelper';
 import { cleanHtmlText } from '../../utils/htmlLyricsHelper';
+import { resolvePatternPhoneticLine } from '../../utils/phoneticLineExtractor';
 import { resolvePatternPlaybackBuffer } from '../../utils/patternAudioGeometry';
 import { resolvePatternSectionTargetBpm } from '../../utils/slotEffectiveBpmResolver';
 import { getOrComputeTroupeTransposedPCM } from '../../audio/formantPreservingPitchShifter';
@@ -114,6 +115,7 @@ export const StudentToadaSheetPanel: React.FC = () => {
         <div className="flex flex-col gap-2 pt-1">
           {project.patterns.map((pat) => {
             const isPux = pat.role === 'puxador', cleanText = formatCleanLyric(pat.assignedLyricsText, pat.name);
+            const cleanPhonetic = resolvePatternPhoneticLine(pat, project) || undefined;
             const patTargetBpm = resolvePatternSectionTargetBpm(pat, globalBpm);
             const showPatBpmBadge = Math.round(patTargetBpm) !== Math.round(globalBpm);
             const hasAudio = Boolean(resolvePatternPlaybackBuffer(pat, patTargetBpm, { fallbackSampleRate: recordedSampleRate })?.pcm?.length);
@@ -125,7 +127,7 @@ export const StudentToadaSheetPanel: React.FC = () => {
                   {showPatBpmBadge && <span className="px-1.5 py-0.5 text-[10px] font-mono font-bold rounded bg-amber-500/20 text-[#9a3412] dark:text-amber-300 shrink-0 mt-0.5">{Math.round(patTargetBpm)} BPM</span>}
                   <div className="flex flex-col min-w-0">
                     <span className="font-serif text-sm sm:text-base text-theme-ink leading-snug">{cleanText || t('studentNoLyricsYet')}</span>
-                    {shouldDisplayPhoneticLine(cleanText, pat.assignedPhoneticText) && <span className="text-[11px] font-mono italic text-[var(--cordel-secondary-text)]">[Phon.] {pat.assignedPhoneticText}</span>}
+                    {shouldDisplayPhoneticLine(cleanText, cleanPhonetic) && <span className="text-[11px] font-mono italic text-[var(--cordel-secondary-text)]">[Phon.] {cleanPhonetic}</span>}
                   </div>
                 </div>
                 {hasAudio && (

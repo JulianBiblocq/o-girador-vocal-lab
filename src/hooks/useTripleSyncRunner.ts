@@ -23,6 +23,12 @@ export interface TripleSyncRunState {
   sequenciador: SyncStepStatus;
 }
 
+export interface TripleSyncStepErrors {
+  organizador?: string;
+  vocalPack?: string;
+  sequenciador?: string;
+}
+
 const INITIAL_RUN_STATE: TripleSyncRunState = {
   organizador: 'idle',
   vocalPack: 'idle',
@@ -37,6 +43,7 @@ export function useTripleSyncRunner(params: {
   const { project, groupId, loadProject } = params;
   const { t, language } = useLanguage();
   const [runState, setRunState] = useState<TripleSyncRunState>(INITIAL_RUN_STATE);
+  const [stepErrors, setStepErrors] = useState<TripleSyncStepErrors>({});
   const [isRunningAll, setIsRunningAll] = useState(false);
   const [progressMsg, setProgressMsg] = useState('');
   const [isSeqModalOpen, setIsSeqModalOpen] = useState(false);
@@ -51,6 +58,7 @@ export function useTripleSyncRunner(params: {
 
   const syncOrganizador = useCallback(async (baseProj: ToadaProject): Promise<ToadaProject> => {
     setRunState((prev) => ({ ...prev, organizador: 'running' }));
+    setStepErrors((prev) => ({ ...prev, organizador: undefined }));
     try {
       const readyProj = prepareAnchoredProject(baseProj);
       const res = await publishToadaToOrganizador(readyProj, readyProj.toadaMeta?.groupId || groupId || undefined);
@@ -71,14 +79,17 @@ export function useTripleSyncRunner(params: {
       setRunState((prev) => ({ ...prev, organizador: 'done' }));
       return nextProj;
     } catch (err: any) {
+      const errText = err?.message || 'err';
       setRunState((prev) => ({ ...prev, organizador: 'error' }));
-      window.dispatchEvent(new CustomEvent('app-toast', { detail: { type: 'error', message: t('publishOrganizadorErrorToast', { err: err?.message || 'err' }) } }));
+      setStepErrors((prev) => ({ ...prev, organizador: errText }));
+      window.dispatchEvent(new CustomEvent('app-toast', { detail: { type: 'error', message: t('publishOrganizadorErrorToast', { err: errText }) } }));
       throw err;
     }
   }, [groupId, loadProject, prepareAnchoredProject, t]);
 
   const publishVocalPack = useCallback(async (baseProj: ToadaProject): Promise<ToadaProject> => {
     setRunState((prev) => ({ ...prev, vocalPack: 'running' }));
+    setStepErrors((prev) => ({ ...prev, vocalPack: undefined }));
     try {
       const readyProj = prepareAnchoredProject(baseProj);
       const res = await publishToadaToSequencer(readyProj, setProgressMsg);
@@ -101,8 +112,10 @@ export function useTripleSyncRunner(params: {
       }));
       return nextProj;
     } catch (err: any) {
+      const errText = err?.message || 'Pack error';
       setRunState((prev) => ({ ...prev, vocalPack: 'error' }));
-      window.dispatchEvent(new CustomEvent('app-toast', { detail: { type: 'error', message: err?.message || 'Pack error' } }));
+      setStepErrors((prev) => ({ ...prev, vocalPack: errText }));
+      window.dispatchEvent(new CustomEvent('app-toast', { detail: { type: 'error', message: errText } }));
       throw err;
     }
   }, [loadProject, prepareAnchoredProject, t]);
@@ -111,6 +124,7 @@ export function useTripleSyncRunner(params: {
     if (isRunningAll) return;
     setIsRunningAll(true);
     setRunState(INITIAL_RUN_STATE);
+    setStepErrors({});
     setProgressMsg('');
     let working = prepareAnchoredProject(project);
     let doneCount = 0;
@@ -163,8 +177,14 @@ export function useTripleSyncRunner(params: {
       window.dispatchEvent(new CustomEvent('app-toast', {
         detail: { type: 'success', message: t('tripleSyncMasterDoneToast', { done: doneCount }) },
       }));
-    } catch {
-      // Les toasts d'erreur ciblés ont déjà été émis par chaque étape.
+    } catch (err: any) {
+      const errText = err?.message || 'Sync error';
+      setRunState((prev) => ({
+        ...prev,
+        ...(prev.sequenciador === 'running' ? { sequenciador: 'error' } : {}),
+        ...(prev.vocalPack === 'running' ? { vocalPack: 'error' } : {}),
+      }));
+      setStepErrors((prev) => ({ ...prev, sequenciador: prev.sequenciador ?? errText }));
     } finally {
       setIsRunningAll(false);
       setProgressMsg('');
@@ -173,6 +193,7 @@ export function useTripleSyncRunner(params: {
 
   return {
     runState,
+    stepErrors,
     isRunningAll,
     progressMsg,
     isSeqModalOpen,

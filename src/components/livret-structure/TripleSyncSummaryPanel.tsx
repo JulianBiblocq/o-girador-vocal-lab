@@ -59,7 +59,13 @@ export const TripleSyncSummaryPanel: React.FC = () => {
                 <FileText className="w-3.5 h-3.5 text-[#9a3412] dark:text-amber-300 shrink-0" />
                 <span>{t('tripleSyncOrgTitle')}</span>
               </span>
-              <TripleSyncTargetBadge state={status.organizador.state} stepStatus={runner.runState.organizador} t={t} />
+              <TripleSyncTargetBadge
+                state={status.organizador.state}
+                stepStatus={runner.runState.organizador}
+                badge={status.organizador.badge}
+                errorMessage={runner.stepErrors.organizador}
+                t={t}
+              />
             </div>
             <span className="text-[10.5px] text-[var(--cordel-secondary-text)]">
               {status.organizador.documentId
@@ -92,7 +98,13 @@ export const TripleSyncSummaryPanel: React.FC = () => {
                 <CloudUpload className="w-3.5 h-3.5 text-[#0f766e] dark:text-teal-300 shrink-0" />
                 <span>{t('tripleSyncPackTitle')}</span>
               </span>
-              <TripleSyncTargetBadge state={status.vocalPack.state} stepStatus={runner.runState.vocalPack} t={t} />
+              <TripleSyncTargetBadge
+                state={status.vocalPack.state}
+                stepStatus={runner.runState.vocalPack}
+                badge={status.vocalPack.badge}
+                errorMessage={runner.stepErrors.vocalPack}
+                t={t}
+              />
             </div>
             <span className="text-[10.5px] text-[var(--cordel-secondary-text)] truncate">
               {status.vocalPack.packId}
@@ -124,7 +136,13 @@ export const TripleSyncSummaryPanel: React.FC = () => {
                 <Drum className="w-3.5 h-3.5 text-theme-accent shrink-0" />
                 <span>{t('tripleSyncSeqTitle')}</span>
               </span>
-              <TripleSyncTargetBadge state={status.sequenciador.state} stepStatus={runner.runState.sequenciador} t={t} />
+              <TripleSyncTargetBadge
+                state={status.sequenciador.state}
+                stepStatus={runner.runState.sequenciador}
+                badge={status.sequenciador.badge}
+                errorMessage={runner.stepErrors.sequenciador}
+                t={t}
+              />
             </div>
             <span className="text-[10.5px] text-[var(--cordel-secondary-text)]">
               {status.sequenciador.isLinked

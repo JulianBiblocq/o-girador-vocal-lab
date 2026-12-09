@@ -8,6 +8,7 @@ import type { ParsedLyricsSegment, TimeAnchor } from '../types/toadaDocument.typ
 import { extractTimeAnchors, isAnchorOnlyLine, convertTwoLineNotationToBrackets } from './timeAnchorParser';
 import { extractChordsFromTextLine, INLINE_CHORD_REGEX } from './chordParser';
 import { parseVocalSlashTokens } from './vocalGrammarV2';
+import { extractCleanPhoneticLines } from './phoneticLineExtractor';
 
 export interface InlineDirectives {
   cleanText: string; measuresCount?: 1 | 2 | 3 | 4; hasAnacrusis?: boolean; anacrusisBeats?: number;
@@ -123,7 +124,7 @@ export function parseOrganizadorCardLine(lineText: string, boldRole: VocalRole =
 
 export function parseOrganizadorToadaSegments(rawStructureText: string, rawPhonetic?: string, boldRole: VocalRole = 'puxador', beatsPerMeasure = 4, grammarVersion = 1): ParsedLyricsSegment[] {
   const cardLines = parseOrganizadorCards(rawStructureText);
-  const phonLines = rawPhonetic ? rawPhonetic.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && l !== '____' && l !== '____*') : [];
+  const phonLines = extractCleanPhoneticLines(rawPhonetic);
   const segments: ParsedLyricsSegment[] = [];
   let currentSectionName: string | undefined, currentSectionBpm: number | undefined, cardIdx = 0;
 
