@@ -4,7 +4,7 @@
  * publication dans `/toada_packs/{packId}` et purge automatique des anciens `.wav` Storage de cette Toada (< 140 lignes).
  */
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
-import { doc, setDoc } from 'firebase/firestore';
+import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { db } from '../firebase/config';
 import { storage } from './firebaseClient';
 import { type ToadaProject, type VocalPatternItem, DEFAULT_TOADA_BPM } from '../types/toadaProject.types';
@@ -27,17 +27,9 @@ import { computeWavBufferFingerprint, extractStoragePathFromAudioUrl, purgeStale
 import { resolvePatternPlaybackBuffer, resolvePatternRecordedBpm } from '../utils/patternAudioGeometry';
 import { alignPitchCurveToResolvedFrame, doesPatternRequireSinglePassDsp } from '../utils/patternSinglePassDsp';
 import { ensureProjectVocalSyllableAnchors } from '../utils/vocalSyllableAnchorsBackfill';
+import { stripUndefinedFirestoreDeep } from '../utils/firestorePayloadSanitizer';
 
-export function removeUndefinedFields<T>(obj: T): T {
-  if (obj === null || obj === undefined) return null as unknown as T;
-  if (Array.isArray(obj)) return obj.map((item) => removeUndefinedFields(item)) as unknown as T;
-  if (typeof obj === 'object') {
-    const clean: Record<string, any> = {};
-    for (const [key, value] of Object.entries(obj)) if (value !== undefined) clean[key] = removeUndefinedFields(value);
-    return clean as T;
-  }
-  return obj;
-}
+export const removeUndefinedFields = stripUndefinedFirestoreDeep;
 
 export const getSequenciadorUrl = (toadaId: string): string => getSequenciadorToadaUrl(toadaId);
 
@@ -47,10 +39,15 @@ export function getActiveTimelinePatterns(project: ToadaProject): VocalPatternIt
 }
 
 export function buildSequencerToadaPackDocument(
-  project: ToadaProject, processedPatterns?: Record<string, any>[], targetSequenciadorBpm?: number, explicitGroupId?: string | null
+  project: ToadaProject,
+  processedPatterns?: Record<string, any>[],
+  targetSequenciadorBpm?: number,
+  explicitGroupId?: string | null,
+  explicitOwnerId?: string | null
 ): Record<string, any> {
   const toadaId = resolveCanonicalToadaPackId(project);
   const groupId = String(explicitGroupId || project.toadaMeta?.groupId || '').trim().toLowerCase() || undefined;
+  const ownerId = String(explicitOwnerId || '').trim() || undefined;
   const referencePitchHz = sanitizePitchHz(project.referencePitchHz ?? project.toadaMeta?.referencePitchHz);
   const recordedAtPitchHz = sanitizePitchHz(project.recordedAtPitchHz ?? referencePitchHz);
   const projectBpm = Number(targetSequenciadorBpm || project.bpm || project.toadaMeta?.bpmDefaut || DEFAULT_TOADA_BPM);
@@ -65,8 +62,8 @@ export function buildSequencerToadaPackDocument(
     });
   })).map((pat) => ({ ...pat, sungKey: pat.sungKey ?? dualScale.sungScaleLabel, troupeKey: pat.troupeKey ?? dualScale.troupeScaleLabel, transpositionSemitones: pat.transpositionSemitones ?? shiftSt, ignoreMelodyPitch }));
 
-  return {
-    id: toadaId, documentId: project.toadaMeta?.id, title: project.title, groupId, bpm: projectBpm, timeSignature: project.timeSignature,
+  return stripUndefinedFirestoreDeep({
+    id: toadaId, documentId: project.toadaMeta?.id, title: project.title, groupId, ownerId, bpm: projectBpm, timeSignature: project.timeSignature,
     grammarVersion: VOCAL_GRAMMAR_VERSION, referencePitchHz, recordedAtPitchHz, sequenciadorExportMode, ignoreMelodyPitch,
     sungKey: dualScale.sungScaleLabel, troupeKey: dualScale.troupeScaleLabel,
     sungScaleRoot: dualScale.sungScaleRoot, sungScaleMode: dualScale.sungScaleMode, troupeScaleRoot: dualScale.troupeScaleRoot,
@@ -84,7 +81,7 @@ export function buildSequencerToadaPackDocument(
     patterns, arrangementSlots: project.slots || [], slots: project.slots || [],
     harmonyConfig: project.harmonyConfig ?? null, globalHarmonyGrid: project.globalHarmonyGrid ?? null,
     createdAt: (project as any).createdAt || Date.now(), updatedAt: Date.now(),
-  };
+  });
 }
 
 export async function publishToadaToSequencer(
@@ -187,7 +184,13 @@ export async function publishToadaToSequencer(
 
   onProgress?.('Enregistrement du pack et nettoyage Cloud...');
   const tenantCtx = await resolveActiveTenantContext(project.toadaMeta?.groupId);
-  const publishedPack = removeUndefinedFields(buildSequencerToadaPackDocument(normalizedProject, processedPatterns, targetSequenciadorBpm, tenantCtx.groupId));
+  const existingPackSnap = await getDoc(doc(db, 'toada_packs', toadaId)).catch(() => null);
+  const existingPackData = existingPackSnap?.exists() ? existingPackSnap.data() : null;
+  const effectiveGroupId = String(existingPackData?.groupId || tenantCtx.groupId || project.toadaMeta?.groupId || '').trim() || undefined;
+  const effectiveOwnerId = String(existingPackData?.ownerId || tenantCtx.uid || '').trim() || undefined;
+  const publishedPack = stripUndefinedFirestoreDeep(
+    buildSequencerToadaPackDocument(normalizedProject, processedPatterns, targetSequenciadorBpm, effectiveGroupId, effectiveOwnerId)
+  );
   await setDoc(doc(db, 'toada_packs', toadaId), publishedPack);
   const purgedCloudFilesCount = options?.purgeStorageOrphans === false ? 0 : await purgeStalePackWavsFromStorage(toadaId, keptStoragePaths);
   return { success: true, toadaId, sequenciadorUrl: getSequenciadorUrl(toadaId), exportedPatternsCount: activePatterns.length, uploadedWavsCount: uploadedByHash.size, purgedCloudFilesCount, savedMegabytes: unusedSummary.formattedMegabytes, publishedPack };

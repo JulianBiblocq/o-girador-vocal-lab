@@ -11,9 +11,31 @@ import { useToadaProject } from '../../context/ToadaProjectContext';
 import { useOrganizadorAuth } from '../../hooks/useOrganizadorAuth';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { computeTripleSyncStatus } from '../../utils/tripleSyncStatusHelper';
-import { useTripleSyncRunner } from '../../hooks/useTripleSyncRunner';
+import { useTripleSyncRunner, type SyncStepStatus } from '../../hooks/useTripleSyncRunner';
 import { SamambaiaRepertoireTargetModal } from '../modals/SamambaiaRepertoireTargetModal';
 import { TripleSyncTargetBadge } from './TripleSyncTargetBadge';
+
+function CardErrorBanner({
+  status,
+  message,
+  fallback,
+}: {
+  status: SyncStepStatus;
+  message?: string;
+  fallback: string;
+}) {
+  if (status !== 'error') return null;
+  const text = (message || fallback).trim();
+  return (
+    <p
+      role="alert"
+      title={text}
+      className="m-0 mt-1 px-2 py-1 rounded border border-red-500/45 bg-red-600/10 text-[10px] leading-snug text-red-700 dark:text-red-300 break-words line-clamp-2"
+    >
+      {text}
+    </p>
+  );
+}
 
 export const TripleSyncSummaryPanel: React.FC = () => {
   const { project, loadProject } = useToadaProject();
@@ -79,6 +101,11 @@ export const TripleSyncSummaryPanel: React.FC = () => {
                 key: status.organizador.troupeKey,
               })}
             </span>
+            <CardErrorBanner
+              status={runner.runState.organizador}
+              message={runner.stepErrors.organizador}
+              fallback={t('tripleSyncTipErrorGeneric')}
+            />
           </div>
           <button
             type="button"
@@ -117,6 +144,11 @@ export const TripleSyncSummaryPanel: React.FC = () => {
                 total: status.vocalPack.totalActivePatterns,
               })}
             </span>
+            <CardErrorBanner
+              status={runner.runState.vocalPack}
+              message={runner.stepErrors.vocalPack}
+              fallback={t('tripleSyncTipErrorGeneric')}
+            />
           </div>
           <button
             type="button"
@@ -155,6 +187,11 @@ export const TripleSyncSummaryPanel: React.FC = () => {
                 total: status.sequenciador.totalActivePatterns,
               })}
             </span>
+            <CardErrorBanner
+              status={runner.runState.sequenciador}
+              message={runner.stepErrors.sequenciador}
+              fallback={t('tripleSyncTipErrorGeneric')}
+            />
           </div>
           <button
             type="button"

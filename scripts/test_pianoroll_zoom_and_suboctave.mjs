@@ -30,7 +30,7 @@ globalThis.localStorage = {
   clear: () => memStore.clear(),
 };
 
-const { resolveActiveMidiAtSec } = await import('../src/components/livret-melodia/PianoRollStickyKeysCanvas.tsx');
+const { resolveActiveMidiAtSec } = await import('../src/components/livret-melodia/pianoRollKeyboardMetrics.ts');
 const { secToGridX, computePlayheadAnchoredScrollLeft } = await import('../src/components/livret-melodia/usePianoRollViewport.ts');
 const { decimateZeroPhase5200Hz, SwipeErbFrameScorer } = await import('../src/audio/swipeErbPitchScorer.ts');
 const { extractContinuousPitchCurve } = await import('../src/audio/pitchExtractor.ts');

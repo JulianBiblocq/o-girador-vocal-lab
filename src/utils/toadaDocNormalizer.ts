@@ -31,9 +31,9 @@ export function normalizeLexiconList(raw: any): ToadaLexiconEntry[] {
           mot: mot || 'Vocabulaire',
           explication: explication || traductionFr,
           traductionFr: traductionFr || explication,
-          phonetique: item.phonetique || undefined,
-          conseilDiction: item.conseilDiction || undefined,
-          soundCardId: item.soundCardId || undefined,
+          ...(item.phonetique ? { phonetique: item.phonetique } : {}),
+          ...(item.conseilDiction ? { conseilDiction: item.conseilDiction } : {}),
+          ...(item.soundCardId ? { soundCardId: item.soundCardId } : {}),
           categorie: item.categorie || 'maracatu',
         };
       })
@@ -55,14 +55,14 @@ export function normalizeQuizList(raw: any): ToadaQuizItem[] {
       const options = Array.isArray(q.options) ? q.options.map((opt: any) => String(opt || '').trim()).filter(Boolean) : [];
       const correctIndex = typeof q.correctIndex === 'number' && q.correctIndex >= 0 && q.correctIndex < options.length ? q.correctIndex : 0;
       return {
-        id: q.id || undefined,
+        ...(q.id ? { id: q.id } : {}),
         question,
         options: options.length >= 2 ? options : [...options, 'Option B'],
         correctIndex,
         termeBr: String(q.termeBr || q.terme || '').trim(),
         traductionFr: String(q.traductionFr || q.reponse || (options[correctIndex] || '')).trim(),
-        phonetique: q.phonetique || undefined,
-        extraitTexte: q.extraitTexte || undefined,
+        ...(q.phonetique ? { phonetique: q.phonetique } : {}),
+        ...(q.extraitTexte ? { extraitTexte: q.extraitTexte } : {}),
         type: q.type || 'traduction_br_fr',
       };
     })

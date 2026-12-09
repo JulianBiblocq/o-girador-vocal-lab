@@ -35,7 +35,7 @@ export function generateQuizFromLexicon(entries: ToadaLexiconEntry[]): ToadaQuiz
         correctIndex: ref.quizCorrectIndex ?? 0,
         termeBr: entry.mot,
         traductionFr: entry.traductionFr,
-        phonetique: entry.phonetique,
+        ...(entry.phonetique ? { phonetique: entry.phonetique } : {}),
         type: 'sens_culturel',
       });
       continue;
@@ -78,7 +78,7 @@ export function generateQuizFromLexicon(entries: ToadaLexiconEntry[]): ToadaQuiz
       correctIndex: correctIndex >= 0 ? correctIndex : 0,
       termeBr: entry.mot,
       traductionFr: entry.traductionFr,
-      phonetique: entry.phonetique,
+      ...(entry.phonetique ? { phonetique: entry.phonetique } : {}),
       type: 'traduction_br_fr',
     });
   }

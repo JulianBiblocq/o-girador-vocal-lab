@@ -1,7 +1,7 @@
 /**
  * lightToadaPackPublisher.ts
  * Synchronisation automatique d'un pack mélodique et structurel léger (< 50 Ko, sans upload WAV)
- * vers Firestore `/toada_packs/{toadaId}` lors du renvoi Cantador ➔ Organizador (< 115 lignes).
+ * vers Firestore `/toada_packs/{toadaId}` lors du renvoi Cantador -> Organizador.
  */
 import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
 import { db } from '../firebase/config';
@@ -19,18 +19,23 @@ import { isProjectDrivenBySequenciador } from '../utils/sequenciadorMasterLock';
 import { doesToadaPackMatchProject } from '../utils/cloudMasterSyncHelpers';
 import { extractVocalSyllableAnchorsFromSteps, sanitizeVocalSyllableAnchors } from '../utils/vocalLearning/vocalSyllableAnchors';
 import { ensureProjectVocalSyllableAnchors } from '../utils/vocalSyllableAnchorsBackfill';
-import { removeUndefinedFields } from './cloudToadaPublisher';
+import { stripUndefinedFirestoreDeep } from '../utils/firestorePayloadSanitizer';
+import { resolveActiveTenantContext } from './activeTenantResolver';
 
 export function buildLightweightToadaScorePack(
   project: ToadaProject,
-  documentIdOrOpts?: string | { toadaId?: string; documentId?: string; groupId?: string },
+  documentIdOrOpts?: string | { toadaId?: string; documentId?: string; groupId?: string; ownerId?: string },
   targetGroupIdArg = ''
 ): Record<string, any> {
   const opts = typeof documentIdOrOpts === 'object' && documentIdOrOpts !== null ? documentIdOrOpts : null;
   const documentId = opts ? (opts.documentId || '') : String(documentIdOrOpts || '');
-  const toadaId = opts?.toadaId || resolveCanonicalToadaPackId(project, documentId ? { id: documentId } : undefined);
+  const toadaId = opts?.toadaId || resolveCanonicalToadaPackId(
+    project,
+    documentId ? { id: documentId, cantadorToadaId: project.toadaMeta?.cantadorToadaId } : undefined
+  );
   const targetGroupId = opts ? (opts.groupId || '') : targetGroupIdArg;
   const cleanGroupId = String(targetGroupId || project.toadaMeta?.groupId || '').trim().toLowerCase();
+  const cleanOwnerId = String(opts?.ownerId || '').trim();
   const bpm = Number(project.bpm || project.toadaMeta?.bpmDefaut || DEFAULT_TOADA_BPM);
   const signature = project.timeSignature || '4/4';
   const referencePitchHz = sanitizePitchHz(project.referencePitchHz ?? project.toadaMeta?.referencePitchHz);
@@ -82,8 +87,11 @@ export function buildLightweightToadaScorePack(
     };
   });
 
-  return removeUndefinedFields({
-    id: toadaId, documentId, ...(cleanGroupId ? { groupId: cleanGroupId } : {}), title: project.title,
+  return stripUndefinedFirestoreDeep({
+    id: toadaId, documentId,
+    ...(cleanGroupId ? { groupId: cleanGroupId } : {}),
+    ...(cleanOwnerId ? { ownerId: cleanOwnerId } : {}),
+    title: project.title,
     status: 'valide', cantadorValidated: true, isLightScorePack: true,
     grammarVersion: VOCAL_GRAMMAR_VERSION, bpm, signature, timeSignature: signature, referencePitchHz,
     sungKey: dual.sungScaleLabel, troupeKey: dual.troupeScaleLabel,
@@ -116,7 +124,7 @@ export function mergeLightweightPackWithExisting(
       existingList.find((ep) => ep?.cardIndex !== undefined && ep.cardIndex === np.cardIndex && ep.role === np.role) ??
       existingList.find((ep) => ep?.name && ep.name === np.name && ep.role === np.role);
     if (!match) return np;
-    return removeUndefinedFields({
+    return stripUndefinedFirestoreDeep({
       ...np,
       audioUrl: np.audioUrl ?? match.audioUrl,
       recordedBpm: match.recordedBpm ?? np.recordedBpm,
@@ -140,9 +148,13 @@ export function mergeLightweightPackWithExisting(
   const masterSt = seqDriven && existingPack.transpositionSemitones !== undefined
     ? existingPack.transpositionSemitones
     : nextPack.transpositionSemitones;
+  const preservedGroupId = String(existingPack.groupId || nextPack.groupId || '').trim();
+  const preservedOwnerId = String(existingPack.ownerId || nextPack.ownerId || '').trim();
 
-  return removeUndefinedFields({
+  return stripUndefinedFirestoreDeep({
     ...nextPack,
+    ...(preservedGroupId ? { groupId: preservedGroupId } : {}),
+    ...(preservedOwnerId ? { ownerId: preservedOwnerId } : {}),
     bpm: masterBpm,
     troupeKey: masterTroupeKey,
     troupeScaleRoot: masterTroupeRoot,
@@ -158,18 +170,33 @@ export async function syncLightweightToadaPackToFirestore(
   targetGroupId: string
 ): Promise<Record<string, any>> {
   const { project: anchoredProject } = ensureProjectVocalSyllableAnchors(project);
-  const toadaId = resolveCanonicalToadaPackId(anchoredProject, documentId ? { id: documentId } : undefined);
-  const packPayload = buildLightweightToadaScorePack(anchoredProject, { toadaId, documentId, groupId: targetGroupId });
+  const tenantCtx = await resolveActiveTenantContext(targetGroupId || anchoredProject.toadaMeta?.groupId);
+  const toadaId = resolveCanonicalToadaPackId(
+    anchoredProject,
+    documentId ? { id: documentId, cantadorToadaId: anchoredProject.toadaMeta?.cantadorToadaId } : undefined
+  );
   const existingSnap = await getDoc(doc(db, 'toada_packs', toadaId)).catch(() => null);
-  const finalPayload = existingSnap?.exists()
-    ? mergeLightweightPackWithExisting(packPayload, existingSnap.data(), anchoredProject)
+  const existingData = existingSnap?.exists() ? existingSnap.data() : null;
+  const effectiveGroupId = String(
+    existingData?.groupId || targetGroupId || anchoredProject.toadaMeta?.groupId || tenantCtx.groupId || ''
+  ).trim();
+  const effectiveOwnerId = String(existingData?.ownerId || tenantCtx.uid || '').trim() || undefined;
+  const packPayload = buildLightweightToadaScorePack(anchoredProject, {
+    toadaId,
+    documentId,
+    groupId: effectiveGroupId,
+    ownerId: effectiveOwnerId,
+  });
+  const finalPayload = existingData
+    ? mergeLightweightPackWithExisting(packPayload, existingData, anchoredProject)
     : packPayload;
-  await setDoc(doc(db, 'toada_packs', toadaId), finalPayload, { merge: true });
+  const sanitizedPayload = stripUndefinedFirestoreDeep(finalPayload);
+  await setDoc(doc(db, 'toada_packs', toadaId), sanitizedPayload, { merge: true });
   if (documentId) {
-    await updateDoc(doc(db, 'documents', documentId), {
+    await updateDoc(doc(db, 'documents', documentId), stripUndefinedFirestoreDeep({
       cantadorToadaId: toadaId,
       cantadorValidated: true,
-    }).catch(() => {});
+    })).catch(() => {});
   }
-  return finalPayload;
+  return sanitizedPayload;
 }

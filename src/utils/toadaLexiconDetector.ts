@@ -64,12 +64,16 @@ export function detectToadaLexicon(project: ToadaProject): ToadaLexiconEntry[] {
     if (regex.test(normalizedText)) {
       const existing = existingMap.get(termNorm);
       if (existing) {
+        const phonetique = existing.phonetique || lex.phonetique;
+        const conseilDiction = existing.conseilDiction || lex.conseilDiction;
+        const soundCardId = existing.soundCardId || lex.soundCardId;
+        const categorie = existing.categorie || lex.category;
         detected.push({
           ...existing,
-          phonetique: existing.phonetique || lex.phonetique,
-          conseilDiction: existing.conseilDiction || lex.conseilDiction,
-          soundCardId: existing.soundCardId || lex.soundCardId,
-          categorie: existing.categorie || lex.category,
+          ...(phonetique ? { phonetique } : {}),
+          ...(conseilDiction ? { conseilDiction } : {}),
+          ...(soundCardId ? { soundCardId } : {}),
+          ...(categorie ? { categorie } : {}),
         });
         existingMap.delete(termNorm);
       } else {
@@ -77,10 +81,10 @@ export function detectToadaLexicon(project: ToadaProject): ToadaLexiconEntry[] {
           mot: lex.br,
           traductionFr: lex.fr,
           explication: `${lex.fr}${lex.phonetique ? ` — Prononciation : ${lex.phonetique}` : ''}`,
-          phonetique: lex.phonetique,
-          conseilDiction: lex.conseilDiction,
-          soundCardId: lex.soundCardId,
-          categorie: lex.category,
+          ...(lex.phonetique ? { phonetique: lex.phonetique } : {}),
+          ...(lex.conseilDiction ? { conseilDiction: lex.conseilDiction } : {}),
+          ...(lex.soundCardId ? { soundCardId: lex.soundCardId } : {}),
+          ...(lex.category ? { categorie: lex.category } : {}),
           isAutoDetected: true,
         });
       }

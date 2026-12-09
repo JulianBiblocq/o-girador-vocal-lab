@@ -56,12 +56,19 @@ export function useTripleSyncRunner(params: {
     return anchored;
   }, [loadProject]);
 
-  const syncOrganizador = useCallback(async (baseProj: ToadaProject): Promise<ToadaProject> => {
+  const syncOrganizador = useCallback(async (
+    baseProj: ToadaProject,
+    options?: { skipLightPackSync?: boolean }
+  ): Promise<ToadaProject> => {
     setRunState((prev) => ({ ...prev, organizador: 'running' }));
     setStepErrors((prev) => ({ ...prev, organizador: undefined }));
     try {
       const readyProj = prepareAnchoredProject(baseProj);
-      const res = await publishToadaToOrganizador(readyProj, readyProj.toadaMeta?.groupId || groupId || undefined);
+      const res = await publishToadaToOrganizador(
+        readyProj,
+        readyProj.toadaMeta?.groupId || groupId || undefined,
+        options
+      );
       const nextProj: ToadaProject = {
         ...readyProj,
         id: res.cantadorToadaId,
@@ -128,16 +135,28 @@ export function useTripleSyncRunner(params: {
     setProgressMsg('');
     let working = prepareAnchoredProject(project);
     let doneCount = 0;
+    let orgFailed = false;
+    let packRunning = false;
+    let seqRunning = false;
 
     try {
       const initialStatus = computeTripleSyncStatus(working, language);
+      const seqId = initialStatus.sequenciador.linkedPresetId;
+      const willRunFullPack = Boolean(seqId || initialStatus.vocalPack.canPublish);
+
       if (initialStatus.organizador.canSync) {
-        working = await syncOrganizador(working);
-        doneCount++;
+        try {
+          working = await syncOrganizador(working, { skipLightPackSync: willRunFullPack });
+          doneCount++;
+        } catch {
+          orgFailed = true;
+        }
       }
 
-      const seqId = initialStatus.sequenciador.linkedPresetId;
+      let integratedLinkedMorceau = false;
       if (seqId) {
+        packRunning = true;
+        seqRunning = true;
         setRunState((prev) => ({ ...prev, vocalPack: 'running', sequenciador: 'running' }));
         const list = await fetchSamambaiaSavedMorceaux(working.toadaMeta?.groupId || groupId);
         const linked = list.find((m) => m.id === seqId) || null;
@@ -148,22 +167,22 @@ export function useTripleSyncRunner(params: {
             { targetMorceau: linked, ...(!linked.isEmptyShell ? { placementMode: hasPlaced ? 'preserve_existing' : 'bank_only' } : {}) },
             setProgressMsg
           );
-          working = { ...res.updatedProject, vocalPackSyncedAt: Date.now() };
+          const now = Date.now();
+          working = { ...res.updatedProject, vocalPackSyncedAt: now, sequenciadorSyncedAt: now };
           loadProject(working);
           await Promise.all([saveProjectToIndexedDB(working), saveToadaToLibrary(working)]);
+          packRunning = false;
+          seqRunning = false;
           setRunState((prev) => ({ ...prev, vocalPack: 'done', sequenciador: 'done' }));
           doneCount += 2;
+          integratedLinkedMorceau = true;
         } else {
-          if (initialStatus.vocalPack.canPublish) {
-            working = await publishVocalPack(working);
-            doneCount++;
-          }
-          setRunState((prev) => ({ ...prev, sequenciador: 'awaiting_modal' }));
-          setIsSeqModalOpen(true);
-          window.dispatchEvent(new CustomEvent('app-toast', { detail: { type: 'info', message: t('tripleSyncAwaitingSeqModalToast') } }));
-          return;
+          packRunning = false;
+          seqRunning = false;
         }
-      } else {
+      }
+
+      if (!integratedLinkedMorceau) {
         if (initialStatus.vocalPack.canPublish) {
           working = await publishVocalPack(working);
           doneCount++;
@@ -174,17 +193,23 @@ export function useTripleSyncRunner(params: {
         return;
       }
 
-      window.dispatchEvent(new CustomEvent('app-toast', {
-        detail: { type: 'success', message: t('tripleSyncMasterDoneToast', { done: doneCount }) },
-      }));
+      if (!orgFailed && doneCount > 0) {
+        window.dispatchEvent(new CustomEvent('app-toast', {
+          detail: { type: 'success', message: t('tripleSyncMasterDoneToast', { done: doneCount }) },
+        }));
+      }
     } catch (err: any) {
       const errText = err?.message || 'Sync error';
       setRunState((prev) => ({
         ...prev,
-        ...(prev.sequenciador === 'running' ? { sequenciador: 'error' } : {}),
-        ...(prev.vocalPack === 'running' ? { vocalPack: 'error' } : {}),
+        ...(seqRunning ? { sequenciador: 'error' } : {}),
+        ...(packRunning ? { vocalPack: 'error' } : {}),
       }));
-      setStepErrors((prev) => ({ ...prev, sequenciador: prev.sequenciador ?? errText }));
+      setStepErrors((prev) => ({
+        ...prev,
+        ...(seqRunning ? { sequenciador: errText } : {}),
+        ...(packRunning ? { vocalPack: errText } : {}),
+      }));
     } finally {
       setIsRunningAll(false);
       setProgressMsg('');

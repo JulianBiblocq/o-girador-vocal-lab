@@ -20,6 +20,7 @@ import { isLegacyDefaultToadaId, resolveCanonicalToadaPackId } from '../utils/to
 import { resolvePatternRecordedBpm } from '../utils/patternAudioGeometry';
 import { isEmptySequenciadorPreset } from '../utils/sequenciadorPresetStateDetector';
 import { ensureProjectVocalSyllableAnchors } from '../utils/vocalSyllableAnchorsBackfill';
+import { stripUndefinedFirestoreDeep } from '../utils/firestorePayloadSanitizer';
 
 function detectHasVocalToada(parsed: Record<string, any> | null, rawDoc: Record<string, any>): boolean {
   if (rawDoc?.toadaPackId || parsed?.metadata?.toadaPackId) return true;
@@ -145,8 +146,11 @@ export async function integrateToadaIntoSamambaiaMorceau(
     updatedAt: Date.now(),
   };
 
-  if (finalPresetId) await setDoc(doc(db, 'presets', finalPresetId), presetPayload, { merge: true });
-  else { presetPayload.createdAt = Date.now(); finalPresetId = (await addDoc(collection(db, 'presets'), presetPayload)).id; }
+  if (finalPresetId) await setDoc(doc(db, 'presets', finalPresetId), stripUndefinedFirestoreDeep(presetPayload), { merge: true });
+  else {
+    presetPayload.createdAt = Date.now();
+    finalPresetId = (await addDoc(collection(db, 'presets'), stripUndefinedFirestoreDeep(presetPayload))).id;
+  }
 
   let extraPurged = 0;
   if (wasTargetLegacyDefault && !isLegacyDefaultToadaId(pubRes.toadaId)) {
@@ -154,7 +158,7 @@ export async function integrateToadaIntoSamambaiaMorceau(
   }
 
   if (docId && !isLegacyDefaultToadaId(docId)) {
-    await updateDoc(doc(db, 'documents', docId), {
+    await updateDoc(doc(db, 'documents', docId), stripUndefinedFirestoreDeep({
       cantadorToadaId: pubRes.toadaId,
       cantadorValidated: true,
       bpmDefaut: sequenciadorBpm,
@@ -163,7 +167,7 @@ export async function integrateToadaIntoSamambaiaMorceau(
       sequenciadorPresetIsEmptyShell: false,
       tonaliteDefaut: pubRes.publishedPack.troupeKey,
       updatedAt: new Date().toISOString(),
-    }).catch(() => {});
+    })).catch(() => {});
   }
 
   const synced = applySequenciadorBpmBackToProject(canonicalProject, sequenciadorBpm, finalPresetId);
