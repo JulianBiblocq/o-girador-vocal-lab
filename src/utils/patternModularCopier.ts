@@ -117,6 +117,19 @@ export function copyPatternElements(source: VocalPatternItem, target: VocalPatte
     if (options.midi) Object.assign(next, { isMidiInitialized: true, midiLocked: true, foldNotesView: source.foldNotesView });
   }
   if (options.syllables) Object.assign(next, { assignedLyricsText: source.assignedLyricsText, assignedPhoneticText: source.assignedPhoneticText });
+  if (options.audio && options.rhythm) {
+    if (source.vocalSyllableAnchors?.length) {
+      const clonedAnchors = source.vocalSyllableAnchors.map((a) => ({ ...a }));
+      next.vocalSyllableAnchors = clonedAnchors;
+      if (next.pack?.grid) {
+        next.pack = { ...next.pack, grid: { ...next.pack.grid, vocalSyllableAnchors: clonedAnchors.map((a) => ({ ...a })) } };
+      }
+    } else {
+      delete next.vocalSyllableAnchors;
+    }
+  } else if (options.audio || options.rhythm) {
+    delete next.vocalSyllableAnchors;
+  }
   return next;
 }
 

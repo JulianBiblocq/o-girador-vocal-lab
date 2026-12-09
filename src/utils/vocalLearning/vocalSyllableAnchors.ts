@@ -11,7 +11,11 @@ export function roundMsSec(sec: number): number {
   return Math.round(Math.max(0, sec) * 1000) / 1000;
 }
 
-function clampConsonantHeadRatio(audioStartSec: number, pCenterSec: number, syllableDurationSec: number): number {
+export function isVocalAttackStep(step?: VocalStepData | null): step is VocalStepData {
+  return Boolean(step && step.active && !step.isTie && step.note !== '───' && step.tripletSlot !== 'unused');
+}
+
+export function clampConsonantHeadRatio(audioStartSec: number, pCenterSec: number, syllableDurationSec: number): number {
   const safeDur = Math.max(0.02, syllableDurationSec);
   const raw = Math.max(0, pCenterSec - audioStartSec) / safeDur;
   return Math.round(Math.max(0, Math.min(0.85, raw)) * 1000) / 1000;
@@ -25,7 +29,7 @@ function buildStepAnchor(
   isAnacrusis: boolean
 ): VocalSyllableAnchor | null {
   const st = steps[index];
-  if (!st || !st.active || st.isTie || st.note === '───' || st.tripletSlot === 'unused') {
+  if (!isVocalAttackStep(st)) {
     return null;
   }
   const hasAudioMeta =
@@ -133,4 +137,50 @@ export function rebaseVocalSyllableAnchors(
 export function sanitizeVocalSyllableAnchors(anchors?: VocalSyllableAnchor[] | null): VocalSyllableAnchor[] {
   if (!Array.isArray(anchors) || anchors.length === 0) return [];
   return rebaseVocalSyllableAnchors(anchors, 0);
+}
+
+export interface VocalAttackTarget {
+  steps: VocalStepData[];
+  stepIndex: number;
+  isAnacrusis: boolean;
+  step: VocalStepData;
+}
+
+/**
+ * Collecte dans l'ordre chronologique tous les pas d'attaque syllabiques actifs (anacrouse puis corps).
+ */
+export function collectVocalAttackTargets(params: {
+  anacrusisSteps?: VocalStepData[];
+  mainSteps?: VocalStepData[];
+  hasAnacrusis?: boolean;
+}): { hasAnac: boolean; anac: VocalStepData[]; main: VocalStepData[]; targets: VocalAttackTarget[] } {
+  const hasAnac = params.hasAnacrusis !== false && (params.anacrusisSteps?.length ?? 0) > 0;
+  const anac = hasAnac ? (params.anacrusisSteps || []) : [];
+  const main = params.mainSteps || [];
+  const targets: VocalAttackTarget[] = [];
+  anac.forEach((step, stepIndex) => {
+    if (isVocalAttackStep(step)) targets.push({ steps: anac, stepIndex, isAnacrusis: true, step });
+  });
+  main.forEach((step, stepIndex) => {
+    if (isVocalAttackStep(step)) targets.push({ steps: main, stepIndex, isAnacrusis: false, step });
+  });
+  return { hasAnac, anac, main, targets };
+}
+
+/**
+ * Vérifie que `vocalSyllableAnchors` correspond 1:1 aux attaques actives et respecte ses bornes géométriques.
+ */
+export function areVocalSyllableAnchorsSynchronized(
+  anchors: VocalSyllableAnchor[] | undefined,
+  targets: VocalAttackTarget[]
+): boolean {
+  if (!Array.isArray(anchors) || anchors.length !== targets.length) return false;
+  return targets.every((tgt, k) => {
+    const a = anchors[k];
+    if (!a || a.stepIndex !== tgt.stepIndex || Boolean(a.isAnacrusis) !== tgt.isAnacrusis) return false;
+    if (!Number.isFinite(a.audioStartSec) || !Number.isFinite(a.pCenterSec) || !Number.isFinite(a.consonantHeadRatio)) {
+      return false;
+    }
+    return a.audioStartSec >= 0 && a.pCenterSec >= a.audioStartSec && a.consonantHeadRatio >= 0 && a.consonantHeadRatio <= 0.85;
+  });
 }

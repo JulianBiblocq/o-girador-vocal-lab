@@ -23,6 +23,7 @@ export interface Lot11aStudioTriageTranslations {
   melodiaBackTripleSyncBtn: string;
   melodiaBackTripleSyncTitle: string;
   tripleSyncTitle: string;
+  tripleSyncOutboundHint: string;
   tripleSyncMasterBtn: string;
   tripleSyncMasterRunning: string;
   tripleSyncOrgTitle: string;

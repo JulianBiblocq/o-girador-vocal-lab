@@ -26,6 +26,7 @@ import { resolveCanonicalToadaPackId } from '../utils/toadaPackIdResolver';
 import { computeWavBufferFingerprint, extractStoragePathFromAudioUrl, purgeStalePackWavsFromStorage } from './cloudToadaStorageCleaner';
 import { resolvePatternPlaybackBuffer, resolvePatternRecordedBpm } from '../utils/patternAudioGeometry';
 import { alignPitchCurveToResolvedFrame, doesPatternRequireSinglePassDsp } from '../utils/patternSinglePassDsp';
+import { ensureProjectVocalSyllableAnchors } from '../utils/vocalSyllableAnchorsBackfill';
 
 export function removeUndefinedFields<T>(obj: T): T {
   if (obj === null || obj === undefined) return null as unknown as T;
@@ -89,13 +90,14 @@ export function buildSequencerToadaPackDocument(
 export async function publishToadaToSequencer(
   project: ToadaProject, onProgress?: (stepText: string) => void, targetSequenciadorBpm?: number, options?: { purgeStorageOrphans?: boolean }
 ): Promise<{ success: boolean; toadaId: string; sequenciadorUrl: string; exportedPatternsCount: number; uploadedWavsCount: number; purgedCloudFilesCount: number; savedMegabytes: string; publishedPack: Record<string, any> }> {
-  const toadaId = resolveCanonicalToadaPackId(project), normalizedProject = { ...project, id: toadaId };
+  const { project: anchoredProject } = ensureProjectVocalSyllableAnchors(project);
+  const toadaId = resolveCanonicalToadaPackId(anchoredProject), normalizedProject = { ...anchoredProject, id: toadaId };
   const processedPatterns: Record<string, any>[] = [], uploadedByHash = new Map<string, { audioUrl: string; storagePath: string }>(), keptStoragePaths = new Set<string>();
-  const projectBpm = Number(project.bpm || project.toadaMeta?.bpmDefaut || DEFAULT_TOADA_BPM), beatsPerMeasure = getBeatsPerMeasure(project.timeSignature);
-  const dualScale = resolveProjectDualScale(project, 'fr'), shiftSt = dualScale.transpositionSemitones;
-  const referencePitchHz = sanitizePitchHz(project.referencePitchHz ?? project.toadaMeta?.referencePitchHz);
-  const renderMode = resolveVoiceTuningRenderMode(project);
-  const ignoreMelodyPitch = (project.sequenciadorExportMode ?? 'rhythm_only') === 'rhythm_only';
+  const projectBpm = Number(anchoredProject.bpm || anchoredProject.toadaMeta?.bpmDefaut || DEFAULT_TOADA_BPM), beatsPerMeasure = getBeatsPerMeasure(anchoredProject.timeSignature);
+  const dualScale = resolveProjectDualScale(anchoredProject, 'fr'), shiftSt = dualScale.transpositionSemitones;
+  const referencePitchHz = sanitizePitchHz(anchoredProject.referencePitchHz ?? anchoredProject.toadaMeta?.referencePitchHz);
+  const renderMode = resolveVoiceTuningRenderMode(anchoredProject);
+  const ignoreMelodyPitch = (anchoredProject.sequenciadorExportMode ?? 'rhythm_only') === 'rhythm_only';
   const activePatterns = getActiveTimelinePatterns(normalizedProject), unusedSummary = getUnusedPatternsSummary(normalizedProject);
 
   for (let i = 0; i < activePatterns.length; i++) {

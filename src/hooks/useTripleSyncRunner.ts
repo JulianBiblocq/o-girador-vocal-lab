@@ -11,6 +11,7 @@ import { publishToadaToSequencer } from '../services/cloudToadaPublisher';
 import { fetchSamambaiaSavedMorceaux, integrateToadaIntoSamambaiaMorceau } from '../services/samambaiaMorceauIntegrator';
 import { hasExistingCustomVocalPlacement } from '../utils/sequenciadorVocalPlacementHelper';
 import { computeTripleSyncStatus } from '../utils/tripleSyncStatusHelper';
+import { ensureProjectVocalSyllableAnchors } from '../utils/vocalSyllableAnchorsBackfill';
 import { saveProjectToIndexedDB } from '../utils/projectAutoSave';
 import { saveToadaToLibrary } from '../utils/toadaLibraryStorage';
 
@@ -40,16 +41,25 @@ export function useTripleSyncRunner(params: {
   const [progressMsg, setProgressMsg] = useState('');
   const [isSeqModalOpen, setIsSeqModalOpen] = useState(false);
 
+  const prepareAnchoredProject = useCallback((baseProj: ToadaProject): ToadaProject => {
+    const { project: anchored, backfilledCount } = ensureProjectVocalSyllableAnchors(baseProj);
+    if (backfilledCount > 0) {
+      loadProject(anchored);
+    }
+    return anchored;
+  }, [loadProject]);
+
   const syncOrganizador = useCallback(async (baseProj: ToadaProject): Promise<ToadaProject> => {
     setRunState((prev) => ({ ...prev, organizador: 'running' }));
     try {
-      const res = await publishToadaToOrganizador(baseProj, baseProj.toadaMeta?.groupId || groupId || undefined);
+      const readyProj = prepareAnchoredProject(baseProj);
+      const res = await publishToadaToOrganizador(readyProj, readyProj.toadaMeta?.groupId || groupId || undefined);
       const nextProj: ToadaProject = {
-        ...baseProj,
+        ...readyProj,
         id: res.cantadorToadaId,
         organizadorSyncedAt: Date.now(),
         toadaMeta: {
-          ...(baseProj.toadaMeta || {}),
+          ...(readyProj.toadaMeta || {}),
           id: res.documentId,
           cantadorToadaId: res.cantadorToadaId,
           cantadorValidated: true,
@@ -65,22 +75,23 @@ export function useTripleSyncRunner(params: {
       window.dispatchEvent(new CustomEvent('app-toast', { detail: { type: 'error', message: t('publishOrganizadorErrorToast', { err: err?.message || 'err' }) } }));
       throw err;
     }
-  }, [groupId, loadProject, t]);
+  }, [groupId, loadProject, prepareAnchoredProject, t]);
 
   const publishVocalPack = useCallback(async (baseProj: ToadaProject): Promise<ToadaProject> => {
     setRunState((prev) => ({ ...prev, vocalPack: 'running' }));
     try {
-      const res = await publishToadaToSequencer(baseProj, setProgressMsg);
+      const readyProj = prepareAnchoredProject(baseProj);
+      const res = await publishToadaToSequencer(readyProj, setProgressMsg);
       const urlByPatId = new Map<string, string>();
       for (const pat of res.publishedPack?.patterns || []) {
         if (pat?.id && pat?.audioUrl) urlByPatId.set(pat.id, pat.audioUrl);
       }
       const nextProj: ToadaProject = {
-        ...baseProj,
+        ...readyProj,
         id: res.toadaId,
         vocalPackSyncedAt: Date.now(),
-        toadaMeta: { ...(baseProj.toadaMeta || {}), cantadorToadaId: res.toadaId },
-        patterns: baseProj.patterns.map((p) => (urlByPatId.has(p.id) ? { ...p, audioUrl: urlByPatId.get(p.id) } : p)),
+        toadaMeta: { ...(readyProj.toadaMeta || {}), cantadorToadaId: res.toadaId },
+        patterns: readyProj.patterns.map((p) => (urlByPatId.has(p.id) ? { ...p, audioUrl: urlByPatId.get(p.id) } : p)),
       };
       loadProject(nextProj);
       await Promise.all([saveProjectToIndexedDB(nextProj), saveToadaToLibrary(nextProj)]);
@@ -94,14 +105,14 @@ export function useTripleSyncRunner(params: {
       window.dispatchEvent(new CustomEvent('app-toast', { detail: { type: 'error', message: err?.message || 'Pack error' } }));
       throw err;
     }
-  }, [loadProject, t]);
+  }, [loadProject, prepareAnchoredProject, t]);
 
   const syncAllThreeTargets = useCallback(async () => {
     if (isRunningAll) return;
     setIsRunningAll(true);
     setRunState(INITIAL_RUN_STATE);
     setProgressMsg('');
-    let working = project;
+    let working = prepareAnchoredProject(project);
     let doneCount = 0;
 
     try {
@@ -158,7 +169,7 @@ export function useTripleSyncRunner(params: {
       setIsRunningAll(false);
       setProgressMsg('');
     }
-  }, [groupId, isRunningAll, language, loadProject, project, publishVocalPack, syncOrganizador, t]);
+  }, [groupId, isRunningAll, language, loadProject, prepareAnchoredProject, project, publishVocalPack, syncOrganizador, t]);
 
   return {
     runState,

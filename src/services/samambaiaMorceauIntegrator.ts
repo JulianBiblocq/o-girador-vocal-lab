@@ -19,6 +19,7 @@ import { resolveActiveTenantContext, buildGroupCandidates } from './activeTenant
 import { isLegacyDefaultToadaId, resolveCanonicalToadaPackId } from '../utils/toadaPackIdResolver';
 import { resolvePatternRecordedBpm } from '../utils/patternAudioGeometry';
 import { isEmptySequenciadorPreset } from '../utils/sequenciadorPresetStateDetector';
+import { ensureProjectVocalSyllableAnchors } from '../utils/vocalSyllableAnchorsBackfill';
 
 function detectHasVocalToada(parsed: Record<string, any> | null, rawDoc: Record<string, any>): boolean {
   if (rawDoc?.toadaPackId || parsed?.metadata?.toadaPackId) return true;
@@ -83,12 +84,13 @@ export interface IntegrateMorceauResult {
 export async function integrateToadaIntoSamambaiaMorceau(
   project: ToadaProject, options: IntegrateMorceauOptions, onProgress?: (msg: string) => void
 ): Promise<IntegrateMorceauResult> {
+  const { project: anchoredProject } = ensureProjectVocalSyllableAnchors(project);
   const target = options.targetMorceau;
   const wasTargetLegacyDefault = target?.toadaPackId === 'toada-default';
   const targetIsEmptyShell = Boolean(
     target && (target.isEmptyShell ?? isEmptySequenciadorPreset(target.rawDoc, target.parsedPreset))
   );
-  const canonicalProject: ToadaProject = { ...project, id: resolveCanonicalToadaPackId(project) };
+  const canonicalProject: ToadaProject = { ...anchoredProject, id: resolveCanonicalToadaPackId(anchoredProject) };
   const sequenciadorBpm = target
     ? (targetIsEmptyShell
       ? Math.max(30, Math.round(Number(project.bpm || project.toadaMeta?.bpmDefaut || target.bpm || 96)))

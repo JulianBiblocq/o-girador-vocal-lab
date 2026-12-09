@@ -1,11 +1,12 @@
 /**
  * TripleSyncSummaryPanel.tsx
  * Panneau récapitulatif gravé Cordel « Bilan Triple Sync » au Livret 1 :
- * état réel et action 1-clic vers Organizador (/documents), Banque Vocale Cloud (/toada_packs)
- * et Sequenciador (/presets), plus bouton maître « Synchroniser les 3 cibles » (< 175 L utiles).
+ * état réel et envoi sortant 1-clic vers Organizador (/documents), Banque Vocale Cloud (/toada_packs)
+ * et Sequenciador (/presets), plus bouton maître « Publier vers les 3 cibles » (< 175 L utiles).
  */
 import React, { useMemo } from 'react';
-import { CloudUpload, Drum, FileText, Loader2, RefreshCw } from 'lucide-react';
+import { CloudUpload, Drum, FileText, Loader2 } from 'lucide-react';
+import { OutboundArrowIcon, OutboundSendIcon } from '../icons/CordelActionIcons';
 import { useToadaProject } from '../../context/ToadaProjectContext';
 import { useOrganizadorAuth } from '../../hooks/useOrganizadorAuth';
 import { useLanguage } from '../../i18n/LanguageContext';
@@ -30,6 +31,10 @@ export const TripleSyncSummaryPanel: React.FC = () => {
           <h3 className="font-black uppercase tracking-wider text-theme-ink m-0 text-xs">
             {t('tripleSyncTitle')}
           </h3>
+          <span className="text-[10.5px] text-[var(--cordel-secondary-text)] inline-flex items-center gap-1">
+            <OutboundArrowIcon className="w-3 h-3 shrink-0 text-emerald-700 dark:text-emerald-400" />
+            <span>{t('tripleSyncOutboundHint')}</span>
+          </span>
           {runner.progressMsg && (
             <span className="text-[10.5px] text-theme-accent font-bold">{runner.progressMsg}</span>
           )}
@@ -41,7 +46,7 @@ export const TripleSyncSummaryPanel: React.FC = () => {
           onClick={runner.syncAllThreeTargets}
           className="px-3 py-1.5 rounded bg-emerald-700 hover:bg-emerald-600 text-white font-black inline-flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-55"
         >
-          {runner.isRunningAll ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+          {runner.isRunningAll ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <OutboundSendIcon className="w-3.5 h-3.5 shrink-0" />}
           <span>{runner.isRunningAll ? t('tripleSyncMasterRunning') : t('tripleSyncMasterBtn')}</span>
         </button>
       </div>
@@ -75,7 +80,7 @@ export const TripleSyncSummaryPanel: React.FC = () => {
             onClick={runner.syncOrganizador}
             className="w-full py-1.5 px-2.5 rounded cordel-btn-primary font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${runner.runState.organizador === 'running' ? 'animate-spin' : ''}`} />
+            {runner.runState.organizador === 'running' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <OutboundSendIcon className="w-3.5 h-3.5 shrink-0" />}
             <span>{t('tripleSyncOrgActionBtn')}</span>
           </button>
         </div>
@@ -107,7 +112,7 @@ export const TripleSyncSummaryPanel: React.FC = () => {
             onClick={runner.publishVocalPack}
             className="w-full py-1.5 px-2.5 rounded bg-[#0f766e] hover:opacity-90 text-white font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45"
           >
-            <CloudUpload className="w-3.5 h-3.5" />
+            {runner.runState.vocalPack === 'running' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <OutboundSendIcon className="w-3.5 h-3.5 shrink-0" />}
             <span>{t('tripleSyncPackActionBtn')}</span>
           </button>
         </div>
@@ -139,7 +144,7 @@ export const TripleSyncSummaryPanel: React.FC = () => {
             onClick={() => runner.setIsSeqModalOpen(true)}
             className="w-full py-1.5 px-2.5 rounded bg-amber-600 hover:bg-amber-500 text-white font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45"
           >
-            <Drum className="w-3.5 h-3.5" />
+            {runner.runState.sequenciador === 'running' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <OutboundSendIcon className="w-3.5 h-3.5 shrink-0" />}
             <span>{t('tripleSyncSeqActionBtn')}</span>
           </button>
         </div>

@@ -49,6 +49,9 @@ export function cloneVocalPackDeep(
       ? {
           ...pack.grid,
           steps: pack.grid.steps ? pack.grid.steps.map((s) => ({ ...s })) : [],
+          ...(pack.grid.vocalSyllableAnchors
+            ? { vocalSyllableAnchors: pack.grid.vocalSyllableAnchors.map((a) => ({ ...a })) }
+            : {}),
         }
       : pack.grid,
     pitchCurve: pack.pitchCurve ? pack.pitchCurve.map((pt) => ({ ...pt })) : [],

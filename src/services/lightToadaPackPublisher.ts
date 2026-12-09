@@ -18,6 +18,7 @@ import { resolvePatternRecordedBpm } from '../utils/patternAudioGeometry';
 import { isProjectDrivenBySequenciador } from '../utils/sequenciadorMasterLock';
 import { doesToadaPackMatchProject } from '../utils/cloudMasterSyncHelpers';
 import { extractVocalSyllableAnchorsFromSteps, sanitizeVocalSyllableAnchors } from '../utils/vocalLearning/vocalSyllableAnchors';
+import { ensureProjectVocalSyllableAnchors } from '../utils/vocalSyllableAnchorsBackfill';
 import { removeUndefinedFields } from './cloudToadaPublisher';
 
 export function buildLightweightToadaScorePack(
@@ -156,11 +157,12 @@ export async function syncLightweightToadaPackToFirestore(
   documentId: string,
   targetGroupId: string
 ): Promise<Record<string, any>> {
-  const toadaId = resolveCanonicalToadaPackId(project, documentId ? { id: documentId } : undefined);
-  const packPayload = buildLightweightToadaScorePack(project, { toadaId, documentId, groupId: targetGroupId });
+  const { project: anchoredProject } = ensureProjectVocalSyllableAnchors(project);
+  const toadaId = resolveCanonicalToadaPackId(anchoredProject, documentId ? { id: documentId } : undefined);
+  const packPayload = buildLightweightToadaScorePack(anchoredProject, { toadaId, documentId, groupId: targetGroupId });
   const existingSnap = await getDoc(doc(db, 'toada_packs', toadaId)).catch(() => null);
   const finalPayload = existingSnap?.exists()
-    ? mergeLightweightPackWithExisting(packPayload, existingSnap.data(), project)
+    ? mergeLightweightPackWithExisting(packPayload, existingSnap.data(), anchoredProject)
     : packPayload;
   await setDoc(doc(db, 'toada_packs', toadaId), finalPayload, { merge: true });
   if (documentId) {
