@@ -5,12 +5,14 @@
 import React from 'react';
 import type { VocalPatternItem } from '../../types/toadaProject.types';
 import type { SliceSegment } from '../../types/slicerSegments.types';
-import { Play, Square, Scissors, Link2, Trash2, AlertTriangle, VolumeX, Plus } from 'lucide-react';
+import { isIgnoredSliceTarget, type RepetitionCandidateInfo } from '../../utils/slicerRepetitionTriageHelper';
+import { Play, Square, Scissors, Link2, Trash2, AlertTriangle, VolumeX, Plus, CheckCircle2, Circle } from 'lucide-react';
 import { useLanguage } from '../../i18n/LanguageContext';
 
 interface SlicerSegmentRowProps {
   segment: SliceSegment; index: number; totalSegments?: number; patterns: VocalPatternItem[];
   isPlaying: boolean; isSelected: boolean; isDuplicateTarget: boolean; canMergeNext?: boolean;
+  repetitionInfo?: RepetitionCandidateInfo; onSelectWinningTake?: () => void;
   onSelect: () => void; onPlay: () => void; onUpdate: (partial: Partial<SliceSegment>) => void;
   onUpdatePauseMeasures?: (measures: 1 | 2 | 3 | 4) => void; onShiftMeasures?: (deltaMeasures: number) => void;
   onMoveSegment?: (fromIndex: number, toIndex: number) => void;
@@ -20,6 +22,7 @@ interface SlicerSegmentRowProps {
 
 export const SlicerSegmentRow: React.FC<SlicerSegmentRowProps> = ({
   segment, index, totalSegments = 1, patterns, isPlaying, isSelected, isDuplicateTarget, canMergeNext = false,
+  repetitionInfo, onSelectWinningTake,
   onSelect, onPlay, onUpdate, onUpdatePauseMeasures, onShiftMeasures, onMoveSegment,
   onInsertPauseBefore, onInsertSliceAfter, onSplit, onMergeNext, onDelete,
 }) => {
@@ -28,6 +31,9 @@ export const SlicerSegmentRow: React.FC<SlicerSegmentRowProps> = ({
   const curMeasures = segment.measuresCount ?? (segment.isPause ? 1 : 2);
   const hasAna = segment.hasAnacrusis !== false;
   const hasTail = segment.hasTailBeat !== false;
+  const selectValue = isIgnoredSliceTarget(segment.targetPatternId) ? 'ignored' : segment.targetPatternId;
+  const isRepeated = Boolean(repetitionInfo && repetitionInfo.occurrenceTotal >= 2);
+  const isWinner = repetitionInfo ? repetitionInfo.isWinner : true;
 
   const handleMeasureClick = (m: 1 | 2 | 3 | 4) => {
     if (segment.isPause && onUpdatePauseMeasures) onUpdatePauseMeasures(m);
@@ -48,7 +54,7 @@ export const SlicerSegmentRow: React.FC<SlicerSegmentRowProps> = ({
       className={`flex flex-wrap items-center justify-between gap-1.5 p-1.5 border rounded cursor-pointer transition-all ${
         segment.isPause
           ? isSelected ? 'border-stone-400 bg-stone-500/20 border-dashed' : 'border-stone-500/40 bg-stone-500/10 border-dashed'
-          : isSelected ? 'border-amber-500 bg-amber-500/10' : 'border-[var(--cordel-border-sub)] bg-[var(--cordel-subcard-bg)]'
+          : isSelected ? 'border-amber-500 bg-amber-500/10' : isRepeated && !isWinner ? 'border-[var(--cordel-border-sub)] bg-[var(--cordel-subcard-bg)] opacity-75' : 'border-[var(--cordel-border-sub)] bg-[var(--cordel-subcard-bg)]'
       }`}
     >
       <div className="flex items-center gap-1 min-w-0 shrink-0" onClick={(e) => e.stopPropagation()}>
@@ -103,14 +109,40 @@ export const SlicerSegmentRow: React.FC<SlicerSegmentRowProps> = ({
           <span className="text-[10.5px] font-bold text-[var(--cordel-secondary-text)] italic mr-auto pl-1">{t('slicerPauseRowHint')}</span>
         ) : (
           <>
-            {isDuplicateTarget && (
+            {isRepeated && repetitionInfo ? (
+              <div className="inline-flex items-center gap-1 shrink-0">
+                <span className="px-1.5 py-0.5 text-[9.5px] font-black bg-amber-500/20 text-[#9a3412] dark:text-amber-300 border border-amber-500/50 rounded">
+                  {t('slicerTakeOccurrenceBadge', { current: repetitionInfo.occurrenceIndex, total: repetitionInfo.occurrenceTotal })}
+                </span>
+                {repetitionInfo.quality.isClipped && (
+                  <span title={t('slicerTriageClippedBadge')} className="px-1 py-0.5 text-[9px] font-black bg-red-600/20 text-red-700 dark:text-red-300 border border-red-500/50 rounded inline-flex items-center gap-0.5">
+                    <AlertTriangle className="w-2.5 h-2.5 shrink-0" />
+                    <span>{t('slicerTriageClippedBadge')}</span>
+                  </span>
+                )}
+                {onSelectWinningTake && (
+                  <button
+                    type="button"
+                    onClick={onSelectWinningTake}
+                    className={`px-1.5 py-0.5 text-[9.5px] font-bold rounded border inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                      isWinner
+                        ? 'bg-emerald-700 text-white border-emerald-600'
+                        : 'cordel-card-sm text-theme-ink hover:border-emerald-500/70'
+                    }`}
+                  >
+                    {isWinner ? <CheckCircle2 className="w-3 h-3 shrink-0" /> : <Circle className="w-3 h-3 opacity-60 shrink-0" />}
+                    <span>{isWinner ? t('slicerKeptTakeBadge') : t('slicerKeepThisTakeBtn')}</span>
+                  </button>
+                )}
+              </div>
+            ) : isDuplicateTarget && (
               <span className="px-1.5 py-0.5 text-[9px] font-black bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-500/50 rounded flex items-center gap-1 shrink-0 animate-pulse">
                 <AlertTriangle className="w-3 h-3 shrink-0" /><span>{t('slicerDuplicateTargetAlert')}</span>
               </span>
             )}
-            <select value={segment.targetPatternId} onChange={(e) => onUpdate({ targetPatternId: e.target.value })}
-              className={`bg-[var(--cordel-surface)] border text-[11px] font-mono font-bold text-theme-ink px-1.5 py-0.5 rounded cursor-pointer max-w-[185px] truncate outline-none ${isDuplicateTarget ? 'border-amber-500 ring-1 ring-amber-500' : 'border-[var(--cordel-border-panel)]'}`}>
-              <option value="ignore">{t('slicerOptionIgnore')}</option>
+            <select value={selectValue} onChange={(e) => onUpdate({ targetPatternId: e.target.value, isWinningTake: undefined })}
+              className={`bg-[var(--cordel-surface)] border text-[11px] font-mono font-bold text-theme-ink px-1.5 py-0.5 rounded cursor-pointer max-w-[185px] truncate outline-none ${isRepeated && !isWinner ? 'border-amber-500/60' : 'border-[var(--cordel-border-panel)]'}`}>
+              <option value="ignored">{t('slicerOptionIgnoredFull')}</option>
               <option value="new">{t('slicerOptionNewPattern')}</option>
               <optgroup label={t('slicerExistingPatternsGroup')}>
                 {patterns.map((p, pIdx) => (

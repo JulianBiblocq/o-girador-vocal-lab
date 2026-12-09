@@ -1,7 +1,7 @@
 /**
  * SlicerMultiSection.tsx — Orchestration multi-tranches par rôle (Puxador / Coro), grille métronome, Undo/Redo 12 pas et magnétisme (< 135 lignes).
  */
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import type { DecodedAudioResult } from '../../utils/directAudioImporter';
 import type { VocalPatternItem, VocalRole, ToadaProject } from '../../types/toadaProject.types';
 import type { SliceSegment } from '../../types/slicerSegments.types';
@@ -17,6 +17,13 @@ import { SlicerMultiSegmentToolbar } from './SlicerMultiSegmentToolbar';
 import type { PostAssignBannerState } from './SlicerRoleSessionBar';
 import { SlicerSegmentWaveform } from './SlicerSegmentWaveform';
 import { SlicerSegmentList } from './SlicerSegmentList';
+import { SlicerRepetitionTriageBanner } from './SlicerRepetitionTriageBanner';
+import {
+  analyzeSliceRepetitions,
+  applyAutoTriageScoresToSegments,
+  applyWinningTakeSelection,
+  matchDetectedSlicesToConductorSlots,
+} from '../../utils/slicerRepetitionTriageHelper';
 import { Check, Loader2 } from 'lucide-react';
 import { useLanguage } from '../../i18n/LanguageContext';
 
@@ -60,7 +67,8 @@ export const SlicerMultiSection: React.FC<SlicerMultiSectionProps> = ({
     const detected = detectVocalPhrases(audio.pcm, audio.sampleRate);
     const effOff = typeof customOffset === 'number' ? customOffset : calculateInitialMasterGridOffsetSec(patterns, defaultRole, bpm, detected, project.slots, 4, audio.pcm, audio.sampleRate, mode);
     setGridOffsetSec(effOff);
-    onSegmentsChange(buildOrganizadorSlices(patterns, defaultRole, bpm, detected, effOff, project.slots, audio.pcm, audio.sampleRate, mode), effOff);
+    const rawSlices = buildOrganizadorSlices(patterns, defaultRole, bpm, detected, effOff, project.slots, audio.pcm, audio.sampleRate, mode);
+    onSegmentsChange(applyAutoTriageScoresToSegments(rawSlices, { patterns, pcm: audio.pcm, sampleRate: audio.sampleRate, bpm }), effOff);
   }, [patterns, defaultRole, bpm, audio, project.slots, onSegmentsChange]);
   const handleGapModeChange = useCallback((nextMode: SlicerGapMode) => { setGapMode(nextMode); applyAlignment(nextMode, gridOffsetSec); }, [applyAlignment, gridOffsetSec]);
 
@@ -101,7 +109,17 @@ export const SlicerMultiSection: React.FC<SlicerMultiSectionProps> = ({
     return seg ? seg.startSec + engine.getCurrentPlayheadSec() : playheadSec;
   }, [playingSegmentId, engine, segments, playheadSec]);
 
-  const activeCount = segments.filter((s) => s.targetPatternId !== 'ignore').length;
+  const triageAnalysis = useMemo(
+    () => analyzeSliceRepetitions({ segments, patterns, pcm: audio.pcm, sampleRate: audio.sampleRate, bpm }),
+    [segments, patterns, audio.pcm, audio.sampleRate, bpm]
+  );
+  const activeCount = triageAnalysis.effectiveAssignCount;
+  const handleSelectWinningTake = useCallback(
+    (patternId: string, sliceId: string) => {
+      onSegmentsChange(applyWinningTakeSelection(segments, patternId, sliceId), gridOffsetSec);
+    },
+    [segments, onSegmentsChange, gridOffsetSec]
+  );
 
   return (
     <div className="flex flex-col gap-2.5">
@@ -130,7 +148,7 @@ export const SlicerMultiSection: React.FC<SlicerMultiSectionProps> = ({
         }}
         onNudgeOffset={(d) => { const nextOff = Math.max(0, Math.round((gridOffsetSec + d) * 100) / 100); applyAlignment(gapMode, nextOff); }} onToggleCascade={() => setCascadeMove((v) => !v)}
         onAlignOrganizador={() => applyAlignment(gapMode)} onSyncOrganizador={handleSyncOrganizador}
-        onDetectSilences={() => onSegmentsChange(buildDetectedRmsSlices(audio, patterns, defaultRole, bpm, gridOffsetSec), gridOffsetSec)}
+        onDetectSilences={() => onSegmentsChange(buildDetectedRmsSlices(audio, patterns, defaultRole, bpm, gridOffsetSec, project.slots), gridOffsetSec)}
         onAddSegment={() => onSegmentsChange(insertVocalSliceAt(segments, segments.length, 2, bpm, gridOffsetSec), gridOffsetSec)}
         onAddPauseSegment={() => onSegmentsChange(insertPauseInSlices(segments, segments.length, 1, bpm, gridOffsetSec), gridOffsetSec)}
         onClearSegments={() => onSegmentsChange([], gridOffsetSec)}
@@ -140,8 +158,16 @@ export const SlicerMultiSection: React.FC<SlicerMultiSectionProps> = ({
         onSegmentsChange={(s) => onSegmentsChange(s, gridOffsetSec)} onSelectSegment={setSelectedSegmentId} onSeek={setPlayheadSec} onGridOffsetChange={(off) => applyAlignment(gapMode, off)}
         onAddSegmentAtSec={(sec) => onSegmentsChange([...segments, { id: `seg-${Date.now()}`, startSec: sec, endSec: sec + 2 * measureDur, targetPatternId: 'ignore', measuresCount: 2, hasAnacrusis: true, hasTailBeat: true }], gridOffsetSec)}
       />
+      <SlicerRepetitionTriageBanner
+        triage={triageAnalysis}
+        segments={segments}
+        playingSegmentId={playingSegmentId}
+        onPlaySegment={handlePlaySegment}
+        onSelectWinningTake={handleSelectWinningTake}
+      />
       <SlicerSegmentList
         segments={segments} patterns={patterns} playingSegmentId={playingSegmentId} selectedSegmentId={selectedSegmentId}
+        triageAnalysis={triageAnalysis} onSelectWinningTake={handleSelectWinningTake}
         onSegmentsChange={(s) => onSegmentsChange(s, gridOffsetSec)} onSelectSegment={setSelectedSegmentId} onPlaySegment={handlePlaySegment}
         onSplitSegment={(segId) => { const target = segments.find((s) => s.id === segId); if (!target) return; const [s1, s2] = splitSliceSegment(target, (target.startSec + target.endSec) / 2, bpm, gridOffsetSec); onSegmentsChange(segments.flatMap((s) => (s.id === segId ? [s1, s2] : [s])), gridOffsetSec); }}
         onMergeSegment={(segId) => { const idx = segments.findIndex((s) => s.id === segId); if (idx < 0 || idx >= segments.length - 1) return; const merged = mergeAdjacentSliceSegments(segments[idx], segments[idx + 1], bpm, gridOffsetSec); onSegmentsChange([...segments.slice(0, idx), merged, ...segments.slice(idx + 2)], gridOffsetSec); }}
@@ -152,9 +178,19 @@ export const SlicerMultiSection: React.FC<SlicerMultiSectionProps> = ({
         onInsertSliceAfter={(idx) => onSegmentsChange(insertVocalSliceAt(segments, idx, 2, bpm, gridOffsetSec), gridOffsetSec)}
         onUpdatePauseMeasures={(idx, m) => onSegmentsChange(updatePauseMeasuresWithCascade(segments, idx, m, bpm), gridOffsetSec)}
         onPreAssign={(mode) => {
-          const list = mode === 'puxador' ? patterns.filter((p) => p.role === 'puxador') : mode === 'coro' ? patterns.filter((p) => p.role === 'coro') : patterns;
-          let vIdx = 0;
-          onSegmentsChange(segments.map((s) => (s.isPause ? { ...s, targetPatternId: 'ignore' } : { ...s, targetPatternId: list[vIdx++]?.id ?? 'new' })), gridOffsetSec);
+          onSegmentsChange(
+            matchDetectedSlicesToConductorSlots({
+              segments,
+              patterns,
+              slots: project.slots,
+              roleFilter: mode,
+              bpm,
+              gridOffsetSec,
+              pcm: audio.pcm,
+              sampleRate: audio.sampleRate,
+            }),
+            gridOffsetSec
+          );
         }}
       />
       <button type="button" onClick={() => onExecuteBatchAssign(slicerBpm)} disabled={isAssigning || activeCount === 0} className={`w-full sm:w-auto sm:min-w-[320px] self-end py-2.5 px-6 cordel-btn-primary flex items-center justify-center gap-2 text-xs font-black tracking-wider uppercase cursor-pointer transition-colors bg-emerald-700 hover:bg-emerald-600 text-white shadow-md ${activeCount === 0 ? 'opacity-50 cursor-not-allowed' : ''}`}>

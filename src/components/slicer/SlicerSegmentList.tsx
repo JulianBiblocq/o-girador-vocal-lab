@@ -5,6 +5,7 @@
 import React, { useMemo } from 'react';
 import type { VocalPatternItem } from '../../types/toadaProject.types';
 import type { SliceSegment, PreAssignMode } from '../../types/slicerSegments.types';
+import { isIgnoredSliceTarget, type SliceTriageAnalysis } from '../../utils/slicerRepetitionTriageHelper';
 import { SlicerSegmentRow } from './SlicerSegmentRow';
 import { useLanguage } from '../../i18n/LanguageContext';
 
@@ -25,19 +26,22 @@ interface SlicerSegmentListProps {
   onInsertPauseBefore?: (index: number) => void;
   onInsertSliceAfter?: (index: number) => void;
   onUpdatePauseMeasures?: (index: number, measures: 1 | 2 | 3 | 4) => void;
+  triageAnalysis?: SliceTriageAnalysis;
+  onSelectWinningTake?: (patternId: string, sliceId: string) => void;
 }
 
 export const SlicerSegmentList: React.FC<SlicerSegmentListProps> = ({
   segments, patterns, playingSegmentId, selectedSegmentId,
   onSegmentsChange, onSelectSegment, onPlaySegment, onSplitSegment, onMergeSegment, onDeleteSegment, onPreAssign,
   onMoveSegment, onShiftMeasures, onInsertPauseBefore, onInsertSliceAfter, onUpdatePauseMeasures,
+  triageAnalysis, onSelectWinningTake,
 }) => {
   const { t } = useLanguage();
 
   const duplicateTargetIds = useMemo(() => {
     const counts = new Map<string, number>();
     segments.forEach((s) => {
-      if (!s.isPause && s.targetPatternId !== 'ignore' && s.targetPatternId !== 'new') {
+      if (!s.isPause && !isIgnoredSliceTarget(s.targetPatternId) && s.targetPatternId !== 'new') {
         counts.set(s.targetPatternId, (counts.get(s.targetPatternId) || 0) + 1);
       }
     });
@@ -84,24 +88,29 @@ export const SlicerSegmentList: React.FC<SlicerSegmentListProps> = ({
             {t('slicerNoSegmentsNotice')}
           </div>
         ) : (
-          segments.map((seg, idx) => (
-            <SlicerSegmentRow
-              key={seg.id} segment={seg} index={idx} totalSegments={segments.length} patterns={patterns}
-              isPlaying={playingSegmentId === seg.id} isSelected={selectedSegmentId === seg.id}
-              isDuplicateTarget={!seg.isPause && duplicateTargetIds.has(seg.targetPatternId)}
-              canMergeNext={idx < segments.length - 1 && !segments[idx + 1]?.isPause}
-              onSelect={() => onSelectSegment(seg.id)} onPlay={() => onPlaySegment(seg)}
-              onUpdate={(partial) => handleUpdateSegment(seg.id, partial)}
-              onUpdatePauseMeasures={onUpdatePauseMeasures ? (m) => onUpdatePauseMeasures(idx, m) : undefined}
-              onShiftMeasures={onShiftMeasures ? (deltaM) => onShiftMeasures(idx, deltaM) : undefined}
-              onMoveSegment={onMoveSegment}
-              onInsertPauseBefore={onInsertPauseBefore ? () => onInsertPauseBefore(idx) : undefined}
-              onInsertSliceAfter={onInsertSliceAfter ? () => onInsertSliceAfter(idx + 1) : undefined}
-              onSplit={() => onSplitSegment(seg.id)}
-              onMergeNext={onMergeSegment ? () => onMergeSegment(seg.id) : undefined}
-              onDelete={() => onDeleteSegment(seg.id)}
-            />
-          ))
+          segments.map((seg, idx) => {
+            const repInfo = triageAnalysis?.bySegmentId[seg.id];
+            return (
+              <SlicerSegmentRow
+                key={seg.id} segment={seg} index={idx} totalSegments={segments.length} patterns={patterns}
+                isPlaying={playingSegmentId === seg.id} isSelected={selectedSegmentId === seg.id}
+                isDuplicateTarget={!seg.isPause && duplicateTargetIds.has(seg.targetPatternId)}
+                repetitionInfo={repInfo}
+                onSelectWinningTake={repInfo && onSelectWinningTake ? () => onSelectWinningTake(repInfo.patternId, repInfo.segmentId) : undefined}
+                canMergeNext={idx < segments.length - 1 && !segments[idx + 1]?.isPause}
+                onSelect={() => onSelectSegment(seg.id)} onPlay={() => onPlaySegment(seg)}
+                onUpdate={(partial) => handleUpdateSegment(seg.id, partial)}
+                onUpdatePauseMeasures={onUpdatePauseMeasures ? (m) => onUpdatePauseMeasures(idx, m) : undefined}
+                onShiftMeasures={onShiftMeasures ? (deltaM) => onShiftMeasures(idx, deltaM) : undefined}
+                onMoveSegment={onMoveSegment}
+                onInsertPauseBefore={onInsertPauseBefore ? () => onInsertPauseBefore(idx) : undefined}
+                onInsertSliceAfter={onInsertSliceAfter ? () => onInsertSliceAfter(idx + 1) : undefined}
+                onSplit={() => onSplitSegment(seg.id)}
+                onMergeNext={onMergeSegment ? () => onMergeSegment(seg.id) : undefined}
+                onDelete={() => onDeleteSegment(seg.id)}
+              />
+            );
+          })
         )}
       </div>
     </div>

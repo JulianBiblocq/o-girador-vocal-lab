@@ -15,6 +15,8 @@ import { PatternLibraryBar } from '../conductor/PatternLibraryBar';
 import { PatternInjectionBar } from '../conductor/PatternInjectionBar';
 import { ToadaConductorStrip } from '../conductor/ToadaConductorStrip';
 import { BlockMusicalSettingsCard } from './BlockMusicalSettingsCard';
+import { PhraseProgressDashboard } from './PhraseProgressDashboard';
+import { TripleSyncSummaryPanel } from './TripleSyncSummaryPanel';
 import { ScaleProposalBanner } from '../common/ScaleProposalBanner';
 import { TwinPatternsManagerBar } from '../common/TwinPatternsManagerBar';
 import { SequenciadorExportBar } from '../common/SequenciadorExportBar';
@@ -69,7 +71,7 @@ export const LivretStructure: React.FC = () => {
   }, [project, loadProject, scaleProposal, dualScale, language]);
 
   return (
-    <div className="flex flex-col gap-5 w-full max-w-6xl mx-auto my-2">
+    <div className="flex flex-col gap-5 w-full my-2">
       <ScaleProposalBanner proposal={scaleProposal} onApplyScale={handleApplyScale} onKeepUncertain={handleApplyScale} onDisengageFreeMode={handleDisengageFreeMode} onDismiss={() => setScaleProposal(null)} />
       <TwinPatternsManagerBar />
 
@@ -90,6 +92,8 @@ export const LivretStructure: React.FC = () => {
         <ToadaConductorStrip outputDeviceId={selectedOutputDeviceId} isManualStructureEdit={isManualStructureEdit} onRequestManualEdit={ensureManualEdit} frameless />
       </AFitaFrame>
 
+      <PhraseProgressDashboard />
+
       <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
         <div className="lg:col-span-6 h-full"><PatternLibraryBar isManualStructureEdit={isManualStructureEdit} /></div>
         <div className="lg:col-span-6 h-full">
@@ -102,6 +106,8 @@ export const LivretStructure: React.FC = () => {
           />
         </div>
       </div>
+
+      <TripleSyncSummaryPanel />
 
       <CordelAccordion title={t('drawerStructureToolsTitle')} defaultOpen={false}>
         <div className="flex flex-col gap-3 pt-2">

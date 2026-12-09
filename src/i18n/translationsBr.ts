@@ -15,6 +15,7 @@ import { exportCleanupTranslationsBr } from './exportCleanupTranslationsBr';
 import { finishingPolishTranslationsBr } from './finishingPolishTranslationsBr';
 import { scaleTuningTranslationsBr } from './scaleTuningTranslationsBr';
 import { puxadorProfileTranslationsBr } from './puxadorProfileTranslationsBr';
+import { lot11aStudioTriageTranslationsBr } from './lot11aStudioTriageTranslationsBr';
 
 export const translationsBr: VocalLabTranslations = {
   appTitle: 'O Girador — Cantador', appSubtitle: 'Oficina Vocal - Prosódia e Canto de Maracatu', themeToggle: 'Alternar tema (Claro / Escuro)',
@@ -126,5 +127,5 @@ export const translationsBr: VocalLabTranslations = {
   pwaInstallBtn: 'Instalar',
 
   ...cloudToadaTranslationsBr, ...lexiconTranslationsBr, ...livretNavTranslationsBr, ...uiPolishTranslationsBr, ...fitaBandeirolasTranslationsBr, ...pitchDialTranslationsBr, ...phaseBRecoveryTranslationsBr, ...exportCleanupTranslationsBr, ...finishingPolishTranslationsBr,
-  ...slicerTranslationsBr, ...toadaSheetTranslationsBr, ...treinoSubTranslationsBr, ...variantTranslationsBr, ...tessituraTranslationsBr, ...harmonyTranslationsBr, ...scaleTuningTranslationsBr, ...puxadorProfileTranslationsBr,
+  ...slicerTranslationsBr, ...toadaSheetTranslationsBr, ...treinoSubTranslationsBr, ...variantTranslationsBr, ...tessituraTranslationsBr, ...harmonyTranslationsBr, ...scaleTuningTranslationsBr, ...puxadorProfileTranslationsBr, ...lot11aStudioTriageTranslationsBr,
 };

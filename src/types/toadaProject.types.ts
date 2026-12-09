@@ -168,6 +168,7 @@ export interface ToadaProject {
   previewListenTarget?: 'sung' | 'troupe';
   sequenciadorExportMode?: SequenciadorExportMode;
   organizadorSyncedAt?: number;
+  vocalPackSyncedAt?: number;
   sequenciadorSyncedAt?: number;
   sequenciadorLastExportMode?: SequenciadorExportMode;
   activePuxadorProfileId?: string;

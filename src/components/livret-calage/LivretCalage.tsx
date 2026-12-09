@@ -104,7 +104,7 @@ export const LivretCalage: React.FC = () => {
   }, [rawPCM, sampleRate, effectiveBpm, timeSignature, measuresCount, beatsPerMeasure, beatResolutions, hasAnacrusis, activeVariant, curT1, effectivePitch, activePattern, updatePatternAndVariant, setActiveLivret]);
 
   return (
-    <div className="flex flex-col gap-5 w-full max-w-[96vw] 2xl:max-w-[1860px] mx-auto my-2">
+    <div className="flex flex-col gap-5 w-full my-2">
       <TwinPatternsManagerBar />
       {isLongAudio && <LongAudioSlicerBanner durationSec={audioDurationSec} onOpenSlicer={() => setIsSlicerOpen(true)} />}
       <input ref={fileInputRef} type="file" accept="audio/*" className="hidden" onChange={handleFileChange} />

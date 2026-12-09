@@ -4,39 +4,33 @@
  * avec résolution complète des propriétés du bloc cible ou du projet actif (< 80 lignes).
  */
 import type { DecodedAudioResult } from '../../utils/directAudioImporter';
-import type { ToadaProject, VocalPatternItem, VocalRole } from '../../types/toadaProject.types';
+import type { ToadaArrangementSlot, ToadaProject, VocalPatternItem, VocalRole } from '../../types/toadaProject.types';
 import type { SliceSegment } from '../../types/slicerSegments.types';
 import { getBeatsPerMeasure } from '../../utils/musicalMath';
 import { getDefaultBeatResolutions } from '../../utils/alignmentMath';
 import { resolveProjectExtractionOptions, buildPatternAnalysisFingerprint } from '../../utils/projectExtractionOptions';
 import { extractPatternFromMasterAsync } from '../../utils/masterTakeExtractor';
 import { detectVocalPhrases } from '../../audio/silenceDetector';
-import { calculateSliceMetricT1Sec } from '../../utils/slicerAlignmentHelper';
+import { matchDetectedSlicesToConductorSlots } from '../../utils/slicerRepetitionTriageHelper';
 
 export function buildDetectedRmsSlices(
   audio: DecodedAudioResult,
   patterns: VocalPatternItem[],
   defaultRole: VocalRole,
   bpm: number,
-  gridOffsetSec: number
+  gridOffsetSec: number,
+  slots?: ToadaArrangementSlot[]
 ): SliceSegment[] {
   const detected = detectVocalPhrases(audio.pcm, audio.sampleRate);
-  const rolePats = patterns.filter((p) => p.role === defaultRole);
-  const list = rolePats.length > 0 ? rolePats : patterns;
-  return detected.map((seg, idx) => {
-    const pat = list[idx];
-    const hasAnacrusis = pat ? pat.hasAnacrusis !== false : seg.hasAnacrusis !== false;
-    const anacrusisBeats = pat?.anacrusisBeats ?? (hasAnacrusis ? 2 : 0);
-    return {
-      ...seg,
-      targetPatternId: pat ? pat.id : 'new',
-      role: pat?.role ?? defaultRole,
-      name: pat?.name,
-      measuresCount: pat?.measuresCount ?? seg.measuresCount ?? 2,
-      hasAnacrusis,
-      anacrusisBeats,
-      metricT1Sec: calculateSliceMetricT1Sec(seg.startSec, bpm, gridOffsetSec, hasAnacrusis, anacrusisBeats),
-    };
+  return matchDetectedSlicesToConductorSlots({
+    segments: detected,
+    patterns,
+    slots,
+    roleFilter: defaultRole,
+    bpm,
+    gridOffsetSec,
+    pcm: audio.pcm,
+    sampleRate: audio.sampleRate,
   });
 }
 

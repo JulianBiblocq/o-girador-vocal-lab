@@ -31,6 +31,7 @@ export interface ToadaDocument {
   signature?: string;
   timeSignature?: string;
   cantadorToadaId?: string;
+  cantadorValidated?: boolean;
   traduction?: string;
   anecdote?: string;
   notesLexique?: ToadaLexiconEntry[];

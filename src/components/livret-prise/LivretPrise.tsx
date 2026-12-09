@@ -17,6 +17,7 @@ import { getActiveBackingTrack, subscribeBackingTrack } from '../../utils/backin
 import { shouldSuspendBackingTrackForTakeTempo } from '../../audio/BackingTrackEngine';
 import { isProjectDrivenBySequenciador } from '../../utils/sequenciadorMasterLock';
 import { CabineTempoControl, type CabineTempoScope } from '../cabine/CabineTempoControl';
+import { CabinePuxadorReminderBar } from './CabinePuxadorReminderBar';
 import { CabineTimelineRibbon } from './CabineTimelineRibbon';
 import { CabineTransportRow } from './CabineTransportRow';
 import { CabineTakeActionsRow } from './CabineTakeActionsRow';
@@ -139,7 +140,7 @@ export const LivretPrise: React.FC = () => {
   }, [stopIdleProbe, takeMode, handleToggleRecord, handleToggleContinuous]);
 
   return (
-    <div className="flex flex-col gap-5 w-full max-w-5xl mx-auto my-2">
+    <div className="flex flex-col gap-5 w-full my-2">
       <TakeModeSelector mode={takeMode} onChangeMode={setTakeMode} disabled={isRecordingAny} />
       {takeMode !== 'pattern' && <ContinuousPrompterBanner info={prompterInfo} isActive={isContinuousActive} />}
 
@@ -159,6 +160,7 @@ export const LivretPrise: React.FC = () => {
           counterRoleCueEnabled={counterRoleCueEnabled} onToggleCounterRoleCue={() => setCounterRoleCueEnabled((v) => !v)}
           getContinuousLiveStatus={getContinuousLiveStatus} livePeakBinsRef={livePeakBinsRef} sampleLivePeak={sampleAnalyserPeak}
         >
+          <CabinePuxadorReminderBar disabled={isRecordingAny} />
           <CabineTempoControl
             takeBpm={bpm}
             projectBpm={projectGlobalBpm}

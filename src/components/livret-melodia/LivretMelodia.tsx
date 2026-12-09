@@ -123,11 +123,11 @@ export const LivretMelodia: React.FC<LivretMelodiaProps> = (props) => {
 
   const pack = props.initialPack ?? activePattern.pack;
   if (!hasAudio && !pack) {
-    return <div className="flex flex-col gap-3 w-full max-w-[96vw] 2xl:max-w-[1860px] mx-auto my-2"><AFitaCompassStrip /><TwinPatternsManagerBar /><MelodiaEmptyNotice /></div>;
+    return <div className="flex flex-col gap-3 w-full my-2"><AFitaCompassStrip /><TwinPatternsManagerBar /><MelodiaEmptyNotice /></div>;
   }
   if (!pack || !activePattern.rawAudioSamples) {
     return (
-      <div className="flex flex-col gap-3 w-full max-w-[96vw] 2xl:max-w-[1860px] mx-auto my-2">
+      <div className="flex flex-col gap-3 w-full my-2">
         <AFitaCompassStrip />
         <div className="cordel-card p-8 flex flex-col items-center justify-center text-center gap-2">
           <div className="w-8 h-8 rounded-full border-2 border-theme-accent border-t-transparent animate-spin" />
@@ -144,7 +144,7 @@ export const LivretMelodia: React.FC<LivretMelodiaProps> = (props) => {
   const totalDurationSec = getPatternTotalDurationSec(activePattern.hasAnacrusis !== false, activePattern.measuresCount, measureDuration, 0.25, beatDuration);
 
   return (
-    <div className="flex flex-col gap-3 w-full max-w-[96vw] 2xl:max-w-[1860px] mx-auto my-2">
+    <div className="flex flex-col gap-3 w-full my-2">
       <TwinPatternsManagerBar />
       <ScaleProposalBanner proposal={scaleProposal} onApplyScale={handleApplyScale} onKeepUncertain={handleApplyScale} onDisengageFreeMode={() => { loadProject(applyDetectedScaleToProject(project, scaleProposal?.tonic || 'A', 'chromatic', scaleProposal?.referencePitch)); setScaleProposal(null); }} onDismiss={() => setScaleProposal(null)} />
       <LivretMelodiaWorkspace key={`${project.id}-${activePattern.id}-${(activePattern.referenceMidiNotes || []).join(',')}`} {...props} initialPack={pack} cleanPCM={activePattern.rawAudioSamples} sampleRate={sampleRate} totalDurationSec={totalDurationSec} beatsPerMeasure={beatsPerMeasure} measuresCount={activePattern.measuresCount} pitchCurve={activePattern.pitchCurve} outputDeviceId={selectedOutputDeviceId} pitchShiftSemitones={activeVariant?.pitchShiftSemitones ?? 0} onAnalyzeFullProjectScale={handleAnalyzeFullProjectScale} />

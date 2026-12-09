@@ -12,6 +12,10 @@ import {
   computeGapMeasuresInSlots,
   refineMasterT1ByMultiPhrasePCenter,
 } from './slicerMasterT1Refiner';
+import {
+  computeGapMeasuresBetweenSlotIndices,
+  extractConductorRoleOccurrences,
+} from './slicerAcousticScoring';
 export { findOptimalAcousticCutSec, findOptimalMasterGridOffsetSec, findVocalTailExtinctionSec };
 export type SlicerGapMode = 'with_gaps' | 'chained';
 function windowRms(pcm: Float32Array, sampleRate: number, t0: number, t1: number): number {
@@ -116,12 +120,13 @@ export function buildOrganizadorSlices(
 ): SliceSegment[] {
   const effGridOffset = typeof gridOffsetSec === 'number' ? gridOffsetSec : calculateInitialMasterGridOffsetSec(patterns, defaultRole, bpm, detected, slots, 4, pcm, sampleRate, gapMode);
   const beatDur = 60 / (bpm || 88), measureDur = beatDur * 4, maxDurSec = pcm && sampleRate > 0 ? Math.round((pcm.length / sampleRate) * 100) / 100 : Infinity;
-  const rolePats = patterns.filter((p) => p.role === (defaultRole === 'coro' ? 'coro' : 'puxador')), targetList = rolePats.length > 0 ? rolePats : patterns;
-  if (targetList.length === 0) return [];
+  const occurrences = extractConductorRoleOccurrences(patterns, slots, defaultRole);
+  if (occurrences.length === 0) return [];
   const metaList: Array<{ pat: VocalPatternItem; t1: number; mCount: number; hasAna: boolean; anacDur: number; isIslandStart: boolean; pauseMeasures: number; pauseStartT1: number; firstVocalOffsetBeats: number; hasBoundaryExitAnchor: boolean }> = [];
-  let prevT1 = effGridOffset, prevMCount = 0;
+  let prevT1 = effGridOffset, prevMCount = 0, prevSlotIndex = -1;
 
-  targetList.forEach((pat, idx) => {
+  for (let idx = 0; idx < occurrences.length; idx++) {
+    const { pat, slotIndex } = occurrences[idx];
     const anchors = resolveFreshTimeAnchors(
       pat.rawLineCode,
       pat.timeAnchors,
@@ -134,7 +139,11 @@ export function buildOrganizadorSlices(
     const isThetic = Boolean(anchors?.length && anchors[0].beat === 1 && anchors[0].measureOffset === 0), hasAna = isThetic ? false : pat.hasAnacrusis !== false;
     const anacDur = hasAna ? (pat.anacrusisBeats ?? 2) * beatDur : 0, mCount = computeMeasuresCountFromAnchors(anchors, hasAna, pat.measuresCount ?? 1);
     const { firstVocalOffsetBeats, hasBoundaryExitAnchor } = computePatternVocalOffsetsBeats(anchors, hasAna, 4, mCount);
-    const pauseMeasures = gapMode === 'with_gaps' ? computeGapMeasuresInSlots(slots, patterns, idx > 0 ? targetList[idx - 1].id : null, pat.id) : 0;
+    const pauseMeasures = gapMode === 'with_gaps'
+      ? (slotIndex >= 0
+        ? computeGapMeasuresBetweenSlotIndices(slots, patterns, prevSlotIndex, slotIndex)
+        : computeGapMeasuresInSlots(slots, patterns, idx > 0 ? occurrences[idx - 1].pat.id : null, pat.id))
+      : 0;
     const pauseStartT1 = idx === 0 ? effGridOffset : prevT1 + prevMCount * measureDur;
     let t1 = pauseStartT1 + pauseMeasures * measureDur, isIslandStart = idx === 0 || pauseMeasures > 0;
     if (gapMode === 'chained' && detected[idx]) {
@@ -142,9 +151,10 @@ export function buildOrganizadorSlices(
       const snapM = Math.max(anacDur, Math.round((detOnset + detOff - effGridOffset) / measureDur) * measureDur + effGridOffset);
       if (idx === 0 || snapM >= prevT1 + prevMCount * measureDur) { t1 = snapM; isIslandStart = idx === 0 || snapM > prevT1 + prevMCount * measureDur; }
     }
+    if (idx > 0 && Number.isFinite(maxDurSec) && t1 >= maxDurSec - 0.1) break;
     metaList.push({ pat, t1, mCount, hasAna, anacDur, isIslandStart, pauseMeasures, pauseStartT1, firstVocalOffsetBeats, hasBoundaryExitAnchor });
-    prevT1 = t1; prevMCount = mCount;
-  });
+    prevT1 = t1; prevMCount = mCount; prevSlotIndex = slotIndex;
+  }
 
   const segments: SliceSegment[] = [];
   for (let i = 0; i < metaList.length; i++) {

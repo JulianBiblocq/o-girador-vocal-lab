@@ -10,6 +10,7 @@ import { stopAllActiveAudioEngines } from '../../audio/sharedAudioContext';
 import { executeBatchAssignAsync } from '../../utils/slicerBatchAssigner';
 import { detectVocalPhrases } from '../../audio/silenceDetector';
 import { buildOrganizadorSlices, calculateInitialMasterGridOffsetSec } from '../../utils/slicerAlignmentHelper';
+import { applyAutoTriageScoresToSegments } from '../../utils/slicerRepetitionTriageHelper';
 import { getRoleSlicerSession, setRoleSlicerSession, computeRoleReadinessCounts } from '../../utils/slicerSessionStore';
 import { useArrayHistory } from '../../hooks/useArrayHistory';
 import { registerUndoShortcutOverride } from '../../hooks/useGlobalUndoShortcuts';
@@ -39,7 +40,8 @@ export const MasterTakeSlicerModal: React.FC<SlicerModalProps> = ({ isOpen, onCl
   const loadAudioWithAutoSlices = useCallback((aud: DecodedAudioResult, targetRole: VocalRole) => {
     setActiveRole(targetRole); setPostAssignBanner(null); setAudio(aud); single.resetForLoadedAudio(aud, targetRole);
     const detected = detectVocalPhrases(aud.pcm, aud.sampleRate), autoOff = calculateInitialMasterGridOffsetSec(project.patterns, targetRole, project.bpm || 88, detected, project.slots, 4, aud.pcm, aud.sampleRate, 'with_gaps');
-    const nextSegs = buildOrganizadorSlices(project.patterns, targetRole, project.bpm || 88, detected, autoOff, project.slots, aud.pcm, aud.sampleRate);
+    const rawSegs = buildOrganizadorSlices(project.patterns, targetRole, project.bpm || 88, detected, autoOff, project.slots, aud.pcm, aud.sampleRate);
+    const nextSegs = applyAutoTriageScoresToSegments(rawSegs, { patterns: project.patterns, pcm: aud.pcm, sampleRate: aud.sampleRate, bpm: project.bpm || 88 });
     setGridOffsetSec(autoOff); resetSegments(nextSegs); setRoleSlicerSession(project.id, targetRole, { audio: aud, segments: nextSegs, gridOffsetSec: autoOff });
   }, [project.id, project.patterns, project.bpm, project.slots, resetSegments, single]);
 

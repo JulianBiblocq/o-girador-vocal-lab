@@ -10,7 +10,7 @@ export interface SliceSegment {
   endSec: number;
   onsetSec?: number;
   metricT1Sec?: number;
-  targetPatternId: string; // patternId | 'ignore' | 'new'
+  targetPatternId: string; // patternId | 'ignored' | 'ignore' | 'new'
   role?: VocalRole;
   name?: string;
   measuresCount?: 1 | 2 | 3 | 4;
@@ -18,6 +18,10 @@ export interface SliceSegment {
   anacrusisBeats?: number;
   hasTailBeat?: boolean;
   isPause?: boolean;
+  isWinningTake?: boolean;
+  qualityScore?: number;
+  peakDbfs?: number;
+  isClipped?: boolean;
 }
 
 export type PreAssignMode = 'puxador' | 'coro' | 'all';

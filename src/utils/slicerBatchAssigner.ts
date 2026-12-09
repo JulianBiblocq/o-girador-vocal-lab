@@ -16,6 +16,7 @@ import { applyUpdateVariant } from './variantContextOps';
 import { propagateSourceUpdatesToLinkedPatterns } from './patternMirrorHelper';
 import { autoDetectAndApplyACappellaScaleToProject } from '../audio/projectScaleAnalyzer';
 import { isProjectDrivenBySequenciador } from './sequenciadorMasterLock';
+import { selectWinningSegmentsForBatchAssign } from './slicerRepetitionTriageHelper';
 
 export interface BatchAssignOptions {
   project: ToadaProject; masterPCM: Float32Array; sampleRate: number; segments: SliceSegment[];
@@ -37,13 +38,20 @@ interface PreparedBatchJob {
 
 function prepareBatchJobs(options: BatchAssignOptions) {
   const { project, masterPCM, sampleRate, segments, addPattern, loadProject } = options;
-  const activeSegments = segments.filter((s) => s.targetPatternId !== 'ignore');
+  const beatsPerMeasure = getBeatsPerMeasure(project.timeSignature), defaultResolutions = getDefaultBeatResolutions(project.timeSignature);
+  const activeSegments = selectWinningSegmentsForBatchAssign(
+    segments,
+    project.patterns,
+    masterPCM,
+    sampleRate,
+    options.slicerBpm ?? project.bpm ?? DEFAULT_TOADA_BPM,
+    beatsPerMeasure
+  );
   let workingProject: ToadaProject = { ...project, patterns: [...project.patterns], slots: [...project.slots] };
   let firstAssignedId: string | null = null;
   const jobs: PreparedBatchJob[] = [];
   if (activeSegments.length === 0) return { jobs, workingProject, firstAssignedId };
 
-  const beatsPerMeasure = getBeatsPerMeasure(project.timeSignature), defaultResolutions = getDefaultBeatResolutions(project.timeSignature);
   const masterDurationSec = masterPCM.length / sampleRate;
 
   for (const segment of activeSegments) {

@@ -10,6 +10,7 @@ import { publishToadaToOrganizador } from '../../services/organizadorToadaPublis
 import { usePuxadorProfileStore } from '../../store/usePuxadorProfileStore';
 import { getBeatsPerMeasure } from '../../utils/musicalMath';
 import { validatePatternAndLearnImprint } from '../../utils/vocalLearning/patternValidationHelper';
+import { findNextUnvalidatedAudioPattern } from '../../utils/tripleSyncStatusHelper';
 import { CheckCircle2, Mic, Headphones, RefreshCw, Layers } from 'lucide-react';
 
 export const MelodiaNextStepFooter: React.FC = () => {
@@ -27,6 +28,7 @@ export const MelodiaNextStepFooter: React.FC = () => {
   const nextPattern = project.patterns.find(
     (p) => p.id !== activePattern.id && (!p.recordingResult || p.recordingResult.pcm.length === 0)
   ) ?? project.patterns.find((p) => p.id !== activePattern.id);
+  const nextUnvalidatedAudio = findNextUnvalidatedAudioPattern(project, activePattern.id);
 
   const handlePushToOrganizador = async () => {
     if (isPushingOrg) return;
@@ -37,13 +39,13 @@ export const MelodiaNextStepFooter: React.FC = () => {
         ...project, organizadorSyncedAt: Date.now(),
         toadaMeta: { ...(project.toadaMeta || {}), id: res.documentId, bpmDefaut: res.bpm, tonaliteDefaut: res.scaleLabel },
       });
-      window.dispatchEvent(new CustomEvent('app-toast', { detail: { type: 'success', message: `✓ Organizador (${res.bpm} BPM • ${res.scaleLabel})` } }));
+      window.dispatchEvent(new CustomEvent('app-toast', { detail: { type: 'success', message: `Organizador (${res.bpm} BPM • ${res.scaleLabel})` } }));
     } catch (err: any) {
       window.dispatchEvent(new CustomEvent('app-toast', { detail: { type: 'error', message: t('publishOrganizadorErrorToast', { err: err?.message || 'err' }) } }));
     } finally { setIsPushingOrg(false); }
   };
 
-  const handleValidateAndMemorize = () => {
+  const handleValidateAndMemorize = (advanceToNextAudio = false) => {
     const beatsPerMeasure = getBeatsPerMeasure(project.timeSignature);
     const { patternPatch, learnResult } = validatePatternAndLearnImprint({
       pattern: activePattern,
@@ -63,6 +65,9 @@ export const MelodiaNextStepFooter: React.FC = () => {
     } else {
       window.dispatchEvent(new CustomEvent('app-toast', { detail: { type: 'info', message: t('puxadorAlreadyLearnedToast') } }));
     }
+    if (advanceToNextAudio && nextUnvalidatedAudio) {
+      setActivePatternId(nextUnvalidatedAudio.pattern.id);
+    }
   };
 
   return (
@@ -75,22 +80,48 @@ export const MelodiaNextStepFooter: React.FC = () => {
       </div>
 
       <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
+        {nextUnvalidatedAudio ? (
+          <button
+            type="button"
+            onClick={() => handleValidateAndMemorize(true)}
+            title={t('melodiaValidateAndNextTitle')}
+            className="px-2.5 py-1 rounded cordel-btn-primary font-bold flex items-center gap-1.5 cursor-pointer"
+          >
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            <span>{t('melodiaValidateAndNextBtn', { k: nextUnvalidatedAudio.displayIndex })}</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => handleValidateAndMemorize(false)}
+            title={t('puxadorValidateLearnTitle')}
+            className="px-2.5 py-1 rounded cordel-btn-primary font-bold flex items-center gap-1.5 cursor-pointer"
+          >
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            <span>{t('puxadorValidateLearnBtn')}</span>
+          </button>
+        )}
+
         <button
           type="button"
-          onClick={handleValidateAndMemorize}
-          title={t('puxadorValidateLearnTitle')}
-          className="px-2.5 py-1 rounded cordel-btn-primary font-bold flex items-center gap-1.5 cursor-pointer"
+          onClick={() => setActiveLivret('structure')}
+          title={t('melodiaBackTripleSyncTitle')}
+          className={`px-2.5 py-1 font-bold flex items-center gap-1.5 cursor-pointer rounded ${
+            !nextUnvalidatedAudio
+              ? 'bg-emerald-700 hover:bg-emerald-600 text-white'
+              : 'cordel-card-sm text-theme-ink hover:border-amber-500/70'
+          }`}
         >
-          <CheckCircle2 className="w-3.5 h-3.5" />
-          <span>{t('puxadorValidateLearnBtn')}</span>
+          <Layers className="w-3.5 h-3.5" />
+          <span>{t('melodiaBackTripleSyncBtn')}</span>
         </button>
 
         <button
           type="button" onClick={handlePushToOrganizador} disabled={isPushingOrg}
           title={isBr ? 'Enviar ritmo, sílabas, tonalidade e andamento ao Organizador' : 'Renvoyer le rythme, les syllabes, la tonalité et le tempo vers Organizador'}
-          className="px-2.5 py-1 rounded bg-emerald-700 hover:bg-emerald-600 text-white font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          className="px-2.5 py-1 rounded cordel-card-sm font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
         >
-          <RefreshCw className={`w-3.5 h-3.5 ${isPushingOrg ? 'animate-spin' : ''}`} />
+          <RefreshCw className={`w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400 ${isPushingOrg ? 'animate-spin' : ''}`} />
           <span>Organizador</span>
         </button>
 
@@ -98,9 +129,9 @@ export const MelodiaNextStepFooter: React.FC = () => {
           type="button"
           onClick={() => { if (nextPattern) setActivePatternId(nextPattern.id); setActiveLivret('prise'); }}
           title={nextPattern ? t('melodiaRecordNextTitle', { name: nextPattern.name }) : t('melodiaRecordNewTitle')}
-          className="cordel-btn-primary px-2.5 py-1 font-bold flex items-center gap-1.5 cursor-pointer rounded"
+          className="cordel-card-sm px-2.5 py-1 font-bold flex items-center gap-1.5 cursor-pointer rounded"
         >
-          <Mic className="w-3.5 h-3.5" />
+          <Mic className="w-3.5 h-3.5 text-theme-accent" />
           <span>{isBr ? 'Próxima frase' : 'Phrase suiv.'}</span>
         </button>
 
@@ -109,13 +140,6 @@ export const MelodiaNextStepFooter: React.FC = () => {
           className="px-2.5 py-1 rounded bg-[#0f766e] hover:opacity-90 text-white font-bold flex items-center gap-1.5 cursor-pointer"
         >
           <Headphones className="w-3.5 h-3.5" /><span>{t('btnStudentPreview')}</span>
-        </button>
-
-        <button
-          type="button" onClick={() => setActiveLivret('structure')} title={t('melodiaBackLivret1Title')}
-          className="cordel-card-sm px-2.5 py-1 font-bold flex items-center gap-1.5 cursor-pointer rounded"
-        >
-          <Layers className="w-3.5 h-3.5 text-theme-accent" /><span>{t('fanion1Short')}</span>
         </button>
       </div>
     </div>
