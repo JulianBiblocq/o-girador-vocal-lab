@@ -51,6 +51,8 @@ function clonePatternSnapshot(pat: VocalPatternItem): VocalPatternItem {
     ...(pat.variantSpeedsConfig ? { variantSpeedsConfig: { ...pat.variantSpeedsConfig } } : {}),
     ...(pat.referenceMidiNotes ? { referenceMidiNotes: [...pat.referenceMidiNotes] } : {}),
     ...(pat.stepStatus ? { stepStatus: { ...pat.stepStatus } } : {}),
+    ...(pat.vocalSyllableAnchors ? { vocalSyllableAnchors: pat.vocalSyllableAnchors.map((a) => ({ ...a })) } : {}),
+    ...(pat.initialAutoSnapshot ? { initialAutoSnapshot: pat.initialAutoSnapshot } : {}),
     ...(pat.pack ? { pack: cloneVocalPack(pat.pack) } : {}),
   };
 }

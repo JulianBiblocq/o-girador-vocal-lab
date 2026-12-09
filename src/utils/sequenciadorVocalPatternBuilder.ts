@@ -4,6 +4,10 @@
  * à partir d'un motif Toada Cantador.
  */
 import { convertStepsForSequenciador } from './sequenciadorPatternStepConverter';
+import {
+  extractVocalSyllableAnchorsFromSteps,
+  sanitizeVocalSyllableAnchors,
+} from './vocalLearning/vocalSyllableAnchors';
 
 export interface BuildVocalPatternParams {
   pattern: Record<string, any>;
@@ -84,6 +88,15 @@ export function buildSequenciadorVocalPattern(params: BuildVocalPatternParams): 
       : trimStart - t1Off;
   const anacSec = Math.max(0, -startOffsetSec);
   const packTranspositionSemitones = Number(p.transpositionSemitones ?? shiftSt);
+  const vocalSyllableAnchors = p.vocalSyllableAnchors?.length
+    ? sanitizeVocalSyllableAnchors(p.vocalSyllableAnchors)
+    : extractVocalSyllableAnchorsFromSteps({
+        anacrusisSteps: anacrusisRaw,
+        mainSteps: mainRaw,
+        hasAnacrusis,
+        bpm: recBpm,
+        t1OffsetSec: t1Off,
+      });
 
   return {
     id: numId,
@@ -115,6 +128,7 @@ export function buildSequenciadorVocalPattern(params: BuildVocalPatternParams): 
     vocalBpmSync: true,
     vocalBaseBpm: recBpm,
     vocalAudioUrl: p.audioUrl,
+    ...(vocalSyllableAnchors.length > 0 ? { vocalSyllableAnchors } : {}),
     vocalClip: hasAudio
       ? {
           id: numId,
@@ -131,6 +145,7 @@ export function buildSequenciadorVocalPattern(params: BuildVocalPatternParams): 
           anacrusisBeats: anacSec > 0 ? anacSec / (60 / recBpm) : 0,
           anacrusisSec: anacSec,
           packTranspositionSemitones,
+          ...(vocalSyllableAnchors.length > 0 ? { vocalSyllableAnchors } : {}),
           updatedAt: Date.now(),
         }
       : undefined,

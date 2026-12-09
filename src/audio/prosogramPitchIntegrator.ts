@@ -4,6 +4,7 @@
  * pour le Lot 4 (Démontage R7, R8 et bridages d'auto-diapason).
  */
 import type { PitchCurvePoint } from '../types/vocalPack.types';
+import type { ProsogramAdaptiveParams } from './puxadorProfileDspAdapter';
 import { isVoicedPitchPoint } from './pitchCurveCleaner';
 import { computePhoneticPCenterProfile, type PhoneticPCenterProfile } from './pCenterPhoneticDetector';
 import { demodulateVibratoContour } from './vibratoEnvelopeDemodulator';
@@ -120,7 +121,8 @@ export function integrateProsogramNucleus(
   prepared: ProsogramPreparedCurve,
   startSec: number,
   endSec: number,
-  tuningOffset = 0
+  tuningOffset = 0,
+  adaptive?: ProsogramAdaptiveParams
 ): ProsogramNucleusEstimate | null {
   const { pitchCurve, audioTimes, voicedMask, rawEnergy, demodMidi } = prepared;
   if (!pitchCurve.length || endSec < startSec) return null;
@@ -151,6 +153,7 @@ export function integrateProsogramNucleus(
     startSec,
     endSec,
     tuningOffset,
+    adaptive,
   });
 }
 
@@ -167,8 +170,9 @@ export function integrateProsogramGridSegment(params: {
   hopSec: number;
   eVowel?: Float32Array;
   tuningOffset?: number;
+  adaptive?: ProsogramAdaptiveParams;
 }): { midiFloat: number; meanConfidence: number } {
-  const { midi, voiced, conf, startF, endF, hopSec, eVowel, tuningOffset = 0 } = params;
+  const { midi, voiced, conf, startF, endF, hopSec, eVowel, tuningOffset = 0, adaptive } = params;
   const times: number[] = [];
   const rawMidis: number[] = [];
   const energies: number[] = [];
@@ -195,6 +199,7 @@ export function integrateProsogramGridSegment(params: {
     startSec: startF * hopSec,
     endSec: (endF + 1) * hopSec,
     tuningOffset,
+    adaptive,
   });
   if (!est) return { midiFloat: 0, meanConfidence: 0 };
   return {

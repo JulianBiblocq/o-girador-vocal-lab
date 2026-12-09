@@ -7,10 +7,15 @@ import { useToadaProject } from '../../context/ToadaProjectContext';
 import { useVocalTransportStore } from '../../stores/useVocalTransportStore';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { publishToadaToOrganizador } from '../../services/organizadorToadaPublisher';
+import { usePuxadorProfileStore } from '../../store/usePuxadorProfileStore';
+import { getBeatsPerMeasure } from '../../utils/musicalMath';
+import { validatePatternAndLearnImprint } from '../../utils/vocalLearning/patternValidationHelper';
 import { CheckCircle2, Mic, Headphones, RefreshCw, Layers } from 'lucide-react';
 
 export const MelodiaNextStepFooter: React.FC = () => {
-  const { project, activePattern, setActivePatternId, loadProject } = useToadaProject();
+  const { project, activePattern, setActivePatternId, updatePattern, loadProject } = useToadaProject();
+  const activeProfile = usePuxadorProfileStore((s) => s.getActiveProfile());
+  const commitLearnedProfile = usePuxadorProfileStore((s) => s.commitLearnedProfile);
   const setActiveLivret = useVocalTransportStore((s) => s.setActiveLivret);
   const setViewRoleMode = useVocalTransportStore((s) => s.setViewRoleMode);
   const { t, language } = useLanguage(), isBr = language === 'br';
@@ -38,6 +43,28 @@ export const MelodiaNextStepFooter: React.FC = () => {
     } finally { setIsPushingOrg(false); }
   };
 
+  const handleValidateAndMemorize = () => {
+    const beatsPerMeasure = getBeatsPerMeasure(project.timeSignature);
+    const { patternPatch, learnResult } = validatePatternAndLearnImprint({
+      pattern: activePattern,
+      activeProfile,
+      beatsPerMeasure,
+      bpm: project.bpm,
+    });
+    updatePattern(activePattern.id, patternPatch, { commit: false });
+    if (learnResult.learned) {
+      const updated = commitLearnedProfile(learnResult.updatedProfile);
+      const label = updated.isPersonalDefault ? t('puxadorPersonalDefaultName') : updated.name;
+      window.dispatchEvent(new CustomEvent('app-toast', {
+        detail: { type: 'success', message: t('puxadorLearnedToast', { name: label, count: updated.validatedBlocksCount }) },
+      }));
+    } else if (learnResult.skippedReason === 'neutral') {
+      window.dispatchEvent(new CustomEvent('app-toast', { detail: { type: 'info', message: t('puxadorValidatedNeutralToast') } }));
+    } else {
+      window.dispatchEvent(new CustomEvent('app-toast', { detail: { type: 'info', message: t('puxadorAlreadyLearnedToast') } }));
+    }
+  };
+
   return (
     <div className="cordel-card px-3 py-2 flex flex-wrap items-center justify-between gap-2.5 rounded">
       <div className="flex items-center gap-2 text-xs font-mono">
@@ -48,6 +75,16 @@ export const MelodiaNextStepFooter: React.FC = () => {
       </div>
 
       <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
+        <button
+          type="button"
+          onClick={handleValidateAndMemorize}
+          title={t('puxadorValidateLearnTitle')}
+          className="px-2.5 py-1 rounded cordel-btn-primary font-bold flex items-center gap-1.5 cursor-pointer"
+        >
+          <CheckCircle2 className="w-3.5 h-3.5" />
+          <span>{t('puxadorValidateLearnBtn')}</span>
+        </button>
+
         <button
           type="button" onClick={handlePushToOrganizador} disabled={isPushingOrg}
           title={isBr ? 'Enviar ritmo, sílabas, tonalidade e andamento ao Organizador' : 'Renvoyer le rythme, les syllabes, la tonalité et le tempo vers Organizador'}

@@ -2,7 +2,8 @@
  * toadaProject.types.ts
  * Modèle de données de la Toada : Multi-patterns, Déclinaisons Audio, Tessiture & Frise Conducteur (< 115 lignes).
  */
-import type { TimeSignatureString, VocalStepData, MelodicStep, TripletSlot, DoubtReason, PitchCurvePoint, VocalPackExport, MelodyneRegion, CloudToadaPackContract } from './vocalPack.types';
+import type { TimeSignatureString, VocalStepData, MelodicStep, TripletSlot, DoubtReason, PitchCurvePoint, VocalPackExport, MelodyneRegion, CloudToadaPackContract, VocalSyllableAnchor } from './vocalPack.types';
+import type { InitialAutoSnapshot } from './puxadorVocalProfile.types';
 import type { ToadaDocument, TimeAnchor } from './toadaDocument.types';
 import type { TessituraRange } from './tessitura.types';
 import type { PatternHarmonyGrid, HarmonyConfig } from './harmony.types';
@@ -94,6 +95,8 @@ export interface VocalPatternItem {
   isRhythmValidated?: boolean;
   isNotesValidated?: boolean;
   stepStatus?: Partial<PatternStepStatus>;
+  vocalSyllableAnchors?: VocalSyllableAnchor[];
+  initialAutoSnapshot?: InitialAutoSnapshot;
 }
 
 export interface VariantPitchesConfig {
@@ -167,4 +170,5 @@ export interface ToadaProject {
   organizadorSyncedAt?: number;
   sequenciadorSyncedAt?: number;
   sequenciadorLastExportMode?: SequenciadorExportMode;
+  activePuxadorProfileId?: string;
 }

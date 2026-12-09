@@ -7,6 +7,7 @@ import type { PitchCurvePoint, VocalStepData, MelodyneRegion } from '../types/vo
 import type { VoiceTuningRenderMode } from '../types/toadaProject.types';
 import type { TimeAnchor } from '../types/toadaDocument.types';
 import type { TessituraRange } from '../types/tessitura.types';
+import type { PuxadorVocalProfile } from '../types/puxadorVocalProfile.types';
 import type { EffectiveVocalBounds } from '../utils/ambitusStorage';
 import type { ScaleType } from '../audio/scaleQuantizer';
 import type { ExtractMelodicParams, ExtractMelodicResult } from '../audio/melodicExtractionHelper';
@@ -58,6 +59,7 @@ export interface ReanalyzeSyllablesBatchItem {
   subdivPerBeat?: number;
   timeAnchors?: TimeAnchor[];
   vocalTuningCents?: number;
+  puxadorProfile?: PuxadorVocalProfile | null;
 }
 
 export interface ReanalyzeSyllablesTaskPayload {

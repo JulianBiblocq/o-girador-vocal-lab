@@ -7,7 +7,9 @@
  */
 import type { PitchCurvePoint, VocalStepData } from '../types/vocalPack.types';
 import type { TimeAnchor } from '../types/toadaDocument.types';
+import type { PuxadorVocalProfile } from '../types/puxadorVocalProfile.types';
 import type { EffectiveVocalBounds } from '../utils/ambitusStorage';
+import { applyProfileGrooveBiasToGridMapper, resolvePuxadorDspOverrides } from './puxadorProfileDspAdapter';
 import { getEffectiveVocalBounds } from '../utils/ambitusStorage';
 import { midiToNoteName } from '../utils/noteUtils';
 import type { PhoneticPCenterProfile } from './pCenterPhoneticDetector';
@@ -57,6 +59,7 @@ export interface VocalHsmmAlignParams {
   assignedLyricsText?: string;
   pitchOffsetSemitones?: number;
   vocalTuningCents?: number;
+  puxadorProfile?: PuxadorVocalProfile | null;
 }
 
 export interface VocalHsmmAlignResult {
@@ -95,7 +98,9 @@ export function alignAndDecodeVocalHsmm(params: VocalHsmmAlignParams): VocalHsmm
     assignedLyricsText,
     pitchOffsetSemitones = 0,
     vocalTuningCents,
+    puxadorProfile,
   } = params;
+  const dspOverrides = resolvePuxadorDspOverrides(puxadorProfile);
   const effTuningCents = sanitizeVocalTuningCents(vocalTuningCents);
   const hasGlobalTuning = Math.abs(effTuningCents) >= 1;
   const decodingCurve = hasGlobalTuning ? shiftPitchCurveBySemitones(analyticalCurve, effTuningCents / 100) : analyticalCurve;
@@ -104,6 +109,7 @@ export function alignAndDecodeVocalHsmm(params: VocalHsmmAlignParams): VocalHsmm
   const measureDuration = beatsPerMeasure * beatDuration;
   const gridStartSec = hasAnacrusis ? t1OffsetSec - measureDuration : t1OffsetSec;
   const audioToGrid = buildAudioToGridMapper(t1OffsetSec, grooveOffsetSec, alphaRubato);
+  const freeGridMapper = applyProfileGrooveBiasToGridMapper(audioToGrid, dspOverrides);
   const scaleSet = resolveHsmmScaleSet(tonic, scaleType, allowedPitchClasses);
   const isScaleLocked = scaleSet !== null;
   const anacCount = hasAnacrusis ? beatsPerMeasure * (beatResolutions[0] || 4) : 0;
@@ -126,11 +132,11 @@ export function alignAndDecodeVocalHsmm(params: VocalHsmmAlignParams): VocalHsmm
           pcm,
           sampleRate,
           allowedPitchClasses: scaleSet,
-        });
+        }) + (dspOverrides?.naturalTuningOffsetSt ?? 0);
     steps = projectVocalEventsFreeMode({
       events: vocalEvents.map((ev) => (hasGlobalTuning ? { ...ev, preliminaryMidiFloat: ev.preliminaryMidiFloat + effTuningCents / 100 } : ev)),
       slots,
-      audioToGrid,
+      audioToGrid: freeGridMapper,
       trimStartSec,
       trimEndSec,
       tuningOffset: tuningFree - pitchOffsetSemitones,
@@ -153,11 +159,12 @@ export function alignAndDecodeVocalHsmm(params: VocalHsmmAlignParams): VocalHsmm
     const alignedBricks = runVocalHsmmDp({
       tokens,
       events: vocalEvents,
-      audioToGrid,
+      audioToGrid: freeGridMapper,
       beatDurationSec: beatDuration,
       referenceMidiNotes,
       pCenterProfile,
       analyticalCurve: decodingCurve,
+      dspOverrides,
     });
     steps = placeAlignedBricksOnGrid({
       alignedBricks,
@@ -169,6 +176,7 @@ export function alignAndDecodeVocalHsmm(params: VocalHsmmAlignParams): VocalHsmm
       beatDurationSec: beatDuration,
       trimEndSec,
       pitchOffsetSemitones: pitchOffsetSemitones + effTuningCents / 100,
+      dspOverrides,
     });
   }
 
@@ -183,7 +191,7 @@ export function alignAndDecodeVocalHsmm(params: VocalHsmmAlignParams): VocalHsmm
       sampleRate,
     });
     const annotated = sanitizeVocalStepsInvariants(
-      annotateBricksConsonantAndEnvelope(forced, pcm, sampleRate, gridStartSec, beatDuration, analyticalCurve)
+      annotateBricksConsonantAndEnvelope(forced, pcm, sampleRate, gridStartSec, beatDuration, analyticalCurve, puxadorProfile)
     );
     return {
       anacrusisSteps: hasAnacrusis ? annotated.slice(0, anacCount) : [],
@@ -204,7 +212,7 @@ export function alignAndDecodeVocalHsmm(params: VocalHsmmAlignParams): VocalHsmm
           windows: voicedWins,
           prepared: preparedProsogram,
           allowedPitchClasses: scaleSet,
-        });
+        }) + (dspOverrides?.naturalTuningOffsetSt ?? 0);
     const baseBounds = getEffectiveVocalBounds();
     const minMidi = Math.max(36, Math.round((vocalBounds?.minMidi ?? baseBounds.minMidi) - 6));
     const maxMidi = Math.min(96, Math.round((vocalBounds?.maxMidi ?? baseBounds.maxMidi) + 6));
@@ -220,6 +228,7 @@ export function alignAndDecodeVocalHsmm(params: VocalHsmmAlignParams): VocalHsmm
       maxMidi,
       comfortMidi,
       existingMidis: windows.map((w) => steps[w.rootIndex]?.midiNumber ?? null),
+      prosogramAdaptive: dspOverrides?.prosogramAdaptive,
     });
 
     for (let k = 0; k < windows.length; k++) {
@@ -255,7 +264,7 @@ export function alignAndDecodeVocalHsmm(params: VocalHsmmAlignParams): VocalHsmm
   }
 
   const annotated = sanitizeVocalStepsInvariants(
-    annotateBricksConsonantAndEnvelope(steps, pcm, sampleRate, gridStartSec, beatDuration, analyticalCurve)
+    annotateBricksConsonantAndEnvelope(steps, pcm, sampleRate, gridStartSec, beatDuration, analyticalCurve, puxadorProfile)
   );
   return {
     anacrusisSteps: hasAnacrusis ? annotated.slice(0, anacCount) : [],

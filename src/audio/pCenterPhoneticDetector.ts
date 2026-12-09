@@ -5,6 +5,8 @@
  * et résout `(physicalOnsetSec, pCenterSec)` pour toute attaque syllabique.
  */
 import type { PitchCurvePoint } from '../types/vocalPack.types';
+import type { PuxadorVocalProfile } from '../types/puxadorVocalProfile.types';
+import { getSyllablePCenterOffsetSec, resolvePuxadorDspOverrides } from './puxadorProfileDspAdapter';
 import {
   classifySyllablePhoneticOnset,
   extractFirstSyllableText,
@@ -46,6 +48,7 @@ export interface LocatePCenterParams {
   syllableText?: string | null;
   previousVowelEndSec?: number;
   mode?: 'strongest' | 'first_attack';
+  puxadorProfile?: PuxadorVocalProfile | null;
 }
 
 export interface LocatedPCenterWindow {
@@ -224,15 +227,20 @@ export function locatePhoneticPCenterWindow(params: LocatePCenterParams): Locate
     }
   }
 
-  const pCenterSec = interpolateImpulsePeakTime(profile.pCenterImpulse, fPeak, profile.originSec, profile.hopSec);
+  const rawPCenterSec = interpolateImpulsePeakTime(profile.pCenterImpulse, fPeak, profile.originSec, profile.hopSec);
   const minPhysSec = Math.max(
     profile.originSec,
-    pCenterSec - phoneticProfile.maxConsonantWindowSec,
+    rawPCenterSec - phoneticProfile.maxConsonantWindowSec,
     previousVowelEndSec ?? 0
   );
   const fMinPhys = Math.max(0, Math.ceil((minPhysSec - profile.originSec) / profile.hopSec));
   const fPhys = tracePhysicalConsonantStartFrame(profile, fPeak, fMinPhys);
-  const physicalOnsetSec = Math.max(minPhysSec, Math.min(pCenterSec, profile.originSec + fPhys * profile.hopSec));
+  const physicalOnsetSec = Math.max(minPhysSec, Math.min(rawPCenterSec, profile.originSec + fPhys * profile.hopSec));
+  const dspOverrides = resolvePuxadorDspOverrides(params.puxadorProfile);
+  const offsetSec = dspOverrides ? getSyllablePCenterOffsetSec(dspOverrides, syllableText) : 0;
+  const pCenterSec = offsetSec !== 0
+    ? Math.max(physicalOnsetSec, Math.min(searchEndSec, rawPCenterSec + offsetSec))
+    : rawPCenterSec;
 
   return {
     found: true,

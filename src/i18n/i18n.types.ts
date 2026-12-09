@@ -14,6 +14,7 @@ import type { PhaseBRecoveryTranslations } from './phaseBRecoveryTranslations.ty
 import type { ExportCleanupTranslations } from './exportCleanupTranslations.types';
 import type { FinishingPolishTranslations } from './finishingPolishTranslations.types';
 import type { ScaleTuningTranslations } from './scaleTuningTranslations.types';
+import type { PuxadorProfileTranslations } from './puxadorProfileTranslations.types';
 
 export type Locale = 'fr' | 'br';
 export type TranslationParams = Record<string, string | number>;
@@ -112,6 +113,6 @@ export interface VocalLabTranslationsCore {
 }
 
 export type VocalLabTranslations = VocalLabTranslationsCore & SlicerTranslations & ToadaSheetTranslations &
-  TreinoSubTranslations & TessituraTranslations & HarmonyTranslations & CloudToadaTranslations & LexiconTranslations & LivretNavTranslations & UiPolishTranslations & FitaBandeirolasTranslations & PitchDialTranslations & PhaseBRecoveryTranslations & ExportCleanupTranslations & FinishingPolishTranslations & ScaleTuningTranslations;
+  TreinoSubTranslations & TessituraTranslations & HarmonyTranslations & CloudToadaTranslations & LexiconTranslations & LivretNavTranslations & UiPolishTranslations & FitaBandeirolasTranslations & PitchDialTranslations & PhaseBRecoveryTranslations & ExportCleanupTranslations & FinishingPolishTranslations & ScaleTuningTranslations & PuxadorProfileTranslations;
 
 export type TranslationKey = keyof VocalLabTranslations;

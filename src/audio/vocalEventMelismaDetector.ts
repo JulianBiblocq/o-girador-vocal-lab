@@ -5,6 +5,7 @@
  * et rejet des scoops monotones courts (< 215 ms ou rampe continue sans double palier stationnaire).
  */
 import { integrateProsogramGridSegment } from './prosogramPitchIntegrator';
+import type { ProsogramAdaptiveParams } from './puxadorProfileDspAdapter';
 import {
   collectVoicedValues,
   compareStepVsLinearRampRmse,
@@ -210,7 +211,8 @@ export function computeRobustEventMidiFloat(
   startF: number,
   endF: number,
   hopSec: number,
-  eVowel?: Float32Array
+  eVowel?: Float32Array,
+  adaptive?: ProsogramAdaptiveParams
 ): { midiFloat: number; meanConfidence: number } {
   return integrateProsogramGridSegment({
     midi,
@@ -220,5 +222,6 @@ export function computeRobustEventMidiFloat(
     endF,
     hopSec,
     eVowel,
+    adaptive,
   });
 }

@@ -4,11 +4,13 @@
  * (bornes d'ambitus effectives, diapason `referencePitchHz`, gamme active et empreinte de cache F0).
  */
 import type { ToadaProject, VocalPatternItem, VoiceTuningRenderMode } from '../types/toadaProject.types';
+import type { PuxadorVocalProfile } from '../types/puxadorVocalProfile.types';
 import { getEffectiveVocalBounds, type EffectiveVocalBounds } from './ambitusStorage';
 import { sanitizePitchHz } from './pitchHzContract';
 import { midiToFrequency } from './noteUtils';
 import { buildAllowedPitchClasses, type ScaleType } from '../audio/scaleQuantizer';
 import { resolveProjectDualScale } from './scaleTranspositionHelper';
+import { buildPuxadorProfileFingerprint } from '../audio/puxadorProfileDspAdapter';
 
 export const DEFAULT_VOICE_TUNING_RENDER_MODE: VoiceTuningRenderMode = 'natural_synth_match';
 
@@ -151,6 +153,7 @@ export function buildPatternAnalysisFingerprint(params: {
   trimEndSec?: number;
   vocalBounds?: Partial<EffectiveVocalBounds>;
   referencePitchHz?: number;
+  puxadorProfile?: PuxadorVocalProfile | null;
 }): string {
   const t1 = Math.round((params.t1OffsetSec ?? 0) * 1000);
   const ts = Math.round((params.trimStartSec ?? 0) * 1000);
@@ -158,5 +161,6 @@ export function buildPatternAnalysisFingerprint(params: {
   const minM = params.vocalBounds?.minMidi ?? 36;
   const maxM = params.vocalBounds?.maxMidi ?? 84;
   const hz = Math.round((params.referencePitchHz ?? 440) * 10);
-  return `${params.pcmLength}:${t1}:${ts}:${te}:${minM}-${maxM}:${hz}`;
+  const profSig = params.puxadorProfile ? `:${buildPuxadorProfileFingerprint(params.puxadorProfile)}` : '';
+  return `${params.pcmLength}:${t1}:${ts}:${te}:${minM}-${maxM}:${hz}${profSig}`;
 }

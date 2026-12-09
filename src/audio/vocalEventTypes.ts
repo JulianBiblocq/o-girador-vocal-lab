@@ -5,6 +5,7 @@
  * ou palier de mélisme legato) avant toute projection sur la grille rythmique.
  */
 import type { PhoneticPCenterProfile } from './pCenterPhoneticDetector';
+import type { PuxadorVocalProfile } from '../types/puxadorVocalProfile.types';
 
 export type VocalEventOnsetKind =
   | 'initial_attack'
@@ -33,6 +34,7 @@ export interface VocalEventSegmenterOptions {
   minFinalAtoneSec?: number;
   minMelismaPlateauSec?: number;
   melismaStepThresholdSt?: number;
+  puxadorProfile?: PuxadorVocalProfile | null;
 }
 
 export interface AlignedAcousticGrid {

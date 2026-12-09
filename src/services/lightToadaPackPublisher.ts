@@ -17,6 +17,7 @@ import { sanitizeVocalStepsInvariants } from '../utils/vocalStepInvariants';
 import { resolvePatternRecordedBpm } from '../utils/patternAudioGeometry';
 import { isProjectDrivenBySequenciador } from '../utils/sequenciadorMasterLock';
 import { doesToadaPackMatchProject } from '../utils/cloudMasterSyncHelpers';
+import { extractVocalSyllableAnchorsFromSteps, sanitizeVocalSyllableAnchors } from '../utils/vocalLearning/vocalSyllableAnchors';
 import { removeUndefinedFields } from './cloudToadaPublisher';
 
 export function buildLightweightToadaScorePack(
@@ -55,6 +56,9 @@ export function buildLightweightToadaScorePack(
     const sungMain = stripHeavyStepFields(sanitizeVocalStepsInvariants(p.mainSteps || []));
     const recBpm = resolvePatternRecordedBpm(p, bpm);
     const patAudioUrl = (p as any).audioUrl;
+    const rawAnchors = p.vocalSyllableAnchors?.length
+      ? sanitizeVocalSyllableAnchors(p.vocalSyllableAnchors)
+      : extractVocalSyllableAnchorsFromSteps({ anacrusisSteps: p.anacrusisSteps, mainSteps: p.mainSteps, hasAnacrusis: p.hasAnacrusis, bpm: recBpm, t1OffsetSec: p.t1OffsetSec });
     return {
       id: p.id, name: p.name, role: p.role, cardIndex: p.cardIndex ?? idx,
       bpm: Number(p.bpm || p.baseBpm || bpm), recordedBpm: recBpm, measuresCount: p.measuresCount || 1,
@@ -69,6 +73,7 @@ export function buildLightweightToadaScorePack(
       rawLineCode: p.rawLineCode || '', harmonyGrid: p.harmonyGrid || null,
       anacrusisSteps: transposeVocalSteps(sungAna, shiftSt), mainSteps: transposeVocalSteps(sungMain, shiftSt),
       sungAnacrusisSteps: sungAna, sungMainSteps: sungMain,
+      ...(rawAnchors.length > 0 ? { vocalSyllableAnchors: rawAnchors } : {}),
       ...(patAudioUrl ? {
         audioUrl: patAudioUrl, t1OffsetSec: p.t1OffsetSec ?? 0,
         startOffsetSec: (p as any).startOffsetSec, trimStartSec: p.trimStartSec ?? 0, trimEndSec: p.trimEndSec ?? 0,
@@ -119,6 +124,7 @@ export function mergeLightweightPackWithExisting(
       trimStartSec: match.trimStartSec ?? np.trimStartSec,
       trimEndSec: match.trimEndSec ?? np.trimEndSec,
       hasTailBeat: np.hasTailBeat || Boolean(match.hasTailBeat),
+      vocalSyllableAnchors: np.vocalSyllableAnchors?.length ? np.vocalSyllableAnchors : match.vocalSyllableAnchors,
       packTranspositionSemitones: match.packTranspositionSemitones ?? np.packTranspositionSemitones,
       sampleRate: match.sampleRate ?? np.sampleRate,
       isReady: Boolean(np.audioUrl || match.audioUrl || match.isReady),

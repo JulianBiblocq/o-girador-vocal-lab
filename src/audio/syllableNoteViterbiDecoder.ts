@@ -6,6 +6,7 @@
  */
 import type { PitchCurvePoint, DoubtReason } from '../types/vocalPack.types';
 import type { AlignedSyllableWindow } from './syllableVocalDtwAligner';
+import type { ProsogramAdaptiveParams } from './puxadorProfileDspAdapter';
 import {
   integrateProsogramNucleus,
   prepareProsogramCurve,
@@ -49,6 +50,7 @@ export function decodeSyllableNotesViterbi(params: {
   maxMidi?: number;
   comfortMidi?: number;
   existingMidis?: Array<number | null>;
+  prosogramAdaptive?: ProsogramAdaptiveParams;
 }): DecodedSyllableNote[] {
   const {
     windows,
@@ -61,6 +63,7 @@ export function decodeSyllableNotesViterbi(params: {
     minMidi = 36,
     maxMidi = 96,
     comfortMidi = 60,
+    prosogramAdaptive,
   } = params;
   const K = windows.length;
   if (K === 0) return [];
@@ -73,7 +76,7 @@ export function decodeSyllableNotesViterbi(params: {
   const rawCalMidis: number[] = [];
   const validEstList: Array<ProsogramNucleusEstimate | null> = windows.map((w) => {
     const rawEst = w.hasVoicedIsland
-      ? integrateProsogramNucleus(prepared, w.audioStartSec, w.audioEndSec, tuningOffset)
+      ? integrateProsogramNucleus(prepared, w.audioStartSec, w.audioEndSec, tuningOffset, prosogramAdaptive)
       : null;
     if (!isValidVoicedNucleus(rawEst, prepared, energyRef)) {
       return null;

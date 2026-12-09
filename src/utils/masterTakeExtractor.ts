@@ -4,7 +4,8 @@
  * après `piecewiseTimeWarp`, déléguant intégralement au Worker (`extractMelodicDataInWorker`)
  * avec repli synchrone pur (`extractPatternMelodicData`) pour les environnements Node.js (< 145 lignes).
  */
-import type { TimeSignatureString, VocalPackExport, VocalStepData, PitchCurvePoint } from '../types/vocalPack.types';
+import type { TimeSignatureString, VocalPackExport, VocalStepData, PitchCurvePoint, VocalSyllableAnchor } from '../types/vocalPack.types';
+import type { InitialAutoSnapshot } from '../types/puxadorVocalProfile.types';
 import type { VocalRole, TessituraRange } from '../types/toadaProject.types';
 import type { TimeAnchor } from '../types/toadaDocument.types';
 import type { EffectiveVocalBounds } from './ambitusStorage';
@@ -70,6 +71,8 @@ export interface ExtractedPatternResult {
   effectiveAnchors?: TimeAnchor[];
   assignedLyricsText?: string;
   assignedPhoneticText?: string;
+  vocalSyllableAnchors?: VocalSyllableAnchor[];
+  initialAutoSnapshot?: InitialAutoSnapshot;
 }
 
 function buildMasterExtractContext(params: MasterExtractParams): {
@@ -158,6 +161,8 @@ function formatMasterExtractResult(
     effectiveAnchors,
     assignedLyricsText: params.lyricsText,
     assignedPhoneticText: params.phoneticText,
+    vocalSyllableAnchors: melodic.vocalSyllableAnchors,
+    initialAutoSnapshot: melodic.initialAutoSnapshot,
   };
 }
 

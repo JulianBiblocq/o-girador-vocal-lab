@@ -76,7 +76,7 @@ export async function hydratePatternWithRecoveryTake(
     tessitura: pattern.tessitura, vocalBounds: opts.vocalBounds,
     assignedLyricsText: pattern.assignedLyricsText, timeAnchors: freshAnchors,
     lowCutEnabled: pattern.lowCutEnabled !== false, enableTonePolish: pattern.enableTonePolish !== false,
-    referenceMidiNotes: pattern.referenceMidiNotes,
+    referenceMidiNotes: pattern.referenceMidiNotes, patternId: pattern.id,
   });
   const analysisFingerprint = buildPatternAnalysisFingerprint({
     pcmLength: pcm.length, t1OffsetSec, trimStartSec, trimEndSec, vocalBounds: opts.vocalBounds, referencePitchHz: opts.referencePitchHz,
@@ -104,6 +104,8 @@ export async function hydratePatternWithRecoveryTake(
     pitchCurve: melodic.pitchCurve,
     anacrusisSteps: melodic.anacrusisSteps,
     mainSteps: melodic.mainSteps,
+    ...(melodic.vocalSyllableAnchors.length > 0 ? { vocalSyllableAnchors: melodic.vocalSyllableAnchors } : {}),
+    initialAutoSnapshot: melodic.initialAutoSnapshot,
     timeAnchors: freshAnchors,
     grooveOffsetSec: melodic.grooveOffsetSec,
     alphaRubato: melodic.alphaRubato,

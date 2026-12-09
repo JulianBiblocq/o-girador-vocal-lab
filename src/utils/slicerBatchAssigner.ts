@@ -106,7 +106,7 @@ function prepareBatchJobs(options: BatchAssignOptions) {
         tessitura: targetPattern.tessitura, vocalBounds: opts.vocalBounds,
         assignedLyricsText: targetPattern.assignedLyricsText, timeAnchors: effectiveAnchors,
         lowCutEnabled: targetPattern.lowCutEnabled !== false, enableTonePolish: targetPattern.enableTonePolish !== false,
-        t1OffsetSec, referenceMidiNotes: targetPattern.referenceMidiNotes,
+        t1OffsetSec, referenceMidiNotes: targetPattern.referenceMidiNotes, patternId: targetId,
       },
     });
   }
@@ -125,6 +125,8 @@ function commitJobToProject(workingProject: ToadaProject, job: PreparedBatchJob,
     recordedBpm: bpm, baseBpm: officialBpm, bpm: officialBpm, measuresCount, hasAnacrusis, anacrusisBeats: segment.anacrusisBeats, pack: packWithRecordedBpm, rawAudioSamples: res.cleanPCM,
     recordingResult: varPartial.recordingResult, trimStartSec, trimEndSec, t1OffsetSec, rawPitchCurve: res.pitchCurve, pitchCurve: res.pitchCurve,
     anacrusisSteps: res.anacrusisSteps, mainSteps: res.mainSteps, timeAnchors: effectiveAnchors ?? targetPattern.timeAnchors,
+    ...(res.vocalSyllableAnchors.length > 0 ? { vocalSyllableAnchors: res.vocalSyllableAnchors } : {}),
+    initialAutoSnapshot: res.initialAutoSnapshot,
     grooveOffsetSec: res.grooveOffsetSec, alphaRubato: res.alphaRubato, analysisFingerprint,
     isMidiInitialized: true, midiLocked: true, hasCanonicalAlignment: true, correctedAudioSamples: null, melodyneRegions: [],
     stepStatus: { ...(targetPattern.stepStatus || {}), recorded: true, trimmed: true },

@@ -5,6 +5,7 @@
  * zéro appel redondant à `cleanPitchCurve`).
  */
 import type { PitchCurvePoint, VocalStepData } from '../types/vocalPack.types';
+import type { PuxadorVocalProfile } from '../types/puxadorVocalProfile.types';
 import { getStepTimeWindowSec, findLastTiedStepIndex } from '../utils/tripletBeatHelper';
 import { invalidatePitchPoint, isVoicedPitchPoint } from './pitchCurveCleaner';
 import {
@@ -124,7 +125,8 @@ export function annotateBricksConsonantAndEnvelope(
   sampleRate = 48000,
   gridStartSec = 0,
   beatDurSec = 0.6,
-  pitchCurve?: PitchCurvePoint[]
+  pitchCurve?: PitchCurvePoint[],
+  puxadorProfile?: PuxadorVocalProfile | null
 ): VocalStepData[] {
   if (!steps.length) return steps;
   const out = steps.map((s) => ({ ...s }));
@@ -173,6 +175,7 @@ export function annotateBricksConsonantAndEnvelope(
           syllableText: out[i].syllable,
           previousVowelEndSec: prevBrickEndSec,
           mode: 'strongest',
+          puxadorProfile,
         });
         if (loc.found && rawEnd - loc.pCenterSec >= 0.020) {
           effPCenter = Math.round(loc.pCenterSec * 1000) / 1000;

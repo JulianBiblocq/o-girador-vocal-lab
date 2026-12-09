@@ -112,6 +112,14 @@ export interface CloudToadaPackContract {
 }
 
 /** Structure globale du pack d'export */
+export interface VocalSyllableAnchor {
+  stepIndex: number;
+  isAnacrusis?: boolean;
+  audioStartSec: number;
+  pCenterSec: number;
+  consonantHeadRatio: number;
+}
+
 export interface VocalPackExport {
   schemaVersion: '1.0';
   metadata: VocalPackMetadata;
@@ -123,6 +131,7 @@ export interface VocalPackExport {
   grid: {
     steps: VocalStepData[];
     totalSteps: number;
+    vocalSyllableAnchors?: VocalSyllableAnchor[];
   };
   pitchCurve?: PitchCurvePoint[]; // Courbe continue pour affichage Piano Roll
   audio: VocalAudioPayload;

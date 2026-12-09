@@ -7,6 +7,7 @@
  * - Distribution KDE unimodale (sigma = 0.18 ST) avec raffinement parabolique.
  */
 import type { PitchCurvePoint } from '../types/vocalPack.types';
+import type { ProsogramAdaptiveParams } from './puxadorProfileDspAdapter';
 
 export const PROSOGRAM_KDE_SIGMA_ST = 0.18;
 export const PROSOGRAM_KDE_STEP_ST = 0.02;
@@ -86,7 +87,8 @@ function attenuateCollapsedBreathTail(
 function computeRossiFrameWeights(
   demodMidis: number[],
   saliences: number[],
-  actualSpan: number
+  actualSpan: number,
+  targetRatio = 0.67
 ): { frameWeights: number[]; regime: 'stationary' | 'glissando_rossi' } {
   const count = demodMidis.length;
   let totalSal = 0;
@@ -132,7 +134,7 @@ function computeRossiFrameWeights(
   for (let i = 0; i < count; i++) {
     const j = jCum[i];
     const focus = isGlissando
-      ? Math.exp(-((j - 0.67) * (j - 0.67)) / (2 * 0.17 * 0.17))
+      ? Math.exp(-((j - targetRatio) * (j - targetRatio)) / (2 * 0.17 * 0.17))
       : (j < 0.08 ? 0.15 + 0.85 * (j / 0.08) : 1.0);
     frameWeights[i] = Math.max(1e-9, saliences[i] * focus);
     sumWeights += frameWeights[i];
@@ -197,8 +199,9 @@ export function integrateProsogramSamples(params: {
   startSec: number;
   endSec: number;
   tuningOffset: number;
+  adaptive?: ProsogramAdaptiveParams;
 }): ProsogramNucleusEstimate | null {
-  const { times, demodMidis, rawEnergies, confs, indices, startSec, endSec, tuningOffset } = params;
+  const { times, demodMidis, rawEnergies, confs, indices, startSec, endSec, tuningOffset, adaptive } = params;
   const count = times.length;
   if (count === 0) return null;
 
@@ -218,11 +221,19 @@ export function integrateProsogramSamples(params: {
   }
 
   attenuateCollapsedBreathTail(times, demodMidis, rawEnergies, saliences, startSec, actualSpan, peakE);
+  if (adaptive?.attackScoopIgnoreSec && actualSpan > adaptive.attackScoopIgnoreSec + 0.025) {
+    const tailRef = demodMidis[count - 1];
+    for (let i = 0; i < count; i++) {
+      if (times[i] - startSec < adaptive.attackScoopIgnoreSec && Math.abs(demodMidis[i] - tailRef) > 0.35) {
+        saliences[i] *= 0.10;
+      }
+    }
+  }
   let totalSal = 0;
   for (let i = 0; i < count; i++) totalSal += saliences[i];
   if (totalSal <= 1e-12) return null;
 
-  const { frameWeights, regime } = computeRossiFrameWeights(demodMidis, saliences, actualSpan);
+  const { frameWeights, regime } = computeRossiFrameWeights(demodMidis, saliences, actualSpan, adaptive?.prosogramTargetRatio ?? 0.67);
   const modeMidi = estimateKdeModeFloat(demodMidis, frameWeights);
   const perceivedMidiFloat = Math.round(modeMidi * 1000) / 1000;
   const calibratedMidiFloat = Math.round((perceivedMidiFloat - tuningOffset) * 1000) / 1000;

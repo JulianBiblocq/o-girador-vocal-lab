@@ -18,6 +18,7 @@ import { buildMelodiaReanalyzeItem } from './melodiaActionBuilders';
 import { simplifyStepsToMainMelody } from '../../audio/melodicSimplifier';
 import { countUncertainVocalSteps } from '../../utils/vocalStepInvariants';
 import { extractMelodicDataInWorker, reanalyzeSyllablesInWorker, isVocalDspCancelled } from '../../workers/vocalDspWorkerClient';
+import { extractVocalSyllableAnchorsFromSteps } from '../../utils/vocalLearning/vocalSyllableAnchors';
 import { eraseBrick } from './pianoRollInteractions';
 import { weldAdjacentBricks } from './pianoRollBrickInteractions';
 
@@ -53,10 +54,19 @@ export function useMelodiaActions(p: UseMelodiaActionsParams) {
       const out = res.items[0];
       if (!out) return;
       p.handleUpdateSteps(out.steps, true);
+      const resPerBeat = p.initialPack.metadata.beatResolutions?.[0] || 4;
+      const anacLen = p.hasAnac ? p.beatsPerMeasure * resPerBeat : 0;
+      const anchors = extractVocalSyllableAnchorsFromSteps({
+        anacrusisSteps: p.hasAnac ? out.steps.slice(0, anacLen) : [],
+        mainSteps: p.hasAnac ? out.steps.slice(anacLen) : out.steps,
+        hasAnacrusis: p.hasAnac, bpm: resolvePatternRecordedBpm(p.activePattern, p.project?.bpm ?? 88),
+        beatsPerMeasure: p.beatsPerMeasure, t1OffsetSec: p.t1OffsetSec,
+      });
       p.updatePattern(p.activePattern.id, {
         rawPitchCurve: out.pitchCurve,
         pitchCurve: shiftPitchCurveBySemitones(out.pitchCurve, effectiveTuningCents / 100),
         grooveOffsetSec: out.grooveOffsetSec, alphaRubato: out.alphaRubato,
+        ...(anchors.length > 0 ? { vocalSyllableAnchors: anchors } : {}),
         analysisFingerprint: fingerprint, hasCanonicalAlignment: true,
       }, { silent: true });
     }).catch((err) => { if (!isVocalDspCancelled(err)) console.warn('[useMelodiaActions] Snap error:', err); });
@@ -99,9 +109,14 @@ export function useMelodiaActions(p: UseMelodiaActionsParams) {
         const patCents = resolveProjectExtractionOptions(proj, pat).vocalTuningCents;
         const tunedCurve = shiftPitchCurveBySemitones(hit.pitchCurve, patCents / 100);
         const updatedPack = pat.pack ? buildUpdatedVocalPackExport(pat.pack, hit.steps, hasAnac, p.beatsPerMeasure, tunedCurve) : pat.pack;
+        const anchors = extractVocalSyllableAnchorsFromSteps({
+          anacrusisSteps: anacSteps, mainSteps, hasAnacrusis: hasAnac,
+          bpm: resolvePatternRecordedBpm(pat, proj.bpm), beatsPerMeasure: p.beatsPerMeasure, t1OffsetSec: pat.t1OffsetSec,
+        });
         return {
           ...pat, rawPitchCurve: hit.pitchCurve, pitchCurve: tunedCurve, anacrusisSteps: anacSteps, mainSteps,
           pack: updatedPack, grooveOffsetSec: hit.grooveOffsetSec, alphaRubato: hit.alphaRubato,
+          ...(anchors.length > 0 ? { vocalSyllableAnchors: anchors } : {}),
           analysisFingerprint: fpById.get(pat.id) ?? pat.analysisFingerprint, hasCanonicalAlignment: true, isMidiInitialized: true,
         };
       });
@@ -141,7 +156,7 @@ export function useMelodiaActions(p: UseMelodiaActionsParams) {
       tessitura: p.activePattern.tessitura, vocalBounds: opts.vocalBounds, assignedLyricsText: p.activePattern.assignedLyricsText,
       timeAnchors: freshAnchors, lowCutEnabled: p.activePattern.lowCutEnabled !== false,
       enableTonePolish: p.activePattern.enableTonePolish !== false, referenceMidiNotes: p.activePattern.referenceMidiNotes,
-      isAlreadyProcessedCleanPcm: !hasRecPcm,
+      isAlreadyProcessedCleanPcm: !hasRecPcm, patternId: p.activePattern.id,
     }, { dedupeKey: `melodia_reset_${p.activePattern.id}` }).then((res) => {
       const fp = buildPatternAnalysisFingerprint({
         pcmLength: sourcePcm.length, t1OffsetSec: t1 ?? res.canonicalT1Sec,
@@ -155,6 +170,8 @@ export function useMelodiaActions(p: UseMelodiaActionsParams) {
         pack: packWithPhysicalBpm, rawAudioSamples: res.cleanPCM, rawPitchCurve: res.pitchCurve,
         pitchCurve: shiftPitchCurveBySemitones(res.pitchCurve, resetCents / 100),
         anacrusisSteps: res.anacrusisSteps, mainSteps: res.mainSteps, timeAnchors: freshAnchors,
+        ...(res.vocalSyllableAnchors.length > 0 ? { vocalSyllableAnchors: res.vocalSyllableAnchors } : {}),
+        initialAutoSnapshot: res.initialAutoSnapshot,
         correctedAudioSamples: null, melodyneRegions: [], grooveOffsetSec: res.grooveOffsetSec, alphaRubato: res.alphaRubato,
         analysisFingerprint: fp, hasCanonicalAlignment: true, isMidiInitialized: true, midiLocked: false,
       });

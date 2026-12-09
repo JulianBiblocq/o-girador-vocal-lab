@@ -6,6 +6,7 @@
 import type { VocalStepData, PitchCurvePoint, VocalPackExport } from '../types/vocalPack.types';
 import type { VocalPatternItem } from '../types/toadaProject.types';
 import type { TimeAnchor } from '../types/toadaDocument.types';
+import type { PuxadorVocalProfile } from '../types/puxadorVocalProfile.types';
 import type { EffectiveVocalBounds } from '../utils/ambitusStorage';
 import { resolveFreshTimeAnchors } from '../utils/timeAnchorParser';
 import { sanitizeVocalStepsInvariants } from '../utils/vocalStepInvariants';
@@ -39,6 +40,7 @@ export interface ResetLivret1Params {
   hardwareLatencyMs?: number;
   grooveOffsetSec?: number;
   alphaRubato?: number;
+  puxadorProfile?: PuxadorVocalProfile | null;
 }
 
 export interface ResetLivret1Result {
@@ -51,6 +53,7 @@ export interface ResetLivret1Result {
   pack?: VocalPackExport;
   grooveOffsetSec?: number;
   alphaRubato?: number;
+  puxadorProfile?: PuxadorVocalProfile | null;
 }
 
 export function extractProjectRawLyricsSource(project?: any, pat?: VocalPatternItem): string | undefined {
@@ -143,6 +146,8 @@ export function resetLivret1MelodicData(params: ResetLivret1Params): ResetLivret
     precomputedAnalysisPcm: analysisAudio,
     isAlreadyProcessedCleanPcm: !rawRecPcm,
     createdAt: initialPack.metadata.createdAt,
+    patternId: activePattern.id,
+    puxadorProfile: params.puxadorProfile,
   });
 
   return {

@@ -96,8 +96,12 @@ export function extendTiesAcrossSustainedSpans(params: {
   gridStartSec: number;
   beatDurationSec: number;
   trimEndSec: number;
+  sustainReleaseFloorDbDelta?: number;
 }): void {
-  const { steps, beatSlots, analyticalCurve, audioToGrid, gridStartSec, beatDurationSec, trimEndSec } = params;
+  const {
+    steps, beatSlots, analyticalCurve, audioToGrid, gridStartSec, beatDurationSec, trimEndSec,
+    sustainReleaseFloorDbDelta = 0,
+  } = params;
   const blockedStep = new Uint8Array(steps.length);
   const holdSlotStep = new Uint8Array(steps.length);
 
@@ -138,7 +142,10 @@ export function extendTiesAcrossSustainedSpans(params: {
       if (win.startSec >= trimEndSec) {
         break;
       }
-      const coveredByEvent = endGridSec - win.startSec >= Math.min(0.028, win.durationSec * 0.28);
+      const minCover = sustainReleaseFloorDbDelta !== 0
+        ? Math.max(0.012, Math.min(0.055, Math.min(0.028, win.durationSec * 0.28) + sustainReleaseFloorDbDelta * 0.0025))
+        : Math.min(0.028, win.durationSec * 0.28);
+      const coveredByEvent = endGridSec - win.startSec >= minCover;
       const coveredByHoldVoicing =
         !coveredByEvent &&
         holdSlotStep[j] === 1 &&

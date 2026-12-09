@@ -8,8 +8,10 @@
  */
 import type { PitchCurvePoint } from '../types/vocalPack.types';
 import type { TessituraRange } from '../types/tessitura.types';
+import type { PuxadorVocalProfile } from '../types/puxadorVocalProfile.types';
 import { getEffectiveVocalBounds, hasRestrictiveVocalBounds, type EffectiveVocalBounds } from '../utils/ambitusStorage';
 import { sanitizePitchHz } from '../utils/pitchHzContract';
+import { resolvePuxadorDspOverrides } from './puxadorProfileDspAdapter';
 import {
   buildBandBlockTables,
   conditionLinearAnalysisPcm,
@@ -47,6 +49,7 @@ export interface PitchExtractorOptions {
   hopSec?: number;
   referencePitchHz?: number;
   isLinearPreConditioned?: boolean;
+  puxadorProfile?: PuxadorVocalProfile | null;
 }
 
 /**
@@ -103,9 +106,19 @@ export function extractContinuousPitchCurve(pcm: Float32Array, options: PitchExt
   const minMidi = options.vocalBounds?.minMidi ?? baseBounds.minMidi;
   const maxMidi = options.vocalBounds?.maxMidi ?? baseBounds.maxMidi;
   const isRestrictive = hasRestrictiveVocalBounds(options.tessitura, options.vocalBounds);
+  const dspOverrides = resolvePuxadorDspOverrides(options.puxadorProfile);
+  const habMin = !isRestrictive ? (dspOverrides?.habitualMidiMin ?? null) : null;
+  const habMax = !isRestrictive ? (dspOverrides?.habitualMidiMax ?? null) : null;
+  const subWeight = dspOverrides ? dspOverrides.subharmonicWeightMean : 0;
 
   const computeSoftTessituraPrior = (midi: number): number => {
-    if (!isRestrictive || (midi >= minMidi && midi <= maxMidi)) return 1.0;
+    if (!isRestrictive) {
+      if (habMin !== null && habMax !== null && (midi < habMin || midi > habMax)) {
+        return 0.72;
+      }
+      return 1.0;
+    }
+    if (midi >= minMidi && midi <= maxMidi) return 1.0;
     const dist = midi < minMidi ? minMidi - midi : midi - maxMidi;
     return Math.max(0.14, Math.exp(-(dist * dist) / (2 * 5.5 * 5.5)));
   };
@@ -211,6 +224,21 @@ export function extractContinuousPitchCurve(pcm: Float32Array, options: PitchExt
         swipeScore: pk.score,
         aperiodicity: apPeak,
       });
+    }
+
+    if (Math.abs(subWeight) > 1e-4 && merged.length >= 2) {
+      for (let a = 0; a < merged.length; a++) {
+        for (let b = 0; b < merged.length; b++) {
+          if (a === b) continue;
+          const diff = merged[b].midiFloat - merged[a].midiFloat;
+          if ((diff >= 11.4 && diff <= 12.6) || (diff >= 6.5 && diff <= 7.5)) {
+            const factorLo = Math.max(0.4, 1 + subWeight * 1.4);
+            const factorHi = Math.max(0.35, 1 - subWeight * 0.65);
+            merged[a].confidence = Math.max(0.01, Math.min(0.99, merged[a].confidence * factorLo));
+            merged[b].confidence = Math.max(0.01, Math.min(0.99, merged[b].confidence * factorHi));
+          }
+        }
+      }
     }
 
     merged.sort((a, b) => b.confidence - a.confidence);

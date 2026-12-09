@@ -7,6 +7,7 @@
 import type { PitchCurvePoint } from '../types/vocalPack.types';
 import { computePhoneticPCenterProfile, type PhoneticPCenterProfile } from './pCenterPhoneticDetector';
 import { computeRobustEventMidiFloat, detectLegatoMelismaSplits } from './vocalEventMelismaDetector';
+import { resolvePuxadorDspOverrides } from './puxadorProfileDspAdapter';
 import {
   buildAlignedAcousticGrid,
   extractCoarseVoicedIslands,
@@ -44,10 +45,11 @@ function finalizeSegmentVowelEndFrame(
   rawEndF: number,
   peakEnergy: number,
   roughMidi: number,
-  sampleRate: number
+  sampleRate: number,
+  sustainFloorGain = 1
 ): number {
   let endF = rawEndF;
-  const decayThresh = peakEnergy * 0.251;
+  const decayThresh = sustainFloorGain !== 1 ? peakEnergy * 0.251 * sustainFloorGain : peakEnergy * 0.251;
   while (endF > startF + 4) {
     const eV = profile.eVowel[endF];
     const hfDom = sampleRate >= 8000 && profile.eHf[endF] > eV;
@@ -141,6 +143,9 @@ export function segmentVocalAcousticEvents(
   const minFinalAtoneSec = options.minFinalAtoneSec ?? 0.025;
   const minMelismaPlateauSec = options.minMelismaPlateauSec ?? 0.075;
   const melismaStepThresholdSt = options.melismaStepThresholdSt ?? 0.95;
+  const dspOverrides = resolvePuxadorDspOverrides(options.puxadorProfile);
+  const sustainFloorGain = dspOverrides ? dspOverrides.sustainReleaseFloorGain : 1;
+  const prosogramAdaptive = dspOverrides?.prosogramAdaptive;
 
   const profile =
     options.pCenterProfile ??
@@ -155,7 +160,7 @@ export function segmentVocalAcousticEvents(
   }
 
   const grid = buildAlignedAcousticGrid(profile, analysisCurve);
-  const coarse = extractCoarseVoicedIslands(profile, grid, sampleRate, minFinalAtoneSec);
+  const coarse = extractCoarseVoicedIslands(profile, grid, sampleRate, minFinalAtoneSec, sustainFloorGain);
   const splitNuclei = coarse.flatMap((isl) =>
     splitIslandOnVoicedConsonantDips(profile, grid, isl, sampleRate, minNucleusGapSec, minFinalAtoneSec)
   );
@@ -182,14 +187,14 @@ export function segmentVocalAcousticEvents(
           peakE = profile.eVowel[k];
         }
       }
-      const rough = computeRobustEventMidiFloat(grid.midi, grid.voiced, grid.conf, sub.sF, sub.eF, profile.hopSec, profile.eVowel);
+      const rough = computeRobustEventMidiFloat(grid.midi, grid.voiced, grid.conf, sub.sF, sub.eF, profile.hopSec, profile.eVowel, prosogramAdaptive);
       if (rough.midiFloat <= 0) {
         continue;
       }
       const cleanEndF = sub.isMel
         ? sub.eF
-        : finalizeSegmentVowelEndFrame(profile, grid, sub.sF, sub.eF, peakE, rough.midiFloat, sampleRate);
-      const pitchStats = computeRobustEventMidiFloat(grid.midi, grid.voiced, grid.conf, sub.sF, cleanEndF, profile.hopSec, profile.eVowel);
+        : finalizeSegmentVowelEndFrame(profile, grid, sub.sF, sub.eF, peakE, rough.midiFloat, sampleRate, sustainFloorGain);
+      const pitchStats = computeRobustEventMidiFloat(grid.midi, grid.voiced, grid.conf, sub.sF, cleanEndF, profile.hopSec, profile.eVowel, prosogramAdaptive);
       if (pitchStats.midiFloat <= 0) {
         continue;
       }

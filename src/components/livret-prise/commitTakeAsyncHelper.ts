@@ -140,7 +140,7 @@ export function commitRecordedTakeNonBlocking(params: CommitRecordedTakeParams):
     tessitura: activePattern.tessitura, vocalBounds: params.vocalBounds,
     assignedLyricsText: activePattern.assignedLyricsText, timeAnchors: freshAnchors,
     lowCutEnabled: activeVariant.lowCutEnabled, enableTonePolish: activeVariant.enableTonePolish !== false,
-    referenceMidiNotes: activePattern.referenceMidiNotes,
+    referenceMidiNotes: activePattern.referenceMidiNotes, patternId: activePattern.id,
   }, { dedupeKey: `prise_extract_${activePattern.id}` }).then((res) => {
     const fp = buildPatternAnalysisFingerprint({
       pcmLength: pcm.length, t1OffsetSec: snappedT1, trimStartSec: nextTrimStartSec, trimEndSec: nextTrimEndSec,
@@ -153,6 +153,8 @@ export function commitRecordedTakeNonBlocking(params: CommitRecordedTakeParams):
       recordedBpm: effectiveBpm, baseBpm: effectiveBpm, bpm: effectiveBpm,
       pack: packWithRecordedBpm, rawAudioSamples: res.cleanPCM, rawPitchCurve: res.pitchCurve, pitchCurve: res.pitchCurve,
       anacrusisSteps: res.anacrusisSteps, mainSteps: res.mainSteps, timeAnchors: freshAnchors,
+      ...(res.vocalSyllableAnchors.length > 0 ? { vocalSyllableAnchors: res.vocalSyllableAnchors } : {}),
+      initialAutoSnapshot: res.initialAutoSnapshot,
       grooveOffsetSec: res.grooveOffsetSec, alphaRubato: res.alphaRubato, analysisFingerprint: fp,
       hasCanonicalAlignment: true, isMidiInitialized: true, correctedAudioSamples: null,
     };

@@ -11,6 +11,7 @@ import type { PhoneticPCenterProfile } from './pCenterPhoneticDetector';
 import type { VocalAcousticEvent } from './vocalEventTypes';
 import type { HsmmAlignedBrick, HsmmSyllableToken } from './vocalHsmmTokenBuilder';
 import { computeVocalEventSalience } from './syllableEventAttachHelper';
+import { getSyllablePCenterOffsetSec, type ActivePuxadorDspOverrides } from './puxadorProfileDspAdapter';
 import {
   canApplyPtBrApocope,
   computeEventMatchCost,
@@ -60,8 +61,9 @@ export function runVocalHsmmDp(params: {
   referenceMidiNotes?: number[] | null;
   pCenterProfile?: PhoneticPCenterProfile;
   analyticalCurve?: PitchCurvePoint[];
+  dspOverrides?: ActivePuxadorDspOverrides | null;
 }): HsmmAlignedBrick[] {
-  const { tokens, events, audioToGrid, beatDurationSec, referenceMidiNotes, pCenterProfile, analyticalCurve } = params;
+  const { tokens, events, audioToGrid, beatDurationSec, referenceMidiNotes, pCenterProfile, analyticalCurve, dspOverrides } = params;
   const S = tokens.length;
   const E = events.length;
   if (S === 0 || E === 0) return [];
@@ -106,6 +108,7 @@ export function runVocalHsmmDp(params: {
             refMidi: refs[i],
             expEndSec: tokenExpEndSec[i],
             hasOverlap: tokenHasOverlap[i],
+            pCenterOffsetSec: dspOverrides ? getSyllablePCenterOffsetSec(dspOverrides, tokens[i].text) : 0,
           });
         if (c11 < dp[i + 1][j + 1]) {
           dp[i + 1][j + 1] = c11;
@@ -122,6 +125,7 @@ export function runVocalHsmmDp(params: {
           audioToGrid,
           maxPeakE,
           tokBExpEndSec: tokenExpEndSec[i + 1],
+          elisionMergeSensitivity: dspOverrides?.elisionMergeSensitivity,
         });
         if (synCost !== null && cur + synCost < dp[i + 2][j + 1]) {
           dp[i + 2][j + 1] = cur + synCost;

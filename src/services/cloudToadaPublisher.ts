@@ -179,6 +179,7 @@ export async function publishToadaToSequencer(
     }
     processedPatterns.push(sanitizePatternForFirestore(p, audioUrl, slicedDurationSec, exportedT1OffsetSec, startOffsetSec, shiftSt, {
       sungKey: dualScale.sungScaleLabel, troupeKey: dualScale.troupeScaleLabel, ignoreMelodyPitch, recordedBpm,
+      rawT1OffsetSec: resolved?.t1OffsetSec,
     }));
   }
 

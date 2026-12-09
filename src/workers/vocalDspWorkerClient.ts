@@ -4,6 +4,7 @@
  * protection stricte de non-détachement des Float32Array sources et fallback Node.js transparent (< 134 lignes).
  */
 import { getEffectiveVocalBounds } from '../utils/ambitusStorage';
+import { usePuxadorProfileStore } from '../store/usePuxadorProfileStore';
 import { runVocalDspTask } from './vocalDspTaskRunner';
 import {
   isVocalDspCancelled,
@@ -114,14 +115,19 @@ export function extractMelodicDataInWorker(params: ExtractMelodicTaskPayload, op
   const allowedPitchClasses = params.allowedPitchClasses instanceof Set
     ? Array.from(params.allowedPitchClasses)
     : (params.allowedPitchClasses ?? null);
-  return dispatchVocalDspTask('EXTRACT_MELODIC_DATA', { ...params, vocalBounds, allowedPitchClasses }, options);
+  const puxadorProfile = params.puxadorProfile === undefined
+    ? usePuxadorProfileStore.getState().getActiveProfile()
+    : params.puxadorProfile;
+  return dispatchVocalDspTask('EXTRACT_MELODIC_DATA', { ...params, vocalBounds, allowedPitchClasses, puxadorProfile }, options);
 }
 
 export function reanalyzeSyllablesInWorker(items: Array<Omit<ReanalyzeSyllablesBatchItem, 'allowedPitchClasses'> & { allowedPitchClasses?: Set<number> | number[] | null }>, options?: VocalDspCallOptions): Promise<ReanalyzeSyllablesTaskResult> {
+  const fallbackProfile = usePuxadorProfileStore.getState().getActiveProfile();
   const normItems: ReanalyzeSyllablesBatchItem[] = items.map((it) => ({
     ...it,
     vocalBounds: it.vocalBounds ?? getEffectiveVocalBounds(it.tessitura),
     allowedPitchClasses: it.allowedPitchClasses instanceof Set ? Array.from(it.allowedPitchClasses) : (it.allowedPitchClasses ?? null),
+    puxadorProfile: it.puxadorProfile === undefined ? fallbackProfile : it.puxadorProfile,
   }));
   return dispatchVocalDspTask('REANALYZE_ALIGNED_SYLLABLES', { items: normItems }, options);
 }

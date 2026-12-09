@@ -5,20 +5,23 @@
  * 2) Extraction F0 SWIPE' ERB + pYIN-FFT + Viterbi Global + profil P-Center / segmentation Event-First
  * 3) Estimation non-destructive `(grooveOffsetSec, alphaRubato)` + alignement conjoint `HSMM` + décodage Prosogram/Viterbi.
  */
-import type { VocalPackExport, PitchCurvePoint, VocalStepData, TimeSignatureString } from '../types/vocalPack.types';
+import type { VocalPackExport, PitchCurvePoint, VocalStepData, TimeSignatureString, VocalSyllableAnchor } from '../types/vocalPack.types';
 import type { TessituraRange } from '../types/tessitura.types';
 import type { TimeAnchor } from '../types/toadaDocument.types';
+import type { InitialAutoSnapshot, PuxadorVocalProfile } from '../types/puxadorVocalProfile.types';
 import type { EffectiveVocalBounds } from '../utils/ambitusStorage';
-import { createLinearAnalysisBuffer, createPaddedPreviewBuffer, audioBufferToWavBase64 } from '../utils/wavEncoder';
+import { createLinearAnalysisBuffer, createPaddedPreviewBuffer } from '../utils/wavEncoder';
 import { extractContinuousPitchCurve } from './pitchExtractor';
 import { computePhoneticPCenterProfile } from './pCenterPhoneticDetector';
 import { segmentVocalAcousticEvents } from './vocalEventSegmenter';
 import { alignAndDecodeVocalHsmm } from './vocalHsmmAligner';
 import { resolveFreshTimeAnchors } from '../utils/timeAnchorParser';
 import { getPatternT1OffsetSec } from '../utils/anacrusisTimingHelper';
-import { computeAlignmentMeta } from '../utils/alignmentMath';
 import type { ScaleType } from './scaleQuantizer';
 import { resolveCanonicalGridOrigin, lockVocalGridPhase, projectPitchCurveToMetricGrid } from './vocalGridPhaseLocker';
+import { buildExtractionPackAndMetadata, rebuildCanonicalCleanAudio } from './melodicExtractionPostHelper';
+
+export { rebuildCanonicalCleanAudio };
 
 export interface ExtractMelodicParams {
   rawPCM: Float32Array;
@@ -56,6 +59,8 @@ export interface ExtractMelodicParams {
   precomputedAnalysisPcm?: Float32Array;
   isAlreadyProcessedCleanPcm?: boolean;
   createdAt?: string;
+  patternId?: string;
+  puxadorProfile?: PuxadorVocalProfile | null;
 }
 
 export interface ExtractMelodicResult {
@@ -70,44 +75,8 @@ export interface ExtractMelodicResult {
   phaseDeltaSec: number;
   grooveOffsetSec?: number;
   alphaRubato: number;
-}
-
-export function rebuildCanonicalCleanAudio(params: {
-  rawPCM: Float32Array;
-  sampleRate: number;
-  bpm: number;
-  measuresCount: number;
-  beatsPerMeasure: number;
-  hasAnacrusis: boolean;
-  trimStartSec?: number;
-  trimEndSec?: number;
-  t1OffsetSec?: number;
-  lowCutEnabled?: boolean;
-  enableTonePolish?: boolean;
-  hardwareLatencyMs?: number;
-}): Float32Array {
-  const origin = resolveCanonicalGridOrigin({
-    bpm: params.bpm,
-    beatsPerMeasure: params.beatsPerMeasure,
-    measuresCount: params.measuresCount,
-    hasAnacrusis: params.hasAnacrusis,
-  });
-  const rawT1OffsetSec = getPatternT1OffsetSec(params.hasAnacrusis, origin.measureDurationSec, params.t1OffsetSec);
-  const rawTrimStart = Math.max(0, params.trimStartSec ?? 0);
-  const rawTrimEnd = params.trimEndSec && params.trimEndSec > 0 ? params.trimEndSec : params.rawPCM.length / params.sampleRate;
-  return createPaddedPreviewBuffer(
-    params.rawPCM,
-    params.sampleRate,
-    origin.totalDurationSec,
-    rawTrimStart,
-    rawTrimEnd,
-    0,
-    params.lowCutEnabled ?? true,
-    true,
-    params.enableTonePolish ?? true,
-    rawT1OffsetSec,
-    origin.canonicalT1Sec
-  );
+  vocalSyllableAnchors: VocalSyllableAnchor[];
+  initialAutoSnapshot: InitialAutoSnapshot;
 }
 
 /**
@@ -186,6 +155,7 @@ export function extractPatternMelodicData(params: ExtractMelodicParams): Extract
     vocalBounds: params.vocalBounds,
     referencePitchHz: params.referencePitchHz,
     isLinearPreConditioned: true,
+    puxadorProfile: params.puxadorProfile,
   });
 
   const pCenterProfile = computePhoneticPCenterProfile(analysisPCM, sampleRate, {
@@ -194,6 +164,7 @@ export function extractPatternMelodicData(params: ExtractMelodicParams): Extract
   });
   const vocalEvents = segmentVocalAcousticEvents(analysisPCM, sampleRate, analyticalCurve, {
     pCenterProfile,
+    puxadorProfile: params.puxadorProfile,
   });
 
   const hasExplicitGroove =
@@ -252,38 +223,34 @@ export function extractPatternMelodicData(params: ExtractMelodicParams): Extract
     assignedLyricsText,
     pitchOffsetSemitones: pitchShiftSemitones,
     vocalTuningCents: params.vocalTuningCents,
+    puxadorProfile: params.puxadorProfile,
   });
 
-  const alignment = computeAlignmentMeta(cleanT1OffsetSec, cleanTrimStart, cleanTrimEnd, bpm, hasAnacrusis);
-  const audioBase64 = audioBufferToWavBase64(cleanPCM, sampleRate);
-  const pack: VocalPackExport = {
-    schemaVersion: '1.0',
-    metadata: {
-      bpm,
-      timeSignature,
-      measuresCount,
-      beatResolutions,
-      referencePitch,
-      ...(params.referencePitchHz ? { referencePitchHz: params.referencePitchHz } : {}),
-      createdAt: params.createdAt ?? new Date().toISOString(),
-    },
-    alignment: {
-      startOffsetSec: alignment.startOffsetSec,
-      anacrusis: { ...alignment.anacrusis, steps: hsmm.anacrusisSteps },
-      nudgeMs: 0,
-    },
-    grid: { steps: hsmm.mainSteps, totalSteps: hsmm.mainSteps.length },
+  const { pack, vocalSyllableAnchors, initialAutoSnapshot } = buildExtractionPackAndMetadata({
+    patternId: params.patternId,
+    cleanPCM,
+    analysisPCM,
+    sampleRate,
+    bpm,
+    timeSignature,
+    measuresCount,
+    beatsPerMeasure,
+    beatResolutions,
+    hasAnacrusis,
+    referencePitch,
+    referencePitchHz: params.referencePitchHz,
+    createdAt: params.createdAt,
+    cleanT1OffsetSec,
+    cleanTrimStart,
+    cleanTrimEnd,
+    totalDurationSec,
+    grooveOffsetSec,
+    alphaRubato,
     pitchCurve,
-    audio: {
-      format: 'wav',
-      sampleRate,
-      channels: 1,
-      durationSec: totalDurationSec,
-      audioBase64,
-      nudgeMs: 0,
-      trim: { startSec: cleanTrimStart, endSec: cleanTrimEnd },
-    },
-  };
+    analyticalCurve,
+    anacrusisSteps: hsmm.anacrusisSteps,
+    mainSteps: hsmm.mainSteps,
+  });
 
   return {
     pack,
@@ -297,5 +264,7 @@ export function extractPatternMelodicData(params: ExtractMelodicParams): Extract
     phaseDeltaSec: grooveOffsetSec,
     grooveOffsetSec,
     alphaRubato,
+    vocalSyllableAnchors,
+    initialAutoSnapshot,
   };
 }

@@ -61,9 +61,10 @@ export function computeEventMatchCost(params: {
   refMidi: number | null;
   expEndSec?: number;
   hasOverlap: boolean;
+  pCenterOffsetSec?: number;
 }): number {
-  const { tok, ev, audioToGrid, beatDurationSec, maxPeakE, refMidi, expEndSec, hasOverlap } = params;
-  const gP = audioToGrid(ev.pCenterSec);
+  const { tok, ev, audioToGrid, beatDurationSec, maxPeakE, refMidi, expEndSec, hasOverlap, pCenterOffsetSec = 0 } = params;
+  const gP = audioToGrid(pCenterOffsetSec !== 0 ? ev.pCenterSec + pCenterOffsetSec : ev.pCenterSec);
   const gEnd = audioToGrid(ev.vowelEndSec);
   const timeCost = tok.expectedGridSec !== undefined ? huberTimeCost(Math.abs(gP - tok.expectedGridSec)) : 0;
   const beatStartSec =
@@ -108,8 +109,9 @@ export function computeSynalepha2To1Cost(params: {
   audioToGrid: (audioSec: number) => number;
   maxPeakE: number;
   tokBExpEndSec?: number;
+  elisionMergeSensitivity?: number;
 }): number | null {
-  const { tokA, tokB, nextTok, ev, audioToGrid, maxPeakE, tokBExpEndSec } = params;
+  const { tokA, tokB, nextTok, ev, audioToGrid, maxPeakE, tokBExpEndSec, elisionMergeSensitivity = 1 } = params;
   if (ev.onsetKind === 'legato_melisma' || tokA.isExplicitMelisma || tokB.isExplicitMelisma) {
     return null;
   }
@@ -141,7 +143,8 @@ export function computeSynalepha2To1Cost(params: {
       preemptionPenalty = 0.55;
     }
   }
-  return baseSynCost + preemptionPenalty + tCost + salience + overlapCost;
+  const synAdjust = elisionMergeSensitivity !== 1 ? (1 - elisionMergeSensitivity) * 0.65 : 0;
+  return baseSynCost + synAdjust + preemptionPenalty + tCost + salience + overlapCost;
 }
 
 /**

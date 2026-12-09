@@ -15,6 +15,7 @@ import { ScaleProposalBanner } from '../common/ScaleProposalBanner';
 import { analyzeFullProjectScale, applyDetectedScaleToProject, shiftPitchCurveBySemitones, type ProjectScaleAnalysisResult } from '../../audio/projectScaleAnalyzer';
 import type { ScaleType } from '../../audio/scaleQuantizer';
 import { extractMelodicDataInWorker, isVocalDspCancelled } from '../../workers/vocalDspWorkerClient';
+import { extractVocalSyllableAnchorsFromSteps } from '../../utils/vocalLearning/vocalSyllableAnchors';
 import { extractProjectRawLyricsSource } from '../../audio/livretResetHelper';
 import { resolveProjectExtractionOptions, buildPatternAnalysisFingerprint } from '../../utils/projectExtractionOptions';
 import { resolveFreshTimeAnchors } from '../../utils/timeAnchorParser';
@@ -90,7 +91,7 @@ export const LivretMelodia: React.FC<LivretMelodiaProps> = (props) => {
       assignedLyricsText: activePattern.assignedLyricsText,
       timeAnchors: freshAnchors, lowCutEnabled: activeVariant?.lowCutEnabled ?? activePattern.lowCutEnabled ?? true,
       enableTonePolish: (activeVariant?.enableTonePolish ?? activePattern.enableTonePolish) !== false,
-      referenceMidiNotes: activePattern.referenceMidiNotes,
+      referenceMidiNotes: activePattern.referenceMidiNotes, patternId: activePattern.id,
     }, { dedupeKey: `melodia_init_${activePattern.id}` }).then((res) => {
       if (cancelled) return;
       const preserveMidi = Boolean(activePattern.midiLocked && checkPatternHasMidi(activePattern));
@@ -99,13 +100,20 @@ export const LivretMelodia: React.FC<LivretMelodiaProps> = (props) => {
         trimStartSec, trimEndSec, vocalBounds: extractionOpts.vocalBounds, referencePitchHz: extractionOpts.referencePitchHz,
       });
       const packWithPhysicalBpm = { ...res.pack, metadata: { ...res.pack.metadata, bpm: effectiveBpm } };
+      const anacSteps = preserveMidi ? (activePattern.anacrusisSteps || []) : res.anacrusisSteps;
+      const mSteps = preserveMidi ? (activePattern.mainSteps || []) : res.mainSteps;
+      const anchors = preserveMidi
+        ? extractVocalSyllableAnchorsFromSteps({ anacrusisSteps: anacSteps, mainSteps: mSteps, hasAnacrusis, bpm: effectiveBpm, beatsPerMeasure, t1OffsetSec: res.canonicalT1Sec, beatResolutions })
+        : res.vocalSyllableAnchors;
       updatePattern(activePattern.id, {
         recordedBpm: effectiveBpm,
         pack: packWithPhysicalBpm, rawAudioSamples: res.cleanPCM, rawPitchCurve: res.pitchCurve,
         pitchCurve: shiftPitchCurveBySemitones(res.pitchCurve, extractionOpts.vocalTuningCents / 100),
         timeAnchors: freshAnchors,
-        anacrusisSteps: preserveMidi ? (activePattern.anacrusisSteps || []) : res.anacrusisSteps,
-        mainSteps: preserveMidi ? (activePattern.mainSteps || []) : res.mainSteps,
+        anacrusisSteps: anacSteps,
+        mainSteps: mSteps,
+        ...(anchors.length > 0 ? { vocalSyllableAnchors: anchors } : {}),
+        ...(!preserveMidi ? { initialAutoSnapshot: res.initialAutoSnapshot } : {}),
         grooveOffsetSec: res.grooveOffsetSec, alphaRubato: res.alphaRubato, analysisFingerprint: fp,
         hasCanonicalAlignment: true, isMidiInitialized: true, midiLocked: preserveMidi, correctedAudioSamples: null,
       }, { silent: true });

@@ -69,7 +69,7 @@ function buildSyncedPatternExtractParams(
     tessitura: matched.tessitura, vocalBounds: opts.vocalBounds,
     assignedLyricsText: newPat.assignedLyricsText, timeAnchors: newPat.timeAnchors,
     lowCutEnabled: matched.lowCutEnabled !== false, enableTonePolish: matched.enableTonePolish !== false,
-    t1OffsetSec: t1, referenceMidiNotes: matched.referenceMidiNotes,
+    t1OffsetSec: t1, referenceMidiNotes: matched.referenceMidiNotes, patternId: newPat.id,
   };
   const fingerprint = buildPatternAnalysisFingerprint({
     pcmLength: rec.pcm.length, t1OffsetSec: t1, trimStartSec: matched.trimStartSec, trimEndSec: matched.trimEndSec,
@@ -102,6 +102,8 @@ function applySyncedPatternMelodic(
     lowCutEnabled: matched.lowCutEnabled, enableTonePolish: matched.enableTonePolish,
     pack: packWithRecBpm, rawPitchCurve: melodic.pitchCurve, pitchCurve: melodic.pitchCurve,
     anacrusisSteps: melodic.anacrusisSteps, mainSteps: melodic.mainSteps,
+    ...(melodic.vocalSyllableAnchors.length > 0 ? { vocalSyllableAnchors: melodic.vocalSyllableAnchors } : {}),
+    initialAutoSnapshot: melodic.initialAutoSnapshot,
     grooveOffsetSec: melodic.grooveOffsetSec, alphaRubato: melodic.alphaRubato, analysisFingerprint: fingerprint,
     hasCanonicalAlignment: true, isMidiInitialized: true, midiLocked: true,
   };

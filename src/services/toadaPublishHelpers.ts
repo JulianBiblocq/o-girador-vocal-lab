@@ -9,6 +9,10 @@ import { transposePitchNote } from '../utils/musicalMath';
 import { isPatternReadyForSequenciador } from '../utils/toadaPackExporter';
 import { resolvePatternRecordedBpm } from '../utils/patternAudioGeometry';
 import { sanitizeVocalStepsInvariants } from '../utils/vocalStepInvariants';
+import {
+  extractVocalSyllableAnchorsFromSteps,
+  rebaseVocalSyllableAnchors,
+} from '../utils/vocalLearning/vocalSyllableAnchors';
 
 export const EXPORT_WAV_SAMPLE_RATE = 48000;
 
@@ -17,6 +21,7 @@ export interface SanitizePatternMeta {
   troupeKey?: string;
   ignoreMelodyPitch?: boolean;
   recordedBpm?: number;
+  rawT1OffsetSec?: number;
 }
 
 export function resamplePcmHermite(pcm: Float32Array, srcRate: number, dstRate = EXPORT_WAV_SAMPLE_RATE): Float32Array {
@@ -130,8 +135,26 @@ export function sanitizePatternForFirestore(
     pack: _pack, rawAudioSamples: _raw, correctedAudioSamples: _corr, troupeTransposedPCM: _troupePcm,
     recordingResult: _recRes, rawPitchCurve: _rawCurve, pitchCurve: _curve,
     variants: _variants, speedVariants: _speedVars, variantSpeedsConfig: _varSpeedsCfg,
-    phraseTuningCents: _dropPhraseTuning, ...patternRest
+    phraseTuningCents: _dropPhraseTuning, initialAutoSnapshot: _dropSnap, ...patternRest
   } = p as any;
+
+  const rawAnac = sanitizeVocalStepsInvariants(p.anacrusisSteps || []);
+  const rawMain = sanitizeVocalStepsInvariants(p.mainSteps || []);
+  const baseAnchors = p.vocalSyllableAnchors?.length
+    ? p.vocalSyllableAnchors
+    : extractVocalSyllableAnchorsFromSteps({
+        anacrusisSteps: rawAnac,
+        mainSteps: rawMain,
+        hasAnacrusis: p.hasAnacrusis,
+        bpm: recBpm,
+        t1OffsetSec: meta?.rawT1OffsetSec ?? p.t1OffsetSec,
+        beatResolutions: p.pack?.metadata?.beatResolutions,
+      });
+  const anchorShiftSec =
+    exportedT1OffsetSec !== undefined && meta?.rawT1OffsetSec !== undefined
+      ? exportedT1OffsetSec - meta.rawT1OffsetSec
+      : 0;
+  const vocalSyllableAnchors = rebaseVocalSyllableAnchors(baseAnchors, anchorShiftSec);
 
   return {
     ...patternRest,
@@ -142,8 +165,9 @@ export function sanitizePatternForFirestore(
     sungReferencePitch: p.referencePitch || 'A3', transpositionSemitones,
     ignoreMelodyPitch: meta?.ignoreMelodyPitch ?? (p as any).ignoreMelodyPitch ?? false,
     hasAnacrusis: p.hasAnacrusis !== false, hasTailBeat: Boolean(p.hasTailBeat || p.exitBeat === 1),
-    anacrusisSteps: transposeVocalSteps(sanitizeVocalStepsInvariants(p.anacrusisSteps || []), transpositionSemitones),
-    mainSteps: transposeVocalSteps(sanitizeVocalStepsInvariants(p.mainSteps || []), transpositionSemitones),
+    anacrusisSteps: transposeVocalSteps(rawAnac, transpositionSemitones),
+    mainSteps: transposeVocalSteps(rawMain, transpositionSemitones),
+    ...(vocalSyllableAnchors.length > 0 ? { vocalSyllableAnchors } : {}),
     audioUrl: resolvedAudioUrl, t1OffsetSec: resolvedT1, startOffsetSec: resolvedStartOffset,
     trimStartSec: resolvedTrimStart, trimEndSec: resolvedTrimEnd,
   };

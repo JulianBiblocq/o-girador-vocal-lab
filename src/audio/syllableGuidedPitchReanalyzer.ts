@@ -4,6 +4,8 @@
  * suivi du décodage conjoint Viterbi + intégrateur psychoacoustique Prosogram sans déplacer les briques (< 110 lignes).
  */
 import type { VocalStepData, PitchCurvePoint } from '../types/vocalPack.types';
+import type { PuxadorVocalProfile } from '../types/puxadorVocalProfile.types';
+import { resolvePuxadorDspOverrides } from './puxadorProfileDspAdapter';
 import { midiToNoteName } from '../utils/noteUtils';
 import { getEffectiveVocalBounds, type EffectiveVocalBounds } from '../utils/ambitusStorage';
 import { buildAllowedPitchClasses, type ScaleType } from './scaleQuantizer';
@@ -37,6 +39,7 @@ export interface ReanalyzeSyllablesOptions {
   grooveOffsetSec?: number;
   alphaRubato?: number;
   vocalTuningCents?: number;
+  puxadorProfile?: PuxadorVocalProfile | null;
 }
 
 export function reanalyzeNotesOnAlignedSyllables(options: ReanalyzeSyllablesOptions): VocalStepData[] {
@@ -58,7 +61,9 @@ export function reanalyzeNotesOnAlignedSyllables(options: ReanalyzeSyllablesOpti
     grooveOffsetSec,
     alphaRubato = 1,
     vocalTuningCents,
+    puxadorProfile,
   } = options;
+  const dspOverrides = resolvePuxadorDspOverrides(puxadorProfile);
   const effGroove = grooveOffsetSec ?? deltaT0Sec ?? 0;
   const effBeatDur = beatDurationSec ?? ((stepDurationSec ?? 0.15) * 4);
   if (!steps || steps.length === 0 || effBeatDur <= 0) return steps;
@@ -81,6 +86,7 @@ export function reanalyzeNotesOnAlignedSyllables(options: ReanalyzeSyllablesOpti
     deltaT0Sec: effGroove,
     grooveOffsetSec: effGroove,
     alphaRubato,
+    puxadorProfile,
   });
 
   if (referenceMidiNotes && referenceMidiNotes.length > 0) {
@@ -106,7 +112,7 @@ export function reanalyzeNotesOnAlignedSyllables(options: ReanalyzeSyllablesOpti
       sampleRate,
     });
     return sanitizeVocalStepsInvariants(
-      annotateBricksConsonantAndEnvelope(forced, pcm, sampleRate, gridStartSec, effBeatDur, cleanCurve)
+      annotateBricksConsonantAndEnvelope(forced, pcm, sampleRate, gridStartSec, effBeatDur, cleanCurve, puxadorProfile)
     );
   }
 
@@ -127,7 +133,7 @@ export function reanalyzeNotesOnAlignedSyllables(options: ReanalyzeSyllablesOpti
         windows: voicedWindows,
         prepared: preparedProsogram,
         allowedPitchClasses: scaleSet,
-      });
+      }) + (dspOverrides?.naturalTuningOffsetSt ?? 0);
 
   const baseBounds = getEffectiveVocalBounds();
   const minMidi = Math.max(36, Math.round((vocalBounds?.minMidi ?? baseBounds.minMidi) - 6));
@@ -145,6 +151,7 @@ export function reanalyzeNotesOnAlignedSyllables(options: ReanalyzeSyllablesOpti
     maxMidi,
     comfortMidi,
     existingMidis: alignedWindows.map((w) => steps[w.rootIndex]?.midiNumber ?? null),
+    prosogramAdaptive: dspOverrides?.prosogramAdaptive,
   });
 
   const out = steps.map((s) => ({ ...s }));
@@ -182,6 +189,6 @@ export function reanalyzeNotesOnAlignedSyllables(options: ReanalyzeSyllablesOpti
   }
   const folded = foldIsoPitchAutoMelismas(out);
   return sanitizeVocalStepsInvariants(
-    annotateBricksConsonantAndEnvelope(folded, pcm, sampleRate, gridStartSec, effBeatDur, cleanCurve)
+    annotateBricksConsonantAndEnvelope(folded, pcm, sampleRate, gridStartSec, effBeatDur, cleanCurve, puxadorProfile)
   );
 }

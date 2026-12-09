@@ -4,6 +4,7 @@
  * et recalage final `audioStartSec = pCenterSec` excluant 100 % des consonnes (sourdes et voisées `v/d/b/m/n/l/r`).
  */
 import type { PitchCurvePoint, VocalStepData } from '../types/vocalPack.types';
+import type { PuxadorVocalProfile } from '../types/puxadorVocalProfile.types';
 import { getStepTimeWindowSec, findLastTiedStepIndex } from '../utils/tripletBeatHelper';
 import { buildAcousticStream5ms, DTW_HOP_SEC } from './vocalAcousticStreamBuilder';
 import {
@@ -54,6 +55,7 @@ export function alignSyllablesWithVocalDtw(params: {
   deltaT0Sec?: number;
   grooveOffsetSec?: number;
   alphaRubato?: number;
+  puxadorProfile?: PuxadorVocalProfile | null;
 }): AlignedSyllableWindow[] {
   const {
     steps,
@@ -68,6 +70,7 @@ export function alignSyllablesWithVocalDtw(params: {
     deltaT0Sec = 0,
     grooveOffsetSec,
     alphaRubato = 1,
+    puxadorProfile,
   } = params;
   const effGroove = grooveOffsetSec ?? deltaT0Sec ?? 0;
   const anchorT1 = t1Sec ?? gridStartSec;
@@ -221,6 +224,7 @@ export function alignSyllablesWithVocalDtw(params: {
           syllableText: sylText,
           previousVowelEndSec: prevEndSec,
           mode: 'strongest',
+          puxadorProfile,
         });
         if (loc.found && rawEnd - loc.pCenterSec >= 0.025) {
           const snappedPCenter = Math.round(Math.max(prevEndSec, loc.pCenterSec) * 1000) / 1000;

@@ -92,7 +92,7 @@ function prepareContinuousSlices(
         referencePitch: pat.referencePitch || 'C4', referencePitchHz: opts.referencePitchHz, tonic: opts.tonic, scaleType: opts.scaleType,
         allowedPitchClasses: opts.allowedPitchClasses, tessitura: pat.tessitura, vocalBounds: opts.vocalBounds,
         lowCutEnabled: pat.lowCutEnabled !== false, enableTonePolish: pat.enableTonePolish !== false,
-        assignedLyricsText: pat.assignedLyricsText, timeAnchors: effectiveAnchors, referenceMidiNotes: pat.referenceMidiNotes,
+        assignedLyricsText: pat.assignedLyricsText, timeAnchors: effectiveAnchors, referenceMidiNotes: pat.referenceMidiNotes, patternId: pat.id,
       },
     });
   }
@@ -107,6 +107,8 @@ function applyMelodicToSlicedPattern(prep: PreparedPatternSlice, melodic: Extrac
   return {
     ...pat, recordedBpm: bpm, bpm, baseBpm: bpm, recordingResult: recResult, rawAudioSamples: melodic.cleanPCM, rawPitchCurve: melodic.pitchCurve,
     t1OffsetSec, trimStartSec, trimEndSec, anacrusisSteps: melodic.anacrusisSteps, mainSteps: melodic.mainSteps, pitchCurve: melodic.pitchCurve,
+    ...(melodic.vocalSyllableAnchors.length > 0 ? { vocalSyllableAnchors: melodic.vocalSyllableAnchors } : {}),
+    initialAutoSnapshot: melodic.initialAutoSnapshot,
     pack: melodic.pack ? { ...melodic.pack, metadata: { ...melodic.pack.metadata, bpm } } : melodic.pack, timeAnchors: effectiveAnchors ?? pat.timeAnchors, grooveOffsetSec: melodic.grooveOffsetSec, alphaRubato: melodic.alphaRubato,
     analysisFingerprint, midiLocked: true, isMidiInitialized: true, hasCanonicalAlignment: true,
     correctedAudioSamples: null, melodyneRegions: [], variants: { ...(pat.variants || {}), [activeVarKey]: updatedVariant as any },

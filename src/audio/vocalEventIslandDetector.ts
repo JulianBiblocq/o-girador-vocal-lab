@@ -93,10 +93,12 @@ export function extractCoarseVoicedIslands(
   profile: PhoneticPCenterProfile,
   grid: AlignedAcousticGrid,
   sampleRate: number,
-  minFinalAtoneSec: number
+  minFinalAtoneSec: number,
+  sustainFloorGain = 1
 ): CoarseVocalIsland[] {
   const { count, hopSec, originSec, eVowel, eHf, pCenterImpulse, noiseFloor, peakVowel } = profile;
-  const activeFloor = Math.max(noiseFloor * 1.8, peakVowel * 0.035);
+  const baseFloor = Math.max(noiseFloor * 1.8, peakVowel * 0.035);
+  const activeFloor = sustainFloorGain !== 1 ? baseFloor * sustainFloorGain : baseFloor;
   const active = new Uint8Array(count);
 
   for (let f = 0; f < count; f++) {

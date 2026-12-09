@@ -16,6 +16,7 @@ import { HeaderUndoRedoButtons } from './HeaderUndoRedoButtons';
 import { BpmStampPopover } from './BpmStampPopover';
 import { TonalityStampPopover } from './TonalityStampPopover';
 import { HardwareStampPopover } from './HardwareStampPopover';
+import { PuxadorProfileStampPopover } from './PuxadorProfileStampPopover';
 import { SyncAndExportDropdown } from './SyncAndExportDropdown';
 import { UserAvatarMenu } from './UserAvatarMenu';
 import { PwaInstallButton } from './PwaInstallButton';
@@ -61,6 +62,7 @@ export const CompactStudioHeader: React.FC<Props> = ({
           <BpmStampPopover />
           <TonalityStampPopover />
           <HardwareStampPopover />
+          <PuxadorProfileStampPopover />
           <button
             type="button"
             onClick={() => useVocalTransportStore.getState().setDictationModalOpen(true)}

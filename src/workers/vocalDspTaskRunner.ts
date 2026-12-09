@@ -89,6 +89,7 @@ function executeReanalyzeBatch(payload: ReanalyzeSyllablesTaskPayload): Reanalyz
           vocalBounds: item.vocalBounds,
           referencePitchHz: item.referencePitchHz,
           isLinearPreConditioned: isLinear,
+          puxadorProfile: item.puxadorProfile,
         })
       : (item.pitchCurve || []);
 
@@ -98,7 +99,9 @@ function executeReanalyzeBatch(payload: ReanalyzeSyllablesTaskPayload): Reanalyz
 
     if (item.estimateGrooveInWorker && hasPcm && item.bpm && canonicalT1 !== undefined) {
       const anacLen = hasAnacrusis ? beatsPerMeasure * subdivPerBeat : 0;
-      const vocalEvents = segmentVocalAcousticEvents(f0Source!, sr, audioCurve);
+      const vocalEvents = segmentVocalAcousticEvents(f0Source!, sr, audioCurve, {
+        puxadorProfile: item.puxadorProfile,
+      });
       const locked = lockVocalGridPhase({
         pcm: f0Source!,
         sampleRate: sr,
@@ -136,6 +139,7 @@ function executeReanalyzeBatch(payload: ReanalyzeSyllablesTaskPayload): Reanalyz
       grooveOffsetSec: effGroove,
       alphaRubato: effAlpha,
       vocalTuningCents: item.vocalTuningCents,
+      puxadorProfile: item.puxadorProfile,
     });
     const curve = canonicalT1 !== undefined && audioCurve.length > 0
       ? projectPitchCurveToMetricGrid(audioCurve, canonicalT1, effGroove, effAlpha)

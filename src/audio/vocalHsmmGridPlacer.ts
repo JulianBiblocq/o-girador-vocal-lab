@@ -20,6 +20,11 @@ import {
 } from './vocalHsmmStepPlacementHelper';
 import { extendTiesAcrossSustainedSpans, redistributeExitBeatSpillover } from './vocalHsmmTieExtender';
 import { sanitizeVocalStepsInvariants } from '../utils/vocalStepInvariants';
+import {
+  applyProfileGrooveBiasToGridMapper,
+  getSyllablePCenterOffsetSec,
+  type ActivePuxadorDspOverrides,
+} from './puxadorProfileDspAdapter';
 
 function placeAnchoredBeatWithDecision(params: {
   steps: VocalStepData[];
@@ -100,6 +105,7 @@ export function placeAlignedBricksOnGrid(params: {
   beatDurationSec: number;
   trimEndSec: number;
   pitchOffsetSemitones: number;
+  dspOverrides?: ActivePuxadorDspOverrides | null;
 }): VocalStepData[] {
   const {
     alignedBricks,
@@ -111,20 +117,30 @@ export function placeAlignedBricksOnGrid(params: {
     beatDurationSec,
     trimEndSec,
     pitchOffsetSemitones,
+    dspOverrides,
   } = params;
   const steps = createEmptyGridSteps(beatSlots);
   if (alignedBricks.length === 0) {
     return steps;
   }
+  const gridProjector = applyProfileGrooveBiasToGridMapper(audioToGrid, dspOverrides);
+  const adjustedBricks = dspOverrides
+    ? alignedBricks.map((br) => {
+        const off = getSyllablePCenterOffsetSec(dspOverrides, br.syllable);
+        if (off === 0) return br;
+        const nextP = Math.max(br.primaryEvent.physicalOnsetSec, Math.min(br.primaryEvent.vowelEndSec - 0.015, br.primaryEvent.pCenterSec + off));
+        return { ...br, primaryEvent: { ...br.primaryEvent, pCenterSec: Math.round(nextP * 10000) / 10000 } };
+      })
+    : alignedBricks;
 
   if (hasTimeAnchors) {
     const byBeat = new Map<string, HsmmAlignedBrick[]>();
-    for (const br of alignedBricks) {
+    for (const br of adjustedBricks) {
       const arr = byBeat.get(br.beatKey);
       if (arr) arr.push(br);
       else byBeat.set(br.beatKey, [br]);
     }
-    redistributeExitBeatSpillover(byBeat, beatSlots, audioToGrid, beatDurationSec);
+    redistributeExitBeatSpillover(byBeat, beatSlots, gridProjector, beatDurationSec);
 
     const activeBeats: Array<{ slot: HsmmBeatSlotInfo; bricks: HsmmAlignedBrick[] }> = [];
     const scoreInputs: BeatGridScoreInput[] = [];
@@ -140,7 +156,7 @@ export function placeAlignedBricksOnGrid(params: {
           ? byBeat.get(nextSlot.beatKey)
           : undefined;
       const nextBeatFirstOnsetGridSec = nextBricks?.length
-        ? audioToGrid(nextBricks[0].primaryEvent.pCenterSec)
+        ? gridProjector(nextBricks[0].primaryEvent.pCenterSec)
         : undefined;
       const anchorSylCount = slot.anchor?.syllables?.length ?? 0;
       const explicitSubdivs =
@@ -156,7 +172,7 @@ export function placeAlignedBricksOnGrid(params: {
         beatStartSec: slot.beatStartSec,
         beatDurationSec,
         resolution: slot.resolution,
-        onsetGridSecs: bricks.map((b) => audioToGrid(b.primaryEvent.pCenterSec)),
+        onsetGridSecs: bricks.map((b) => gridProjector(b.primaryEvent.pCenterSec)),
         nextBeatFirstOnsetGridSec,
         isDownbeatLocked: Boolean(bricks[0]?.isDownbeatLocked),
         hasLeadingRest: slot.hasLeadingRest,
@@ -172,7 +188,7 @@ export function placeAlignedBricksOnGrid(params: {
         slot: activeBeats[k].slot,
         bricks: activeBeats[k].bricks,
         decision: decisions[k],
-        audioToGrid,
+        audioToGrid: gridProjector,
         beatDurationSec,
         pitchOffsetSemitones,
       });
@@ -180,8 +196,8 @@ export function placeAlignedBricksOnGrid(params: {
   } else {
     placeFreeModeBricks({
       steps,
-      alignedBricks,
-      audioToGrid,
+      alignedBricks: adjustedBricks,
+      audioToGrid: gridProjector,
       gridStartSec,
       beatDurationSec,
       trimEndSec,
@@ -197,6 +213,7 @@ export function placeAlignedBricksOnGrid(params: {
     gridStartSec,
     beatDurationSec,
     trimEndSec,
+    sustainReleaseFloorDbDelta: dspOverrides?.sustainReleaseFloorDbDelta,
   });
   return sanitizeVocalStepsInvariants(steps);
 }

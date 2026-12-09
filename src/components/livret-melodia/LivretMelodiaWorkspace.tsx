@@ -33,6 +33,7 @@ import { useMelodiaActions } from './useMelodiaActions';
 import { useScaleTuningControls } from './useScaleTuningControls';
 import { ScaleTuningBanner } from './ScaleTuningBanner';
 import { useLanguage } from '../../i18n/LanguageContext';
+import { extractVocalSyllableAnchorsFromSteps } from '../../utils/vocalLearning/vocalSyllableAnchors';
 
 export interface LivretMelodiaWorkspaceProps {
   initialPack: VocalPackExport; cleanPCM?: Float32Array; sampleRate?: number; totalDurationSec?: number;
@@ -161,13 +162,19 @@ export const LivretMelodiaWorkspace: React.FC<LivretMelodiaWorkspaceProps> = ({
       for (const st of norm) { const syl = (st.syllable || '').trim(); if (syl.includes("'")) nextLyrics = nextLyrics.replace(new RegExp(`\\b${syl.replace(/'/g, '\\s+')}\\b`, 'gi'), syl); }
     }
     const updatedPack = buildUpdatedVocalPackExport(initialPack, norm, hasAnac, beatsPerMeasure, displayedCurve);
+    const nextAnacSteps = hasAnac ? norm.slice(0, anacLen) : [];
+    const nextMainSteps = (hasAnac ? norm.slice(anacLen) : norm).map((s, idx) => ({ ...s, stepIndex: idx }));
+    const nextAnchors = extractVocalSyllableAnchorsFromSteps({
+      anacrusisSteps: nextAnacSteps, mainSteps: nextMainSteps, hasAnacrusis: hasAnac,
+      bpm: effectiveBpm, beatsPerMeasure, t1OffsetSec, beatResolutions: initialPack.metadata.beatResolutions,
+    });
     updatePattern(activePattern.id, {
-      pack: updatedPack, anacrusisSteps: hasAnac ? norm.slice(0, anacLen) : [],
-      mainSteps: (hasAnac ? norm.slice(anacLen) : norm).map((s, idx) => ({ ...s, stepIndex: idx })),
+      pack: updatedPack, anacrusisSteps: nextAnacSteps, mainSteps: nextMainSteps,
+      ...(nextAnchors.length > 0 ? { vocalSyllableAnchors: nextAnchors } : {}),
       isMidiInitialized: true,
       ...(commit ? { midiLocked: true, ...(nextLyrics !== activePattern.assignedLyricsText ? { assignedLyricsText: nextLyrics } : {}) } : {}),
     }, { commit });
-  }, [initialPack, hasAnac, beatsPerMeasure, displayedCurve, anacLen, activePattern.id, activePattern.assignedLyricsText, updatePattern]);
+  }, [initialPack, hasAnac, beatsPerMeasure, displayedCurve, anacLen, activePattern.id, activePattern.assignedLyricsText, effectiveBpm, t1OffsetSec, updatePattern]);
 
   const { handleSnapToGreenLine, handleAnalyzeFullSongMelody, handleReset, handleDeleteSelected } = useMelodiaActions({
     project, loadProject, rawPCM, sampleRate, totalDurationSec, activePattern, initialPack, beatsPerMeasure, measuresCount, hasAnac, t1OffsetSec, smoothingLevel, tonic, scaleType, customPitchClasses, vocalTuningCents: scaleCtrl.vocalTuningCents, rawPitchCurve, allSteps, selectedRegion, selectedRegionId, selectedStepIdx, clearAllRegions, deleteSelected, updatePattern, handleUpdateSteps, t, rawTxtCode,
