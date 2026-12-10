@@ -24,6 +24,12 @@ export interface PhaseBRecoveryTranslations {
   recoveryTabOrphans: string;
   recoveryApplyAllHighBtn: string;
   recoveryBackupJsonBtn: string;
+  recoveryRestoreJsonBtn: string;
+  recoveryRestoreBackupMenuBtn: string;
+  recoveryRestoreSuccessToast: string;
+  recoveryRestoreSanitizedToast: string;
+  recoveryRestoreInvalidJsonToast: string;
+  recoveryRestoreInvalidStructureToast: string;
   recoveryRefreshBtn: string;
   recoveryLoading: string;
   recoveryApplying: string;

@@ -90,7 +90,7 @@ export async function listSavedToadas(): Promise<SavedToadaSummary[]> {
 export async function saveToadaToLibrary(project: ToadaProject): Promise<void> {
   const now = Date.now();
   const summary = buildSummary(project, now);
-  const existing = readCachedIndex() || [];
+  const existing = readCachedIndex() ?? (await listSavedToadas());
   writeCachedIndex([summary, ...existing.filter((item) => item.id !== project.id)]);
 
   try {

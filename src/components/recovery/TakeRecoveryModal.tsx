@@ -4,8 +4,9 @@
  * (`/toada_packs` + explorateur d'orphelins `vocalRecordings/` filtrables par lot/date) (< 95 lignes).
  */
 import React, { useCallback } from 'react';
-import { X, RefreshCw, Download, AlertTriangle, Check, Loader2 } from 'lucide-react';
+import { X, RefreshCw, Download, Upload, AlertTriangle, Check, Loader2 } from 'lucide-react';
 import { useVocalTransportStore } from '../../stores/useVocalTransportStore';
+import { useRestoreProjectBackup } from '../../hooks/useRestoreProjectBackup';
 import { RecoverTakeIcon } from '../icons/CordelActionIcons';
 import { ProposalTakeRow, OrphanTakeRow } from './TakeRecoveryRow';
 import { useTakeRecoveryController } from './useTakeRecoveryController';
@@ -14,6 +15,7 @@ export const TakeRecoveryModal: React.FC = () => {
   const isOpen = useVocalTransportStore((s) => s.isRecoveryModalOpen);
   const close = useCallback(() => useVocalTransportStore.getState().setRecoveryModalOpen(false), []);
   const c = useTakeRecoveryController(isOpen);
+  const { fileInputRef, isRestoring, openBackupFilePicker, handleBackupFileChange } = useRestoreProjectBackup(close);
 
   if (!isOpen) return null;
   const { t, project, inv, loading, applying, tab, setTab, batchFilter, setBatchFilter, playingKey, matcherCtx, proposals, highProposals, titleMismatch, batches, filteredOrphans, refresh, handleTogglePlay, applyItems, bestPatternIdFor, handleBackupJson } = c;
@@ -39,7 +41,9 @@ export const TakeRecoveryModal: React.FC = () => {
             <button type="button" onClick={() => setTab('orphans')} className={`px-2.5 py-1 font-bold cursor-pointer ${tab === 'orphans' ? 'cordel-btn-primary' : 'cordel-btn opacity-75'}`}>{t('recoveryTabOrphans')} ({inv?.orphanTakes.length ?? 0})</button>
           </div>
           <div className="flex items-center gap-1.5 flex-wrap">
+            <input ref={fileInputRef} type="file" accept=".json,application/json" onChange={handleBackupFileChange} className="hidden" />
             <button type="button" onClick={handleBackupJson} className="px-2.5 py-1 rounded cordel-btn font-bold inline-flex items-center gap-1 cursor-pointer"><Download className="w-3.5 h-3.5" /><span>{t('recoveryBackupJsonBtn')}</span></button>
+            <button type="button" disabled={applying || isRestoring} onClick={openBackupFilePicker} className="px-2.5 py-1 rounded cordel-btn font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"><Upload className="w-3.5 h-3.5" /><span>{t('recoveryRestoreJsonBtn')}</span></button>
             <button type="button" disabled={loading || applying} onClick={() => void refresh()} className="px-2.5 py-1 rounded cordel-btn font-bold inline-flex items-center gap-1 cursor-pointer"><RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /><span>{t('recoveryRefreshBtn')}</span></button>
             {highProposals.length > 0 && (
               <button type="button" disabled={applying || loading} onClick={() => void applyItems(highProposals.map((p) => ({ patternId: p.patternId, take: p.take })))} className="px-3 py-1 rounded cordel-btn-primary font-bold inline-flex items-center gap-1.5 cursor-pointer">
