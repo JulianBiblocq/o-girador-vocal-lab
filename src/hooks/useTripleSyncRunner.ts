@@ -8,7 +8,7 @@ import type { ToadaProject } from '../types/toadaProject.types';
 import { useLanguage } from '../i18n/LanguageContext';
 import { publishToadaToOrganizador } from '../services/organizadorToadaPublisher';
 import { publishToadaToSequencer } from '../services/cloudToadaPublisher';
-import { fetchSamambaiaSavedMorceaux, integrateToadaIntoSamambaiaMorceau } from '../services/samambaiaMorceauIntegrator';
+import { fetchGroupSavedPieces, integrateToadaIntoGroupPiece } from '../services/organizadorPieceIntegrator';
 import { hasExistingCustomVocalPlacement } from '../utils/sequenciadorVocalPlacementHelper';
 import { computeTripleSyncStatus } from '../utils/tripleSyncStatusHelper';
 import { ensureProjectVocalSyllableAnchors } from '../utils/vocalSyllableAnchorsBackfill';
@@ -158,11 +158,11 @@ export function useTripleSyncRunner(params: {
         packRunning = true;
         seqRunning = true;
         setRunState((prev) => ({ ...prev, vocalPack: 'running', sequenciador: 'running' }));
-        const list = await fetchSamambaiaSavedMorceaux(working.toadaMeta?.groupId || groupId);
+        const list = await fetchGroupSavedPieces(working.toadaMeta?.groupId || groupId);
         const linked = list.find((m) => m.id === seqId) || null;
         if (linked) {
           const hasPlaced = hasExistingCustomVocalPlacement(linked.parsedPreset?.tracks || []);
-          const res = await integrateToadaIntoSamambaiaMorceau(
+          const res = await integrateToadaIntoGroupPiece(
             working,
             { targetMorceau: linked, ...(!linked.isEmptyShell ? { placementMode: hasPlaced ? 'preserve_existing' : 'bank_only' } : {}) },
             setProgressMsg

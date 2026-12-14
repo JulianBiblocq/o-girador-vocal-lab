@@ -12,7 +12,7 @@ import { useOrganizadorAuth } from '../../hooks/useOrganizadorAuth';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { computeTripleSyncStatus } from '../../utils/tripleSyncStatusHelper';
 import { useTripleSyncRunner, type SyncStepStatus } from '../../hooks/useTripleSyncRunner';
-import { SamambaiaRepertoireTargetModal } from '../modals/SamambaiaRepertoireTargetModal';
+import { RepertoireTargetModal } from '../modals/RepertoireTargetModal';
 import { TripleSyncTargetBadge } from './TripleSyncTargetBadge';
 
 function CardErrorBanner({
@@ -205,7 +205,7 @@ export const TripleSyncSummaryPanel: React.FC = () => {
         </div>
       </div>
 
-      <SamambaiaRepertoireTargetModal isOpen={runner.isSeqModalOpen} onClose={() => runner.setIsSeqModalOpen(false)} />
+      <RepertoireTargetModal isOpen={runner.isSeqModalOpen} onClose={() => runner.setIsSeqModalOpen(false)} />
     </section>
   );
 };

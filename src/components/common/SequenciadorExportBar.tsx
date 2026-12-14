@@ -8,7 +8,7 @@ import { useToadaProject } from '../../context/ToadaProjectContext';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { getActiveTimelinePatterns } from '../../services/cloudToadaPublisher';
 import { isPatternReadyForSequenciador } from '../../utils/toadaPackExporter';
-import { SamambaiaRepertoireTargetModal } from '../modals/SamambaiaRepertoireTargetModal';
+import { RepertoireTargetModal } from '../modals/RepertoireTargetModal';
 import { resolveActiveTenantContext, formatRepertoireLabel } from '../../services/activeTenantResolver';
 
 export const SequenciadorExportBar: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
@@ -64,7 +64,7 @@ export const SequenciadorExportBar: React.FC<{ compact?: boolean }> = ({ compact
         <span>{isBr ? 'Enviar ao Sequenciador' : 'Envoyer à Sequenciador'}</span>
       </button>
 
-      <SamambaiaRepertoireTargetModal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} />
+      <RepertoireTargetModal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} />
     </div>
   );
 };

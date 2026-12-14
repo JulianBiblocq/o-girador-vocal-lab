@@ -81,4 +81,9 @@ export const finishingPolishTranslationsFr: FinishingPolishTranslations = {
   pianoRollStickyKeysTitle: 'Clavier témoin : cliquez sur une touche pour écouter la note',
   undoWithSteps: 'Annuler (Ctrl+Z) — {count} pas',
   redoWithSteps: 'Rétablir (Ctrl+Y) — {count} pas',
+  navReturnOrganizadorBtn: '← Organizador',
+  navReturnOrganizadorTitle: 'Revenir vers le Répertoire Organizador',
+  navOpenOrganizadorRepertoire: 'Ouvrir Organizador (Répertoire)',
+  navOpenSequenciador: 'Ouvrir Sequenciador',
+  authGroupPrefix: 'Groupe : {group}',
 };

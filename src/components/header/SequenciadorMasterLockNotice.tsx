@@ -5,6 +5,7 @@
 import React from 'react';
 import { Lock, ExternalLink } from 'lucide-react';
 import { useLanguage } from '../../i18n/LanguageContext';
+import { launchCrossAppWithSso } from '../../services/crossAppSsoService';
 import { getSequenciadorPresetUrl } from '../../utils/sequenciadorMasterLock';
 
 interface SequenciadorMasterLockNoticeProps {
@@ -30,6 +31,13 @@ export const SequenciadorMasterLockNotice: React.FC<SequenciadorMasterLockNotice
           href={getSequenciadorPresetUrl(presetId)}
           target="_blank"
           rel="noopener noreferrer"
+          onClick={(e) => {
+            e.preventDefault();
+            void launchCrossAppWithSso(getSequenciadorPresetUrl(presetId), {
+              appLabel: 'Sequenciador',
+              appKey: 'sequenciador',
+            });
+          }}
           className="inline-flex items-center gap-1 font-bold text-theme-accent hover:underline w-fit"
         >
           <span>{t('sequenciadorOpenPresetBtn')}</span>

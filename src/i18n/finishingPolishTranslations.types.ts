@@ -79,4 +79,9 @@ export interface FinishingPolishTranslations {
   pianoRollStickyKeysTitle: string;
   undoWithSteps: string;
   redoWithSteps: string;
+  navReturnOrganizadorBtn: string;
+  navReturnOrganizadorTitle: string;
+  navOpenOrganizadorRepertoire: string;
+  navOpenSequenciador: string;
+  authGroupPrefix: string;
 }

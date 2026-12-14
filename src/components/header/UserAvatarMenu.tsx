@@ -5,7 +5,8 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useOrganizadorAuth } from '../../hooks/useOrganizadorAuth';
 import { useLanguage } from '../../i18n/LanguageContext';
-import { User as UserIcon, LogOut, LogIn, Loader2, Smartphone } from 'lucide-react';
+import { launchEcosystemAppWithSso } from '../../services/crossAppSsoService';
+import { User as UserIcon, LogOut, LogIn, Loader2, Smartphone, ExternalLink } from 'lucide-react';
 
 interface UserAvatarMenuProps {
   isInstalled?: boolean;
@@ -79,7 +80,7 @@ export const UserAvatarMenu: React.FC<UserAvatarMenuProps> = ({ isInstalled = fa
                 <span className="text-[10px] opacity-70 truncate">{currentUser.email}</span>
                 {groupLabel && (
                   <span className="text-[10px] text-[var(--cordel-accent-text)] font-semibold mt-0.5">
-                    Groupe : {groupLabel}
+                    {t('authGroupPrefix', { group: groupLabel })}
                   </span>
                 )}
               </div>
@@ -102,6 +103,30 @@ export const UserAvatarMenu: React.FC<UserAvatarMenuProps> = ({ isInstalled = fa
               <span>{t('authLogin') || 'Se connecter'}</span>
             </button>
           )}
+          <div className="flex flex-col gap-1 pt-1.5 border-t border-[var(--cordel-border-sub)]">
+            <button
+              type="button"
+              onClick={() => {
+                setIsOpen(false);
+                void launchEcosystemAppWithSso('organizador', '', { appLabel: 'Organizador' });
+              }}
+              className="w-full p-1.5 flex items-center justify-between gap-2 hover:bg-[var(--cordel-subcard-bg)] rounded transition-colors cursor-pointer text-left"
+            >
+              <span className="font-bold">{t('navOpenOrganizadorRepertoire')}</span>
+              <ExternalLink className="w-3 h-3 opacity-70 shrink-0" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setIsOpen(false);
+                void launchEcosystemAppWithSso('sequenciador', '', { appLabel: 'Sequenciador' });
+              }}
+              className="w-full p-1.5 flex items-center justify-between gap-2 hover:bg-[var(--cordel-subcard-bg)] rounded transition-colors cursor-pointer text-left"
+            >
+              <span className="font-bold">{t('navOpenSequenciador')}</span>
+              <ExternalLink className="w-3 h-3 opacity-70 shrink-0" />
+            </button>
+          </div>
         </div>
       )}
     </div>

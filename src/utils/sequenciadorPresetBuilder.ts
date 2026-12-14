@@ -20,7 +20,7 @@ import { isPatternSectionTempoDivergent } from './slotEffectiveBpmResolver';
 import { VOCAL_GRAMMAR_VERSION } from './vocalGrammarV2';
 import { isLegacyDefaultToadaId } from './toadaPackIdResolver';
 
-export interface SamambaiaMorceauSummary {
+export interface GroupPieceSummary {
   id: string;
   name: string;
   bpm: number;
@@ -56,10 +56,10 @@ export function normalizeMorceauTitle(title?: string | null): string {
 /**
  * Sélectionne le meilleur morceau Sequenciador correspondant au projet Cantador actif.
  */
-export function findBestMatchingSamambaiaMorceau(
-  morceaux: SamambaiaMorceauSummary[],
+export function findBestMatchingGroupPiece(
+  morceaux: GroupPieceSummary[],
   project: ToadaProject
-): SamambaiaMorceauSummary | null {
+): GroupPieceSummary | null {
   if (!morceaux.length) return null;
   const linkedId = (project.toadaMeta as any)?.lienSequenceurId || project.toadaMeta?.repertoireId;
   if (linkedId) {

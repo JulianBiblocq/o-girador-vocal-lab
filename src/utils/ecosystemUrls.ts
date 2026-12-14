@@ -55,8 +55,7 @@ export const ECOSYSTEM_MAP: Record<EcosystemApp, AppUrlMapping> = {
     localPort: 5178,
     customDomain: 'https://afinador.o-girador.com',
     firebaseDomain: 'https://o-girador-afinador.web.app',
-    enabled: false,
-    comingSoon: true,
+    enabled: true,
   },
 };
 

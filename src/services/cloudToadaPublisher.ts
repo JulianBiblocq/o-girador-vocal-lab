@@ -5,13 +5,18 @@
  */
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
-import { db } from '../firebase/config';
+import { auth, db } from '../firebase/config';
 import { storage } from './firebaseClient';
 import { type ToadaProject, type VocalPatternItem, DEFAULT_TOADA_BPM } from '../types/toadaProject.types';
 import { getSequenciadorToadaUrl } from '../utils/ecosystemUrls';
 import { getBeatsPerMeasure } from '../utils/musicalMath';
 import { resolveProjectDualScale } from '../utils/scaleTranspositionHelper';
-import { EXPORT_WAV_SAMPLE_RATE, slicePatternPcm, sanitizePatternForFirestore } from './toadaPublishHelpers';
+import {
+  EXPORT_WAV_SAMPLE_RATE,
+  buildVocalRecordingUploadMetadata,
+  slicePatternPcm,
+  sanitizePatternForFirestore,
+} from './toadaPublishHelpers';
 import { renderVoiceDspInWorker, encodeWavInWorker } from '../workers/vocalDspWorkerClient';
 import { getPatternUsageCount, getUnusedPatternsSummary } from '../utils/unusedPatternsPurger';
 import { resolveActiveTenantContext } from './activeTenantResolver';
@@ -103,6 +108,13 @@ export async function publishToadaToSequencer(
   const renderMode = resolveVoiceTuningRenderMode(anchoredProject);
   const ignoreMelodyPitch = (anchoredProject.sequenciadorExportMode ?? 'rhythm_only') === 'rhythm_only';
   const activePatterns = getActiveTimelinePatterns(normalizedProject), unusedSummary = getUnusedPatternsSummary(normalizedProject);
+  const tenantCtx = await resolveActiveTenantContext(project.toadaMeta?.groupId);
+  const existingPackSnap = await getDoc(doc(db, 'toada_packs', toadaId)).catch(() => null);
+  const existingPackData = existingPackSnap?.exists() ? existingPackSnap.data() : null;
+  const effectiveGroupId = String(existingPackData?.groupId || tenantCtx.groupId || project.toadaMeta?.groupId || '').trim() || undefined;
+  const effectiveOwnerId = String(existingPackData?.ownerId || tenantCtx.uid || '').trim() || undefined;
+  const uploadOwnerId = String(auth.currentUser?.uid || tenantCtx.uid || effectiveOwnerId || '').trim() || undefined;
+  const uploadMetadata = buildVocalRecordingUploadMetadata(uploadOwnerId, effectiveGroupId);
 
   for (let i = 0; i < activePatterns.length; i++) {
     const p = activePatterns[i];
@@ -171,7 +183,7 @@ export async function publishToadaToSequencer(
         } else {
           const storagePath = `vocalRecordings/${toadaId}_${p.id}.wav`;
           const storageRef = ref(storage, storagePath);
-          await uploadBytes(storageRef, new Blob([wavArrayBuffer], { type: 'audio/wav' }), { contentType: 'audio/wav' });
+          await uploadBytes(storageRef, new Blob([wavArrayBuffer], { type: 'audio/wav' }), uploadMetadata);
           audioUrl = await getDownloadURL(storageRef);
           uploadedByHash.set(fingerprint, { audioUrl, storagePath });
           keptStoragePaths.add(storagePath);
@@ -191,11 +203,6 @@ export async function publishToadaToSequencer(
   }
 
   onProgress?.('Enregistrement du pack et nettoyage Cloud...');
-  const tenantCtx = await resolveActiveTenantContext(project.toadaMeta?.groupId);
-  const existingPackSnap = await getDoc(doc(db, 'toada_packs', toadaId)).catch(() => null);
-  const existingPackData = existingPackSnap?.exists() ? existingPackSnap.data() : null;
-  const effectiveGroupId = String(existingPackData?.groupId || tenantCtx.groupId || project.toadaMeta?.groupId || '').trim() || undefined;
-  const effectiveOwnerId = String(existingPackData?.ownerId || tenantCtx.uid || '').trim() || undefined;
   const publishedPack = stripUndefinedFirestoreDeep(
     buildSequencerToadaPackDocument(normalizedProject, processedPatterns, targetSequenciadorBpm, effectiveGroupId, effectiveOwnerId)
   );

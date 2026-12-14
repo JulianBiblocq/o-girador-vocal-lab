@@ -1,6 +1,7 @@
 {
   "name": "O Girador — Cantador",
   "short_name": "Cantador",
+  "lang": "fr",
   "id": "/",
   "description": "Atelier vocal et laboratoire de toadas — O Girador",
   "start_url": "/",

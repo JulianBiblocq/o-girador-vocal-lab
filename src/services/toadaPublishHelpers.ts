@@ -17,6 +17,29 @@ import { resolvePatternReferenceLyrics } from '../utils/vocal-score/toadaLyricsR
 
 export const EXPORT_WAV_SAMPLE_RATE = 48000;
 
+export interface VocalRecordingUploadMetadata {
+  contentType: 'audio/wav';
+  customMetadata?: Record<string, string>;
+}
+
+/**
+ * Construit les métadonnées Storage (`customMetadata.ownerId` et `customMetadata.groupId`)
+ * exigées par `canModifyFlatAudioMedia` dans `storage.rules` (`v1.2.0`) pour un Mestre non-SuperAdmin.
+ */
+export function buildVocalRecordingUploadMetadata(
+  ownerId?: string | null,
+  groupId?: string | null
+): VocalRecordingUploadMetadata {
+  const cleanOwner = String(ownerId || '').trim();
+  const cleanGroup = String(groupId || '').trim().toLowerCase();
+  const customMetadata: Record<string, string> = {};
+  if (cleanOwner) customMetadata.ownerId = cleanOwner;
+  if (cleanGroup) customMetadata.groupId = cleanGroup;
+  return Object.keys(customMetadata).length > 0
+    ? { contentType: 'audio/wav', customMetadata }
+    : { contentType: 'audio/wav' };
+}
+
 export interface SanitizePatternMeta {
   sungKey?: string;
   troupeKey?: string;

@@ -128,7 +128,7 @@ export interface VocalPaperImportTargetConfig {
   scaleMode: ScaleType;
   organizadorDocId: string;
   createNewOrganizadorDoc: boolean;
-  samambaiaPresetId: string;
+  sequenciadorPresetId: string;
   syncToOrganizador: boolean;
   syncToSequenciador: boolean;
 }

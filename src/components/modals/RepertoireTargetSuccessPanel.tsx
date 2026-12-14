@@ -4,7 +4,8 @@
  */
 import React from 'react';
 import { Drum, ExternalLink } from 'lucide-react';
-import type { IntegrateMorceauResult } from '../../services/samambaiaMorceauIntegrator';
+import type { IntegrateMorceauResult } from '../../services/organizadorPieceIntegrator';
+import { launchCrossAppWithSso } from '../../services/crossAppSsoService';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { CheckMarkIcon } from '../icons/CordelActionIcons';
 
@@ -37,7 +38,7 @@ export const RepertoireTargetSuccessPanel: React.FC<Props> = ({ result, onClose 
       <div className="flex flex-wrap items-center justify-end gap-2">
         <button
           type="button"
-          onClick={() => window.open(result.sequenciadorMorceauUrl, '_blank', 'noopener,noreferrer')}
+          onClick={() => void launchCrossAppWithSso(result.sequenciadorMorceauUrl, { appLabel: 'Sequenciador', appKey: 'sequenciador' })}
           className="px-3 py-1.5 rounded cordel-btn font-bold inline-flex items-center gap-1.5 cursor-pointer"
         >
           <Drum className="w-3.5 h-3.5 text-theme-accent" />

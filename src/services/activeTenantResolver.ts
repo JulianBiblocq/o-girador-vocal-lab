@@ -1,7 +1,7 @@
 /**
  * activeTenantResolver.ts
  * Résolution dynamique et étanche du groupe actif SaaS dans Cantador (< 80 lignes).
- * Zéro fallback sur un UID Mestre personnel en dur ; variantes legacy limitées au seul groupe `samambaia`.
+ * Zéro fallback sur un UID Mestre ou un nom de groupe en dur ; rétrocompatibilité de casse générique.
  */
 import { doc, getDoc } from 'firebase/firestore';
 import { auth, db } from '../firebase/config';
@@ -10,24 +10,17 @@ export interface ActiveTenantContext {
   uid: string | null;
   groupId: string | null;
   groupName: string | null;
-  isSamambaia: boolean;
 }
 
 const groupNameCache = new Map<string, string>();
-
-export function isLegacySamambaiaGroup(groupId?: string | null): boolean {
-  return String(groupId || '').trim().toLowerCase() === 'samambaia';
-}
 
 export function buildGroupCandidates(groupId?: string | null): string[] {
   const trimmed = String(groupId || '').trim();
   if (!trimmed) return [];
   const lower = trimmed.toLowerCase();
-  const variants = [trimmed, lower];
-  if (isLegacySamambaiaGroup(lower)) {
-    variants.push('Samambaia', 'samambaia', 'SAMAMBAIA');
-  }
-  return Array.from(new Set(variants)).filter(Boolean);
+  const capitalized = lower.charAt(0).toUpperCase() + lower.slice(1);
+  const upper = lower.toUpperCase();
+  return Array.from(new Set([trimmed, lower, capitalized, upper])).filter(Boolean);
 }
 
 export function formatRepertoireLabel(groupName: string | null | undefined, isBr: boolean): string {
@@ -75,5 +68,5 @@ export async function resolveActiveTenantContext(explicitGroupId?: string | null
     }
   }
 
-  return { uid, groupId, groupName, isSamambaia: isLegacySamambaiaGroup(groupId) };
+  return { uid, groupId, groupName };
 }

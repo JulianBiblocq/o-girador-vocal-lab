@@ -81,4 +81,9 @@ export const finishingPolishTranslationsBr: FinishingPolishTranslations = {
   pianoRollStickyKeysTitle: 'Teclado guia: clique em uma tecla para ouvir a nota',
   undoWithSteps: 'Desfazer (Ctrl+Z) — {count} passo(s)',
   redoWithSteps: 'Refazer (Ctrl+Y) — {count} passo(s)',
+  navReturnOrganizadorBtn: '← Organizador',
+  navReturnOrganizadorTitle: 'Voltar ao Repertório no Organizador',
+  navOpenOrganizadorRepertoire: 'Abrir Organizador (Repertório)',
+  navOpenSequenciador: 'Abrir Sequenciador',
+  authGroupPrefix: 'Grupo: {group}',
 };

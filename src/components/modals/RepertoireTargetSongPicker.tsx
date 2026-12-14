@@ -4,13 +4,13 @@
  */
 import React from 'react';
 import { Drum, Search, Plus, Loader2 } from 'lucide-react';
-import type { SamambaiaMorceauSummary } from '../../utils/sequenciadorPresetBuilder';
+import type { GroupPieceSummary } from '../../utils/sequenciadorPresetBuilder';
 import { useLanguage } from '../../i18n/LanguageContext';
 
 interface Props {
   repLabel: string;
   loadingList: boolean;
-  filtered: SamambaiaMorceauSummary[];
+  filtered: GroupPieceSummary[];
   selectedId: string;
   onSelectId: (id: string) => void;
   search: string;

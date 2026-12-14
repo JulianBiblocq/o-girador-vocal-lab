@@ -10,6 +10,8 @@ import { useOrganizadorDeepLink } from '../../hooks/useOrganizadorDeepLink';
 import { useVocalTransportStore } from '../../stores/useVocalTransportStore';
 import { canAccessVocalStudio } from '../../utils/vocalPermissions';
 import { useLanguage } from '../../i18n/LanguageContext';
+import { launchEcosystemAppWithSso } from '../../services/crossAppSsoService';
+import { getEcosystemAppUrl } from '../../utils/ecosystemUrls';
 import { BrandHeaderLogo } from './BrandHeaderLogo';
 import { ToadaLibraryDropdown } from './ToadaLibraryDropdown';
 import { HeaderUndoRedoButtons } from './HeaderUndoRedoButtons';
@@ -53,6 +55,19 @@ export const CompactStudioHeader: React.FC<Props> = ({
     <header className="relative z-40 w-full cordel-card px-4 py-1.5 flex flex-wrap xl:flex-nowrap items-center justify-between gap-1.5 xl:gap-2">
       <div className="flex items-center gap-1.5 xl:gap-2 flex-wrap xl:flex-nowrap min-w-0 shrink">
         <BrandHeaderLogo />
+        <a
+          href={getEcosystemAppUrl('organizador')}
+          target="_blank"
+          rel="noopener noreferrer"
+          title={t('navReturnOrganizadorTitle')}
+          onClick={(e) => {
+            e.preventDefault();
+            void launchEcosystemAppWithSso('organizador', '', { appLabel: 'Organizador' });
+          }}
+          className="h-8 px-2 cordel-card-sm text-[11px] font-mono font-bold inline-flex items-center whitespace-nowrap text-theme-ink hover:border-amber-500/60 transition-colors shrink-0 no-underline"
+        >
+          {t('navReturnOrganizadorBtn')}
+        </a>
         <ToadaLibraryDropdown onOpenOrganizador={() => setIsOrganizadorOpen(true)} groupName={groupId || undefined} />
       </div>
 

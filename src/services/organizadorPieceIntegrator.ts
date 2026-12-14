@@ -1,89 +1,53 @@
 /**
- * samambaiaMorceauIntegrator.ts
- * Récupération des morceaux sauvegardés du répertoire du groupe actif (Sequenciador `presets`),
- * intégration de la Toada Cantador avec ID unique et nettoyage automatique de `toada-default` après migration (< 138 lignes).
+ * organizadorPieceIntegrator.ts
+ * Intégration multi-tenant d'une Toada Cantador dans un morceau du répertoire Sequenciador (`presets`)
+ * avec ID canonique et rétrocompatibilité 100 % Firestore (< 130 L utiles).
  */
-import { collection, doc, getDocs, limit, query, setDoc, updateDoc, where, addDoc } from 'firebase/firestore';
+import { collection, doc, setDoc, updateDoc, addDoc } from 'firebase/firestore';
 import { db } from '../firebase/config';
 import type { ToadaProject } from '../types/toadaProject.types';
 import { publishToadaToSequencer } from './cloudToadaPublisher';
 import { cleanupLegacyDefaultPackIfUnreferenced } from './cloudToadaStorageCleaner';
-import { parseSequenciadorPresetData, encodeSequenciadorPresetData } from '../utils/lzStringCodec';
+import { encodeSequenciadorPresetData } from '../utils/lzStringCodec';
 import {
-  type SamambaiaMorceauSummary, normalizeMorceauTitle,
-  injectToadaPackIntoSequenciadorPreset, applySequenciadorBpmBackToProject,
+  type GroupPieceSummary,
+  injectToadaPackIntoSequenciadorPreset,
+  applySequenciadorBpmBackToProject,
 } from '../utils/sequenciadorPresetBuilder';
 import type { VocalPlacementMode } from '../utils/sequenciadorVocalPlacementHelper';
 import { getEcosystemAppUrl } from '../utils/ecosystemUrls';
-import { resolveActiveTenantContext, buildGroupCandidates } from './activeTenantResolver';
+import { resolveActiveTenantContext } from './activeTenantResolver';
 import { isLegacyDefaultToadaId, resolveCanonicalToadaPackId } from '../utils/toadaPackIdResolver';
 import { resolvePatternRecordedBpm } from '../utils/patternAudioGeometry';
 import { isEmptySequenciadorPreset } from '../utils/sequenciadorPresetStateDetector';
 import { ensureProjectVocalSyllableAnchors } from '../utils/vocalSyllableAnchorsBackfill';
 import { stripUndefinedFirestoreDeep } from '../utils/firestorePayloadSanitizer';
 
-function detectHasVocalToada(parsed: Record<string, any> | null, rawDoc: Record<string, any>): boolean {
-  if (rawDoc?.toadaPackId || parsed?.metadata?.toadaPackId) return true;
-  if (!Array.isArray(parsed?.tracks)) return false;
-  return parsed.tracks.some((t: any) =>
-    (t?.instrumentIdx === 10 || t?.instrumentIdx === 11) && Array.isArray(t.patterns) &&
-    t.patterns.some((p: any) => Boolean(p?.vocalAudioUrl || p?.vocalClip || (Array.isArray(p?.activeSteps) && p.activeSteps.some((s: any) => s === 'P' || s === 'C'))))
-  );
-}
-
-export async function fetchSamambaiaSavedMorceaux(explicitGroupId?: string | null): Promise<SamambaiaMorceauSummary[]> {
-  const presetsRef = collection(db, 'presets');
-  const { uid: currentUid, groupId } = await resolveActiveTenantContext(explicitGroupId);
-  const groupVariants = buildGroupCandidates(groupId);
-  const queries = [getDocs(query(presetsRef, where('visibility', 'in', ['admin_global', 'public']), limit(150)))];
-  if (groupVariants.length > 0) queries.unshift(getDocs(query(presetsRef, where('groupId', 'in', groupVariants), limit(150))));
-  if (currentUid) {
-    queries.push(getDocs(query(presetsRef, where('ownerId', '==', currentUid), limit(100))));
-    queries.push(getDocs(query(presetsRef, where('mestreId', '==', currentUid), limit(100))));
-  }
-
-  const settled = await Promise.allSettled(queries);
-  const seenIds = new Set<string>(), seenNormNames = new Set<string>(), list: SamambaiaMorceauSummary[] = [];
-
-  for (const res of settled) {
-    if (res.status !== 'fulfilled') continue;
-    res.value.forEach((docSnap) => {
-      if (seenIds.has(docSnap.id)) return;
-      const raw = docSnap.data() || {};
-      if (typeof raw.name === 'string' && /^test_e2e_/i.test(raw.name)) return;
-      const parsed = parseSequenciadorPresetData(raw.data);
-      const name = String(raw.name || parsed?.metadata?.toada || docSnap.id).trim();
-      const norm = normalizeMorceauTitle(name);
-      if (norm && seenNormNames.has(norm)) return;
-      seenIds.add(docSnap.id); if (norm) seenNormNames.add(norm);
-      const bpm = Math.max(30, Math.round(Number(parsed?.bpm || raw.bpm || 96)));
-      list.push({
-        id: docSnap.id, name, bpm, ritmo: parsed?.metadata?.ritmo || raw.ritmo || 'Baque Virado',
-        nacao: parsed?.metadata?.nacao || raw.nacao || '', toadaPackId: parsed?.metadata?.toadaPackId || raw.toadaPackId,
-        hasVocalToada: detectHasVocalToada(parsed, raw),
-        isEmptyShell: isEmptySequenciadorPreset(raw, parsed),
-        updatedAt: Number(raw.updatedAt || raw.createdAt || 0),
-        rawDoc: raw, parsedPreset: parsed || undefined,
-      });
-    });
-  }
-  return list.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0) || a.name.localeCompare(b.name));
-}
+export { fetchGroupSavedPieces } from './organizadorPieceFetcher';
 
 export interface IntegrateMorceauOptions {
-  targetMorceau?: SamambaiaMorceauSummary | null;
+  targetMorceau?: GroupPieceSummary | null;
   createNewMorceau?: { name: string; bpm: number; ritmo?: string };
   placementMode?: VocalPlacementMode;
 }
 
 export interface IntegrateMorceauResult {
-  presetId: string; morceauName: string; sequenciadorBpm: number; recordedBpm: number;
-  sequenciadorMorceauUrl: string; exportedPatternsCount: number; uploadedWavsCount: number;
-  purgedCloudFilesCount: number; savedMegabytes: string; updatedProject: ToadaProject;
+  presetId: string;
+  morceauName: string;
+  sequenciadorBpm: number;
+  recordedBpm: number;
+  sequenciadorMorceauUrl: string;
+  exportedPatternsCount: number;
+  uploadedWavsCount: number;
+  purgedCloudFilesCount: number;
+  savedMegabytes: string;
+  updatedProject: ToadaProject;
 }
 
-export async function integrateToadaIntoSamambaiaMorceau(
-  project: ToadaProject, options: IntegrateMorceauOptions, onProgress?: (msg: string) => void
+export async function integrateToadaIntoGroupPiece(
+  project: ToadaProject,
+  options: IntegrateMorceauOptions,
+  onProgress?: (msg: string) => void
 ): Promise<IntegrateMorceauResult> {
   const { project: anchoredProject } = ensureProjectVocalSyllableAnchors(project);
   const target = options.targetMorceau;

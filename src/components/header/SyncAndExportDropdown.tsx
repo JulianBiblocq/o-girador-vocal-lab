@@ -12,7 +12,7 @@ import { publishToadaToOrganizador } from '../../services/organizadorToadaPublis
 import { exportFullSongWav } from '../../utils/fullSongWavExporter';
 import { alertAsync } from '../../stores/useCordelDialogStore';
 import { useActionFeedback, CORDEL_SUCCESS_BTN_CLASS } from '../common/useActionFeedback';
-import { SamambaiaRepertoireTargetModal } from '../modals/SamambaiaRepertoireTargetModal';
+import { RepertoireTargetModal } from '../modals/RepertoireTargetModal';
 import { VocalPaperWorkshopModal, type VocalPaperModalTabId } from '../modals/vocal-paper/VocalPaperWorkshopModal';
 import { SyncAndExportMenuItems } from './SyncAndExportMenuItems';
 import { useResetAllProjectTakes } from '../../hooks/useResetAllProjectTakes';
@@ -112,7 +112,7 @@ export const SyncAndExportDropdown: React.FC<Props> = ({
         />
       )}
 
-      <SamambaiaRepertoireTargetModal isOpen={isSeqModalOpen} onClose={() => setIsSeqModalOpen(false)} />
+      <RepertoireTargetModal isOpen={isSeqModalOpen} onClose={() => setIsSeqModalOpen(false)} />
       {paperModalTab && (
         <VocalPaperWorkshopModal
           isOpen={Boolean(paperModalTab)} initialTab={paperModalTab} onClose={() => setPaperModalTab(null)}
