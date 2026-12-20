@@ -8,7 +8,7 @@ import { useToadaProject } from '../../context/ToadaProjectContext';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { useVocalTransportStore } from '../../stores/useVocalTransportStore';
 import { listSavedToadas, loadToadaFromLibrary, deleteToadaFromLibrary, type SavedToadaSummary } from '../../utils/toadaLibraryStorage';
-import { createDefaultToadaProject } from '../../types/toadaProject.types';
+import { createFreshProjectWithTroupeDiapason, loadCachedTroupeDiapason } from '../../services/troupeDiapasonSync';
 import { isLegacyDefaultToadaId, resolveCanonicalToadaPackId } from '../../utils/toadaPackIdResolver';
 import { scheduleSilentCloudMasterReconcile } from '../../services/cloudMasterSyncService';
 import { confirmAsync } from '../../stores/useCordelDialogStore';
@@ -71,7 +71,8 @@ export const ToadaLibraryDropdown: React.FC<Props> = ({ onOpenOrganizador, group
       confirmLabel: t('dialogConfirm'), cancelLabel: t('dialogCancel'),
     });
     if (ok) {
-      const fresh = createDefaultToadaProject();
+      const troupeHz = loadCachedTroupeDiapason(groupName)?.referencePitchHz;
+      const fresh = createFreshProjectWithTroupeDiapason(troupeHz);
       fresh.title = `Toada ${toadas.length + 1}`;
       fresh.source = 'local';
       loadProject(fresh);

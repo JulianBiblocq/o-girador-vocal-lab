@@ -85,5 +85,6 @@ export const finishingPolishTranslationsFr: FinishingPolishTranslations = {
   navReturnOrganizadorTitle: 'Revenir vers le Répertoire Organizador',
   navOpenOrganizadorRepertoire: 'Ouvrir Organizador (Répertoire)',
   navOpenSequenciador: 'Ouvrir Sequenciador',
+  navOpenAfinador: 'Ouvrir Afinador',
   authGroupPrefix: 'Groupe : {group}',
 };

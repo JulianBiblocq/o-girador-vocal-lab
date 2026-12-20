@@ -18,6 +18,7 @@ import { useProjectBatchActions } from '../hooks/useProjectBatchActions';
 import { useProjectAutoSave } from '../hooks/useProjectAutoSave';
 import { useProjectHistory } from '../hooks/useProjectHistory';
 import { useVocalSyllableAnchorsBackfill } from '../hooks/useVocalSyllableAnchorsBackfill';
+import { useTroupeDiapasonAutoInit } from '../hooks/useTroupeDiapason';
 
 const ToadaContext = createContext<ToadaProjectContextValue | null>(null);
 const FALLBACK_PATTERN = createDefaultVocalPattern('puxador', 'Puxador 1', 2, DEFAULT_TOADA_BPM, 'C4');
@@ -32,6 +33,7 @@ export const ToadaProjectProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
   useProjectAutoSave(project, resetHistory, setProjectSilent);
   useVocalSyllableAnchorsBackfill(project, setProjectSilent);
+  useTroupeDiapasonAutoInit(project, setProjectSilent);
   const patternIds = useMemo(() => project.patterns.map((p) => p.id), [project.patterns]);
   const { applyScope, setApplyScope, selectedPatternIds, toggleSelectPattern, selectAllPatterns, clearSelectedPatterns } = usePatternSelection(patternIds);
 

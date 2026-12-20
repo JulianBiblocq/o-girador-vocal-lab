@@ -32,6 +32,7 @@ export function captureInitialAutoSnapshot(params: {
   grooveOffsetSec?: number;
   alphaRubato?: number;
   beatResolutions?: number[];
+  referencePitchHz?: number;
 }): InitialAutoSnapshot {
   const {
     patternId,
@@ -47,6 +48,7 @@ export function captureInitialAutoSnapshot(params: {
     t1OffsetSec,
     grooveOffsetSec = 0,
     alphaRubato = 1,
+    referencePitchHz,
   } = params;
 
   const allSteps = hasAnacrusis ? [...anacrusisSteps, ...mainSteps] : [...mainSteps];
@@ -94,7 +96,7 @@ export function captureInitialAutoSnapshot(params: {
       syllable: st.syllable || '',
       consonantFamily: classifyConsonantFamily(st.syllable),
       vowelClass: classifyVowelTimbreClass(st.syllable),
-      h23ToH1Ratio: measureH23ToH1Ratio(pcm, sampleRate, aStart, aEnd, st.originalVoiceMidi ?? st.midiNumber),
+      h23ToH1Ratio: measureH23ToH1Ratio(pcm, sampleRate, aStart, aEnd, st.originalVoiceMidi ?? st.midiNumber, referencePitchHz),
       scoopCents70ms: measureScoopCents70ms(analyticalCurve, aStart, aEnd),
       pCenterGridDeltaMs: Math.round((audioToGrid(aStart) - nom.startSec) * 1000),
       acousticSustainDurSec,

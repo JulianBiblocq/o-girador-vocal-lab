@@ -136,6 +136,7 @@ export function buildExtractionPackAndMetadata(params: {
     grooveOffsetSec,
     alphaRubato,
     beatResolutions,
+    referencePitchHz,
   });
 
   const alignment = computeAlignmentMeta(cleanT1OffsetSec, cleanTrimStart, cleanTrimEnd, bpm, hasAnacrusis);

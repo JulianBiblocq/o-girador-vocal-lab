@@ -83,5 +83,6 @@ export interface FinishingPolishTranslations {
   navReturnOrganizadorTitle: string;
   navOpenOrganizadorRepertoire: string;
   navOpenSequenciador: string;
+  navOpenAfinador: string;
   authGroupPrefix: string;
 }

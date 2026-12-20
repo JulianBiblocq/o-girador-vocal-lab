@@ -25,6 +25,7 @@ import { rebuildCanonicalCleanAudio } from '../../audio/melodicExtractionHelper'
 import { extractMelodicDataInWorker, isVocalDspCancelled } from '../../workers/vocalDspWorkerClient';
 import { autoSnapT1ToVocalOnset } from '../../audio/vocalOnsetDetector';
 import { resolvePatternRecordedBpm } from '../../utils/patternAudioGeometry';
+import { DEFAULT_REFERENCE_PITCH_HZ, sanitizePitchHz } from '../../utils/pitchHzContract';
 
 export const LivretCalage: React.FC = () => {
   const { project, activePattern, activeVariant, updatePattern, updateVariant, updatePatternAndVariant, updateHarmonyConfig } = useToadaProject();
@@ -41,6 +42,7 @@ export const LivretCalage: React.FC = () => {
     Math.round(activeVariant.recordingResult?.recordedBpm ? physicalBpm : physicalBpm * activeVariant.speedRatio)
   );
   const effectivePitch = transposePitchNote(activePattern.referencePitch ?? 'C4', activeVariant.pitchShiftSemitones);
+  const projectReferencePitchHz = sanitizePitchHz(project.referencePitchHz ?? project.toadaMeta?.referencePitchHz ?? DEFAULT_REFERENCE_PITCH_HZ);
   const timeSignature = project.timeSignature, measuresCount = activePattern.measuresCount;
   const beatsPerMeasure = getBeatsPerMeasure(timeSignature), hasAnacrusis = activePattern.hasAnacrusis !== false;
   const beatResolutions = getDefaultBeatResolutions(timeSignature), beatDuration = 60 / effectiveBpm, measureDuration = beatsPerMeasure * beatDuration;
@@ -88,7 +90,7 @@ export const LivretCalage: React.FC = () => {
     if (!rawPCM) return;
     const trimStartSec = meta?.trimStartSec ?? activeVariant.trimStartSec, trimEndSec = meta?.trimEndSec ?? activeVariant.trimEndSec, rawT1 = meta?.t1OffsetSec ?? curT1;
     try {
-      const res = await extractMelodicDataInWorker({ rawPCM, sampleRate, bpm: effectiveBpm, timeSignature, measuresCount, beatsPerMeasure, beatResolutions, hasAnacrusis, trimStartSec, trimEndSec, t1OffsetSec: rawT1, referencePitch: effectivePitch, pitchShiftSemitones: activeVariant.pitchShiftSemitones, tessitura: activePattern.tessitura, assignedLyricsText: activePattern.assignedLyricsText, timeAnchors: activePattern.timeAnchors, lowCutEnabled: activeVariant.lowCutEnabled, enableTonePolish: activeVariant.enableTonePolish !== false, referenceMidiNotes: activePattern.referenceMidiNotes }, { dedupeKey: `calage_extract_${activePattern.id}` });
+      const res = await extractMelodicDataInWorker({ rawPCM, sampleRate, bpm: effectiveBpm, timeSignature, measuresCount, beatsPerMeasure, beatResolutions, hasAnacrusis, trimStartSec, trimEndSec, t1OffsetSec: rawT1, referencePitch: effectivePitch, referencePitchHz: projectReferencePitchHz, pitchShiftSemitones: activeVariant.pitchShiftSemitones, tessitura: activePattern.tessitura, assignedLyricsText: activePattern.assignedLyricsText, timeAnchors: activePattern.timeAnchors, lowCutEnabled: activeVariant.lowCutEnabled, enableTonePolish: activeVariant.enableTonePolish !== false, referenceMidiNotes: activePattern.referenceMidiNotes }, { dedupeKey: `calage_extract_${activePattern.id}` });
       const packWithPhysicalBpm = { ...res.pack, metadata: { ...res.pack.metadata, bpm: effectiveBpm } };
       const patRec = activePattern.recordingResult
         ? { ...activePattern.recordingResult, recordedBpm: activePattern.recordingResult.recordedBpm ?? effectiveBpm, t1OffsetSec: rawT1 }
@@ -101,7 +103,7 @@ export const LivretCalage: React.FC = () => {
       );
       setActiveLivret('melodia');
     } catch (err) { if (!isVocalDspCancelled(err)) console.warn('[LivretCalage] Worker error:', err); }
-  }, [rawPCM, sampleRate, effectiveBpm, timeSignature, measuresCount, beatsPerMeasure, beatResolutions, hasAnacrusis, activeVariant, curT1, effectivePitch, activePattern, updatePatternAndVariant, setActiveLivret]);
+  }, [rawPCM, sampleRate, effectiveBpm, timeSignature, measuresCount, beatsPerMeasure, beatResolutions, hasAnacrusis, activeVariant, curT1, effectivePitch, projectReferencePitchHz, activePattern, updatePatternAndVariant, setActiveLivret]);
 
   return (
     <div className="flex flex-col gap-5 w-full my-2">

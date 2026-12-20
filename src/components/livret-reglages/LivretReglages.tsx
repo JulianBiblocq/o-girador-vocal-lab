@@ -16,11 +16,11 @@ import { LatencyNudgeBar } from '../livret-prise/LatencyNudgeBar';
 import { TessituraBoundsPanel } from '../livret-prise/TessituraBoundsPanel';
 import { VariantConfigBar } from '../livret-prise/VariantConfigBar';
 import { MicGainAssistantCard } from './MicGainAssistantCard';
+import { TroupeDiapasonControl } from './TroupeDiapasonControl';
 import { CordelAccordion } from '../common/CordelAccordion';
-import { NumericDraftInput } from '../ui/NumericDraftInput';
 import { getSavedLatencyOffsetMs, saveLatencyOffsetMs } from '../../utils/latencyStorage';
 import { buildDeviceSignature } from '../../utils/deviceSignature';
-import { DEFAULT_REFERENCE_PITCH_HZ, MIN_REFERENCE_PITCH_HZ, MAX_REFERENCE_PITCH_HZ, sanitizePitchHz } from '../../utils/pitchHzContract';
+import { DEFAULT_REFERENCE_PITCH_HZ, sanitizePitchHz } from '../../utils/pitchHzContract';
 import { DEFAULT_TESSITURA, type TessituraRange } from '../../types/tessitura.types';
 
 export const LivretReglages: React.FC = () => {
@@ -99,13 +99,7 @@ export const LivretReglages: React.FC = () => {
                 onReferencePitchChange={(p) => { updatePattern(activePattern.id, { referencePitch: p }); updateScopedReferencePitch(p); }}
                 onPlayReferencePreview={() => engine.playReferencePitchPreview(referencePitch, 1.5, selectedOutputDeviceId, project.referencePitchHz ?? pitchHz)}
               />
-              <div className="cordel-card p-3 flex items-center justify-between gap-2 text-xs font-mono">
-                <span className="font-bold">{t('stampDiapasonHzLabel')} ({MIN_REFERENCE_PITCH_HZ}–{MAX_REFERENCE_PITCH_HZ} Hz)</span>
-                <div className="inline-flex items-center gap-1.5">
-                  <NumericDraftInput min={MIN_REFERENCE_PITCH_HZ} max={MAX_REFERENCE_PITCH_HZ} value={pitchHz} onChange={handlePitchHzChange} className="w-16 cordel-card-sm text-center font-bold py-1 rounded text-[#0f766e] dark:text-teal-300" />
-                  <button type="button" onClick={() => handlePitchHzChange(DEFAULT_REFERENCE_PITCH_HZ)} className="px-2 py-1 cordel-btn rounded text-[11px] font-bold cursor-pointer">440 Hz</button>
-                </div>
-              </div>
+              <TroupeDiapasonControl pitchHz={pitchHz} onChangePitchHz={handlePitchHzChange} />
               <div className="text-xs font-bold font-mono uppercase tracking-wider flex items-center gap-1.5 text-theme-accent pt-1">
                 <Activity className="w-4 h-4" /><span>{t('reglagesTessituraSection')}</span>
               </div>

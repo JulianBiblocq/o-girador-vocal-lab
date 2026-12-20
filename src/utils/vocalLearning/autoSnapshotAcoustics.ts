@@ -4,6 +4,7 @@
  * ratio harmonique H2-H3/H1 (Goertzel exact) et dérive d'attaque scoopCents70ms.
  */
 import type { PitchCurvePoint } from '../../types/vocalPack.types';
+import { DEFAULT_REFERENCE_PITCH_HZ, sanitizePitchHz } from '../pitchHzContract';
 
 function fnv1aUpdate(hash: number, str: string): number {
   let h = hash;
@@ -38,10 +39,11 @@ export function measureH23ToH1Ratio(
   sampleRate: number,
   startSec: number,
   endSec: number,
-  midiFloat: number | null
+  midiFloat: number | null,
+  referencePitchHz: number = DEFAULT_REFERENCE_PITCH_HZ
 ): number {
   if (!pcm?.length || sampleRate <= 0 || midiFloat === null || midiFloat <= 0) return 1.0;
-  const f0 = 440 * Math.pow(2, (midiFloat - 69) / 12);
+  const f0 = sanitizePitchHz(referencePitchHz) * Math.pow(2, (midiFloat - 69) / 12);
   const midSec = 0.5 * (startSec + endSec);
   const winLen = Math.min(pcm.length, Math.max(128, Math.round(sampleRate * 0.035)));
   const s0 = Math.max(0, Math.min(pcm.length - winLen, Math.round(midSec * sampleRate) - (winLen >> 1)));

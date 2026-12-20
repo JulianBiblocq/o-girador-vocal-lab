@@ -126,6 +126,17 @@ export const UserAvatarMenu: React.FC<UserAvatarMenuProps> = ({ isInstalled = fa
               <span className="font-bold">{t('navOpenSequenciador')}</span>
               <ExternalLink className="w-3 h-3 opacity-70 shrink-0" />
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                setIsOpen(false);
+                void launchEcosystemAppWithSso('afinador', '', { appLabel: 'Afinador' });
+              }}
+              className="w-full p-1.5 flex items-center justify-between gap-2 hover:bg-[var(--cordel-subcard-bg)] rounded transition-colors cursor-pointer text-left"
+            >
+              <span className="font-bold">{t('navOpenAfinador')}</span>
+              <ExternalLink className="w-3 h-3 opacity-70 shrink-0" />
+            </button>
           </div>
         </div>
       )}
