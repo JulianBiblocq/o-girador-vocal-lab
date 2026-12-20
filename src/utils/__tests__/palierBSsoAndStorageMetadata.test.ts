@@ -131,7 +131,7 @@ describe('Palier B — Cantador SSO sortant, Storage customMetadata & Neutralit�
     const manifest = JSON.parse(
       fs.readFileSync(path.join(REPO_ROOT, 'public/manifest.webmanifest'), 'utf8')
     ) as { name: string; short_name: string; lang?: string };
-    assert.equal(manifest.name, 'O Girador — Cantador');
+    assert.equal(manifest.name, 'Cantador');
     assert.equal(manifest.short_name, 'Cantador');
     assert.equal(manifest.lang, 'fr');
   });
