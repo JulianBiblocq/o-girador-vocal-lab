@@ -128,7 +128,7 @@ test('2. De Norte a Sul (92 BPM, Ré Mineur, 12 patterns) : zéro undefined et c
     project
   );
   assertNoUndefinedDeep(lightMerged, 'lightPack.merged');
-  assert.equal(lightMerged.groupId, 'Samambaia');
+  assert.equal(lightMerged.groupId, 'samambaia');
   assert.equal(lightMerged.ownerId, 'uid-owner-orig');
 
   // E. CloudToadaPublisher (/toada_packs) : 0 undefined + groupId + ownerId

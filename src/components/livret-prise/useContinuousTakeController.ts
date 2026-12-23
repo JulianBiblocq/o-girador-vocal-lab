@@ -24,10 +24,11 @@ export interface UseContinuousTakeControllerParams {
   selectedOutputDeviceId: string;
   activeLivret: string;
   takeBpm?: number;
+  backingInHeadphones?: boolean;
 }
 
 export function useContinuousTakeController(params: UseContinuousTakeControllerParams) {
-  const { project, loadProject, engine, recorder, listeningMode, selectedDeviceId, selectedOutputDeviceId, activeLivret, takeBpm } = params;
+  const { project, loadProject, engine, recorder, listeningMode, selectedDeviceId, selectedOutputDeviceId, activeLivret, takeBpm, backingInHeadphones = true } = params;
   const { language } = useLanguage();
   const [takeMode, setTakeMode] = useState<TakeRecordingMode>('pattern');
   const [isContinuousActive, setIsContinuousActive] = useState(false);
@@ -100,10 +101,11 @@ export function useContinuousTakeController(params: UseContinuousTakeControllerP
       selectedOutputDeviceId,
       takeBpm: resolvedTakeBpm,
       counterRoleCueEnabled,
+      backingInHeadphones,
       onPrompterUpdate: (info) => setPrompterInfo(info),
       onComplete: (pcm, sr, margin) => handleFinishContinuous(pcm, sr, margin),
     });
-  }, [takeMode, isContinuousActive, abortContinuous, project, engine, recorder, listeningMode, selectedDeviceId, selectedOutputDeviceId, takeBpm, counterRoleCueEnabled, handleFinishContinuous]);
+  }, [takeMode, isContinuousActive, abortContinuous, project, engine, recorder, listeningMode, selectedDeviceId, selectedOutputDeviceId, takeBpm, counterRoleCueEnabled, backingInHeadphones, handleFinishContinuous]);
 
   const getContinuousLiveStatus = useCallback(() => sessionRef.current.getLiveStatus(), []);
 

@@ -152,7 +152,7 @@ export function mergeLightweightPackWithExisting(
   const masterSt = seqDriven && existingPack.transpositionSemitones !== undefined
     ? existingPack.transpositionSemitones
     : nextPack.transpositionSemitones;
-  const preservedGroupId = String(existingPack.groupId || nextPack.groupId || '').trim();
+  const preservedGroupId = String(existingPack.groupId || nextPack.groupId || '').trim().toLowerCase();
   const preservedOwnerId = String(existingPack.ownerId || nextPack.ownerId || '').trim();
   const preservedRecordedPitchHz = sanitizePitchHz(
     existingPack.recordedAtPitchHz ??
@@ -190,7 +190,7 @@ export async function syncLightweightToadaPackToFirestore(
   const existingData = existingSnap?.exists() ? existingSnap.data() : null;
   const effectiveGroupId = String(
     existingData?.groupId || targetGroupId || anchoredProject.toadaMeta?.groupId || tenantCtx.groupId || ''
-  ).trim();
+  ).trim().toLowerCase();
   const effectiveOwnerId = String(existingData?.ownerId || tenantCtx.uid || '').trim() || undefined;
   const packPayload = buildLightweightToadaScorePack(anchoredProject, {
     toadaId,

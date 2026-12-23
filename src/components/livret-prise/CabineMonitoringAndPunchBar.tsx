@@ -2,9 +2,12 @@
  * CabineMonitoringAndPunchBar.tsx
  * Barre studio du Livret 2 (Cabine) avec Peak Hold piloté par ref DOM (0 re-render 60 Hz) (< 120 lignes).
  */
-import React, { useEffect, useRef } from 'react';
-import { Headphones, Target, AlertTriangle, Drum } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Headphones, Target, AlertTriangle, Drum, Cloud } from 'lucide-react';
 import { useLanguage } from '../../i18n/LanguageContext';
+import { useToadaProject } from '../../context/ToadaProjectContext';
+import { getActiveBackingTrack } from '../../utils/backingTrackStorage';
+import { CloudBackingPickerModal } from '../conductor/CloudBackingPickerModal';
 import type { ComfortMonitoringPreset } from '../../audio/ComfortMonitoringNode';
 import type { ListeningMode } from '../../audio/MetronomeEngine';
 
@@ -35,6 +38,8 @@ export const CabineMonitoringAndPunchBar: React.FC<CabineMonitoringAndPunchBarPr
   peakDb = null, registerPeakListener, hasClipped, onResetClipIndicator, disabled,
 }) => {
   const { t } = useLanguage();
+  const { project } = useToadaProject();
+  const [isCloudOpen, setIsCloudOpen] = useState(false);
   const isHeadphones = listeningMode === 'headphones';
   const peakWrapRef = useRef<HTMLSpanElement>(null);
   const peakValueRef = useRef<HTMLElement>(null);
@@ -79,6 +84,16 @@ export const CabineMonitoringAndPunchBar: React.FC<CabineMonitoringAndPunchBarPr
           </div>
         )}
 
+        {isHeadphones && (
+          <button
+            type="button" disabled={disabled} onClick={() => setIsCloudOpen(true)}
+            title={t('backingCloudBtnTitle')}
+            className="px-2 py-0.5 rounded font-bold flex items-center gap-1 cursor-pointer border cordel-card-sm hover:border-amber-500/60"
+          >
+            <Cloud className="w-3 h-3 text-theme-accent" /><span>{t('backingCloudBtn')}</span>
+          </button>
+        )}
+
         {isHeadphones && hasBackingTrack && (
           <button
             type="button" disabled={disabled} onClick={onToggleBackingInHeadphones}
@@ -116,6 +131,13 @@ export const CabineMonitoringAndPunchBar: React.FC<CabineMonitoringAndPunchBarPr
           </button>
         )}
       </div>
+      <CloudBackingPickerModal
+        isOpen={isCloudOpen}
+        onClose={() => setIsCloudOpen(false)}
+        projectId={project.id}
+        groupId={project.toadaMeta?.groupId}
+        activeCloudSourceId={getActiveBackingTrack(project.id)?.cloudSourceId}
+      />
     </div>
   );
 };

@@ -3,6 +3,9 @@
  * Stockage réactif en mémoire + persistance IndexedDB du Bounce Rythmique (Baque Témoin de Sequenciador) (< 100 lignes).
  */
 
+export type BackingTrackSourceKind = 'local' | 'cloud_preset' | 'cloud_section';
+export type BackingTrackStemKind = 'baque' | 'full_mix';
+
 export interface BackingTrackData {
   projectId: string;
   fileName: string;
@@ -13,6 +16,24 @@ export interface BackingTrackData {
   volume: number;
   enabled: boolean;
   loopTrack: boolean;
+  sourceKind?: BackingTrackSourceKind;
+  cloudSourceId?: string;
+  isLoop?: boolean;
+  musicalDurationSec?: number;
+  tailDurationSec?: number;
+  selectedStem?: BackingTrackStemKind;
+  hasBothStems?: boolean;
+  baqueAudioUrl?: string | null;
+  fullMixAudioUrl?: string | null;
+  baqueStoragePath?: string | null;
+  storagePath?: string | null;
+  measureCount?: number;
+  timeSignature?: string;
+  audioBuffer?: AudioBuffer;
+}
+
+function isLocalPersistedTrack(track: BackingTrackData): boolean {
+  return !track.sourceKind || track.sourceKind === 'local';
 }
 
 const DB_NAME = 'ogirador_cantador_backing_db';
@@ -46,7 +67,11 @@ export function setActiveBackingTrack(track: BackingTrackData | null, projectId 
     deleteTrackFromIdb(projectId).catch(() => {});
   } else {
     memoryCache.set(projectId, track);
-    saveTrackToIdb(track).catch(() => {});
+    if (isLocalPersistedTrack(track)) {
+      saveTrackToIdb(track).catch(() => {});
+    } else {
+      deleteTrackFromIdb(projectId).catch(() => {});
+    }
   }
   notifyListeners();
 }
@@ -56,7 +81,9 @@ export function updateActiveBackingTrack(projectId: string, partial: Partial<Bac
   if (!existing) return null;
   const updated: BackingTrackData = { ...existing, ...partial };
   memoryCache.set(projectId, updated);
-  saveTrackToIdb(updated).catch(() => {});
+  if (isLocalPersistedTrack(updated)) {
+    saveTrackToIdb(updated).catch(() => {});
+  }
   notifyListeners();
   return updated;
 }

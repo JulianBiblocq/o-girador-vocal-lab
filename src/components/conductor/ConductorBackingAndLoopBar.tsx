@@ -3,9 +3,11 @@
  * Barre de contrôle du Bounce Rythmique (Baque Témoin de Sequenciador) et de la Boucle de Section A/B (< 130 lignes).
  */
 import React, { useRef, useState, useEffect } from 'react';
-import { Drum, Repeat, Trash2 } from 'lucide-react';
+import { Cloud, Drum, Repeat, Trash2 } from 'lucide-react';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { decodeAudioFile } from '../../utils/directAudioImporter';
+import { loadCloudBackingTrackToActive } from '../../services/cloudBackingAudioLoader';
+import { CloudBackingPickerModal } from './CloudBackingPickerModal';
 import {
   getActiveBackingTrack, setActiveBackingTrack, updateActiveBackingTrack,
   subscribeBackingTrack, hydrateBackingTrackFromIdb, extractBpmFromFileName, type BackingTrackData,
@@ -19,6 +21,7 @@ export interface ConductorLoopRange {
 
 interface ConductorBackingAndLoopBarProps {
   projectId: string;
+  groupId?: string | null;
   projectBpm: number;
   slotsCount: number;
   loopRange: ConductorLoopRange;
@@ -27,11 +30,12 @@ interface ConductorBackingAndLoopBarProps {
 }
 
 export const ConductorBackingAndLoopBar: React.FC<ConductorBackingAndLoopBarProps> = ({
-  projectId, projectBpm, slotsCount, loopRange, onChangeLoopRange, onBackingVolumeChange,
+  projectId, groupId, projectBpm, slotsCount, loopRange, onChangeLoopRange, onBackingVolumeChange,
 }) => {
   const { t } = useLanguage();
   const fileRef = useRef<HTMLInputElement>(null);
   const [track, setTrack] = useState<BackingTrackData | null>(() => getActiveBackingTrack(projectId));
+  const [isCloudPickerOpen, setIsCloudPickerOpen] = useState(false);
 
   useEffect(() => {
     hydrateBackingTrackFromIdb(projectId).then((res) => { if (res) setTrack(res); });
@@ -53,6 +57,30 @@ export const ConductorBackingAndLoopBar: React.FC<ConductorBackingAndLoopBarProp
     e.target.value = '';
   };
 
+  const handleSwitchStem = async () => {
+    if (!track || !track.hasBothStems || !track.cloudSourceId) return;
+    const nextStem = track.selectedStem === 'baque' ? 'full_mix' : 'baque';
+    const nextUrl = nextStem === 'baque' ? track.baqueAudioUrl : track.fullMixAudioUrl;
+    const nextPath = nextStem === 'baque' ? track.baqueStoragePath : track.storagePath;
+    if (!nextUrl && !nextPath) return;
+    await loadCloudBackingTrackToActive({
+      projectId,
+      sourceKind: 'cloud_preset',
+      cloudSourceId: track.cloudSourceId,
+      fileName: track.fileName,
+      storagePath: nextPath,
+      audioUrl: nextUrl,
+      referenceBpm: track.referenceBpm,
+      isLoop: false,
+      selectedStem: nextStem,
+      hasBothStems: true,
+      baqueAudioUrl: track.baqueAudioUrl,
+      fullMixAudioUrl: track.fullMixAudioUrl,
+      baqueStoragePath: track.baqueStoragePath,
+      timeSignature: track.timeSignature,
+    });
+  };
+
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 px-1.5 py-1 mb-1 rounded border border-[var(--cordel-border-sub)] bg-[var(--cordel-subcard-bg)] text-[10.5px] font-mono">
       <div className="flex flex-wrap items-center gap-1.5">
@@ -63,10 +91,26 @@ export const ConductorBackingAndLoopBar: React.FC<ConductorBackingAndLoopBarProp
         >
           <Drum className="w-3.5 h-3.5" /><span>{track ? track.fileName.slice(0, 18) : t('backingImportBtn')}</span>
         </button>
+        <button
+          type="button" onClick={() => setIsCloudPickerOpen(true)}
+          className="px-2 py-0.5 cordel-card-sm rounded font-bold flex items-center gap-1 cursor-pointer text-theme-ink hover:border-amber-500/60"
+          title={t('backingCloudBtnTitle')}
+        >
+          <Cloud className="w-3.5 h-3.5 text-theme-accent" /><span>{t('backingCloudBtn')}</span>
+        </button>
         <input ref={fileRef} type="file" accept=".wav,.mp3,.ogg,audio/*" onChange={handleImportFile} className="hidden" />
 
         {track && (
           <>
+            {track.hasBothStems && (
+              <button
+                type="button"
+                onClick={() => void handleSwitchStem()}
+                className="px-1.5 py-0.5 rounded font-bold cursor-pointer border cordel-card-sm text-[10px]"
+              >
+                {track.selectedStem === 'baque' ? t('backingStemBaque') : t('backingStemFullMix')}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => updateActiveBackingTrack(projectId, { enabled: !track.enabled })}
@@ -127,6 +171,13 @@ export const ConductorBackingAndLoopBar: React.FC<ConductorBackingAndLoopBarProp
           {Array.from({ length: Math.max(1, slotsCount) }, (_, i) => <option key={i} value={i}>#{i + 1}</option>)}
         </select>
       </div>
+      <CloudBackingPickerModal
+        isOpen={isCloudPickerOpen}
+        onClose={() => setIsCloudPickerOpen(false)}
+        projectId={projectId}
+        groupId={groupId}
+        activeCloudSourceId={track?.cloudSourceId}
+      />
     </div>
   );
 };

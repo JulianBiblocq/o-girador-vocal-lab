@@ -101,7 +101,7 @@ export const LivretPrise: React.FC = () => {
   });
 
   const { takeMode, setTakeMode, isContinuousActive, prompterInfo, counterRoleCueEnabled, setCounterRoleCueEnabled, getContinuousLiveStatus, handleToggleContinuous } = useContinuousTakeController({
-    project, loadProject, engine, recorder, listeningMode, selectedDeviceId, selectedOutputDeviceId, activeLivret, takeBpm: bpm,
+    project, loadProject, engine, recorder, listeningMode, selectedDeviceId, selectedOutputDeviceId, activeLivret, takeBpm: bpm, backingInHeadphones,
   });
 
   const handleChangeTakeBpm = useCallback(

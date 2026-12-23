@@ -1,19 +1,25 @@
 /**
  * useOrganizadorDeepLink.ts
- * Prise en charge des paramètres d'URL d'Organizador & Sequenciador (< 110 lignes) :
- * ?mode=eleve, ?toadaId=..., ?songId=...
+ * Prise en charge des paramètres d'URL d'Organizador & Sequenciador :
+ * ?mode=eleve, ?presetId=... (ou ?loadPreset=...), ?groupId=..., ?toadaId=..., ?songId=..., ?unsavedPreset=1.
  * Attend la fin de l'initialisation SSO avant de requêter Firestore.
  */
 import { useEffect, useRef } from 'react';
 import { useToadaProject } from '../context/ToadaProjectContext';
+import { useLanguage } from '../i18n/LanguageContext';
 import { useVocalTransportStore } from '../stores/useVocalTransportStore';
 import { fetchToadaPackById, fetchOrganizadorToadaById } from '../services/firebaseClient';
 import { parseToadaDocument } from '../utils/toadaSheetParser';
 import { generateToadaFromSheet } from '../utils/toadaConductorGenerator';
 import { scheduleSilentCloudMasterReconcile } from '../services/cloudMasterSyncService';
+import {
+  preloadSequenciadorDeepLink,
+  resolveUnsavedPresetToast,
+} from '../services/sequenciadorDeepLinkPreloader';
 
 export function useOrganizadorDeepLink(groupId: string | null, isAuthLoading = false) {
   const { project, loadProject, setProjectSilent } = useToadaProject();
+  const { language } = useLanguage();
   const hasExecutedRef = useRef(false);
 
   useEffect(() => {
@@ -21,10 +27,13 @@ export function useOrganizadorDeepLink(groupId: string | null, isAuthLoading = f
 
     const params = new URLSearchParams(window.location.search);
     const mode = params.get('mode');
-    const toadaId = params.get('toadaId') || params.get('loadToadaId');
-    const songId = params.get('songId');
+    const presetId = (params.get('presetId') || params.get('loadPreset') || '').trim() || null;
+    const urlGroupId = (params.get('groupId') || params.get('groupe') || '').trim() || null;
+    const toadaId = (params.get('toadaId') || params.get('loadToadaId') || '').trim() || null;
+    const songId = (params.get('songId') || '').trim() || null;
+    const unsavedPreset = params.get('unsavedPreset');
 
-    if (!mode && !toadaId && !songId) {
+    if (!mode && !presetId && !toadaId && !songId && !unsavedPreset) {
       hasExecutedRef.current = true;
       return;
     }
@@ -32,20 +41,55 @@ export function useOrganizadorDeepLink(groupId: string | null, isAuthLoading = f
     hasExecutedRef.current = true;
 
     const cleanUrl = new URL(window.location.href);
-    cleanUrl.searchParams.delete('mode');
-    cleanUrl.searchParams.delete('toadaId');
-    cleanUrl.searchParams.delete('loadToadaId');
-    cleanUrl.searchParams.delete('songId');
-    window.history.replaceState({}, document.title, cleanUrl.pathname + (cleanUrl.search ? cleanUrl.search : '') + cleanUrl.hash);
+    [
+      'mode',
+      'presetId',
+      'loadPreset',
+      'groupId',
+      'groupe',
+      'toadaId',
+      'loadToadaId',
+      'songId',
+      'unsavedPreset',
+    ].forEach((key) => cleanUrl.searchParams.delete(key));
+    window.history.replaceState(
+      {},
+      document.title,
+      cleanUrl.pathname + (cleanUrl.search ? cleanUrl.search : '') + cleanUrl.hash
+    );
 
     if (mode === 'eleve') {
       const transport = useVocalTransportStore.getState();
       transport.setViewRoleMode('eleve');
       transport.setActiveLivret('treino');
-      transport.setTreinoSubTab(toadaId || songId ? 'chanter_toada' : 'ambitus');
+      transport.setTreinoSubTab(toadaId || songId || presetId ? 'chanter_toada' : 'ambitus');
+    }
+
+    if (unsavedPreset === '1') {
+      window.dispatchEvent(
+        new CustomEvent('app-toast', { detail: resolveUnsavedPresetToast(language) })
+      );
     }
 
     const executeLoad = async () => {
+      if (presetId) {
+        try {
+          await preloadSequenciadorDeepLink({
+            presetId,
+            groupId: urlGroupId || groupId,
+            toadaId,
+            songId,
+            currentProject: project,
+            locale: language,
+            loadProject,
+            setProjectSilent,
+          });
+        } catch (err) {
+          console.warn('[useOrganizadorDeepLink] Échec pré-chargement preset Sequenciador :', err);
+        }
+        return;
+      }
+
       if (toadaId) {
         try {
           const pack = await fetchToadaPackById(toadaId);
@@ -66,7 +110,7 @@ export function useOrganizadorDeepLink(groupId: string | null, isAuthLoading = f
 
       if (songId) {
         try {
-          const doc = await fetchOrganizadorToadaById(songId, groupId);
+          const doc = await fetchOrganizadorToadaById(songId, urlGroupId || groupId);
           if (doc) {
             const parsed = parseToadaDocument(doc, 'puxador');
             const updated = generateToadaFromSheet(project, parsed);
@@ -84,6 +128,6 @@ export function useOrganizadorDeepLink(groupId: string | null, isAuthLoading = f
       }
     };
 
-    executeLoad();
-  }, [groupId, isAuthLoading, project, loadProject, setProjectSilent]);
+    void executeLoad();
+  }, [groupId, isAuthLoading, project, language, loadProject, setProjectSilent]);
 }

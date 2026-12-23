@@ -62,7 +62,7 @@ export const ToadaConductorStrip: React.FC<StripProps> = ({ outputDeviceId, isMa
         />
       </div>
 
-      <ConductorBackingAndLoopBar projectId={project.id} projectBpm={liveBpm} slotsCount={project.slots.length} loopRange={loopRange} onChangeLoopRange={setLoopRange} onBackingVolumeChange={(v) => player.setBackingVolume(v)} />
+      <ConductorBackingAndLoopBar projectId={project.id} groupId={project.toadaMeta?.groupId} projectBpm={liveBpm} slotsCount={project.slots.length} loopRange={loopRange} onChangeLoopRange={setLoopRange} onBackingVolumeChange={(v) => player.setBackingVolume(v)} />
       <div className="flex items-stretch gap-1.5 overflow-x-auto pb-1 cordel-scrollbar mt-1">
         <div className="flex flex-col justify-end gap-1 shrink-0 w-20 text-[10px] font-mono font-bold">
           <div className="h-6 flex items-center justify-end pr-1 text-role-puxador truncate">{t('railPuxador')}</div>

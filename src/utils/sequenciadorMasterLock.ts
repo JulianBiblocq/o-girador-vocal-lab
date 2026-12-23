@@ -32,8 +32,14 @@ export function getSequenciadorMasterPresetId(
 /**
  * Construit l'URL directe d'ouverture du morceau maître dans Sequenciador.
  */
-export function getSequenciadorPresetUrl(presetId: string): string {
-  return `${getEcosystemAppUrl('sequenciador')}/?loadPreset=${encodeURIComponent(presetId)}`;
+export function getSequenciadorPresetUrl(presetId: string, groupId?: string | null): string {
+  const params = new URLSearchParams();
+  params.set('loadPreset', presetId.trim());
+  const cleanGroup = String(groupId || '').trim().toLowerCase();
+  if (cleanGroup) {
+    params.set('groupId', cleanGroup);
+  }
+  return `${getEcosystemAppUrl('sequenciador')}/?${params.toString()}`;
 }
 
 /**

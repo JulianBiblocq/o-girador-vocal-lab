@@ -1,33 +1,31 @@
 /**
  * BackingTrackEngine.ts
- * Moteur Web Audio de lecture synchrone du Bounce Rythmique (Baque Témoin de Sequenciador) (< 115 lignes).
- * Verrouille le 1er Temps fort (firstDownbeatOffsetSec) sur M1•T1 avec Varispeed temps réel (currentBpm / referenceBpm).
+ * Moteur Web Audio de lecture synchrone du Bounce Rythmique (morceau complet ou boucle `/sections`).
+ * Délègue la superposition de résonance (+3 s) à `scheduleOverlappingBackingLoop`.
  */
 import type { BackingTrackData } from '../utils/backingTrackStorage';
+import { scheduleOverlappingBackingLoop } from './backingOverlapScheduler';
 
 export interface BackingTrackPlaybackHandle {
   setLiveBpm: (newBpm: number) => void;
   setVolume: (vol: number) => void;
   stop: () => void;
+  pumpScheduler?: () => void;
+}
+
+export interface BackingScheduleOptions {
+  lookaheadSec?: number;
 }
 
 /** Écart relatif maximal (`30 %`) toléré avant suspension automatique du bounce percussif en prise lente. */
 export const MAX_BACKING_VARISPEED_DIVERGENCE_RATIO = 0.30;
 
-/**
- * Indique si le bounce percussif doit être suspendu pendant une prise au tempo `takeBpm`
- * pour éviter une distorsion varispeed extrême (ex. `110 BPM` lu à `55 BPM` = `-12 ST`).
- */
 export function shouldSuspendBackingTrackForTakeTempo(
   takeBpm: number,
   referenceBpm?: number | null
 ): boolean {
-  if (!Number.isFinite(takeBpm) || takeBpm <= 20) {
-    return false;
-  }
-  if (typeof referenceBpm !== 'number' || !Number.isFinite(referenceBpm) || referenceBpm <= 20) {
-    return false;
-  }
+  if (!Number.isFinite(takeBpm) || takeBpm <= 20) return false;
+  if (typeof referenceBpm !== 'number' || !Number.isFinite(referenceBpm) || referenceBpm <= 20) return false;
   return Math.abs(takeBpm - referenceBpm) / referenceBpm > MAX_BACKING_VARISPEED_DIVERGENCE_RATIO;
 }
 
@@ -37,60 +35,109 @@ export function computeBackingVarispeedRate(currentBpm: number, referenceBpm: nu
   return Math.max(0.25, Math.min(4.0, cur / ref));
 }
 
+function parseTimeSignatureRatio(timeSignature?: string): { beats: number; beatUnit: number } {
+  const parts = String(timeSignature || '4/4').trim().split('/');
+  const beats = Number(parts[0]);
+  const beatUnit = Number(parts[1]);
+  if (Number.isFinite(beats) && beats > 0 && Number.isFinite(beatUnit) && beatUnit > 0) {
+    return { beats, beatUnit };
+  }
+  return { beats: 4, beatUnit: 4 };
+}
+
+export function resolveSectionBaseLoopSec(
+  track: Pick<BackingTrackData, 'musicalDurationSec' | 'measureCount' | 'timeSignature' | 'referenceBpm'>
+): number {
+  if (typeof track.musicalDurationSec === 'number' && Number.isFinite(track.musicalDurationSec) && track.musicalDurationSec > 0.05) {
+    return track.musicalDurationSec;
+  }
+  if (
+    typeof track.measureCount === 'number' &&
+    Number.isFinite(track.measureCount) &&
+    track.measureCount > 0 &&
+    Number.isFinite(track.referenceBpm) &&
+    track.referenceBpm > 20
+  ) {
+    const { beats, beatUnit } = parseTimeSignatureRatio(track.timeSignature);
+    return track.measureCount * beats * (4 / beatUnit) * (60 / track.referenceBpm);
+  }
+  return 0;
+}
+
+function buildAudioBuffer(ctx: AudioContext, track: BackingTrackData): AudioBuffer | null {
+  if (track.audioBuffer && track.audioBuffer.duration > 0) return track.audioBuffer;
+  if (!track.pcm || track.pcm.length === 0) return null;
+  const buffer = ctx.createBuffer(1, track.pcm.length, track.sampleRate);
+  buffer.getChannelData(0).set(track.pcm);
+  return buffer;
+}
+
 export function scheduleBackingTrackOnContext(
   ctx: AudioContext,
   track: BackingTrackData | null | undefined,
   targetT1Time: number,
   currentBpm: number,
-  totalDurationSec?: number
+  totalDurationSec?: number,
+  options?: BackingScheduleOptions
 ): BackingTrackPlaybackHandle | null {
-  if (!track || !track.enabled || !track.pcm || track.pcm.length === 0) return null;
+  if (!track || !track.enabled) return null;
+  const buffer = buildAudioBuffer(ctx, track);
+  if (!buffer) return null;
 
-  const buffer = ctx.createBuffer(1, track.pcm.length, track.sampleRate);
-  buffer.getChannelData(0).set(track.pcm);
+  const downbeatOffset = Math.max(0, Math.min(buffer.duration - 0.05, track.firstDownbeatOffsetSec || 0));
+  const rate = computeBackingVarispeedRate(currentBpm, track.referenceBpm);
+
+  if (track.isLoop === true) {
+    const baseLoopSec = resolveSectionBaseLoopSec(track);
+    if (baseLoopSec > 0.05 && baseLoopSec < buffer.duration - 0.05) {
+      return scheduleOverlappingBackingLoop({
+        ctx,
+        track,
+        buffer,
+        baseLoopSec,
+        downbeatOffset,
+        targetT1Time,
+        initialRate: rate,
+        computeRate: (bpm) => computeBackingVarispeedRate(bpm, track.referenceBpm),
+        totalDurationSec,
+        lookaheadSec: options?.lookaheadSec,
+      });
+    }
+  }
 
   const source = ctx.createBufferSource();
   source.buffer = buffer;
-  source.loop = Boolean(track.loopTrack);
-
-  const downbeatOffset = Math.max(0, Math.min(buffer.duration - 0.05, track.firstDownbeatOffsetSec || 0));
+  source.loop = Boolean(track.loopTrack || track.isLoop);
   if (source.loop) {
     source.loopStart = downbeatOffset;
     source.loopEnd = buffer.duration;
   }
-
-  const rate = computeBackingVarispeedRate(currentBpm, track.referenceBpm);
   source.playbackRate.setValueAtTime(rate, ctx.currentTime);
 
   const gainNode = ctx.createGain();
   gainNode.gain.setValueAtTime(Math.max(0, Math.min(1.5, track.volume ?? 0.65)), ctx.currentTime);
-
   source.connect(gainNode);
   gainNode.connect(ctx.destination);
 
   const now = ctx.currentTime;
   let startWhen = targetT1Time;
   let bufferOffset = downbeatOffset;
-
-  // Si targetT1Time est dans le passé par rapport à now, avance dans le buffer avec prise en compte du varispeed
   if (targetT1Time < now) {
-    const elapsedRealSec = now - targetT1Time;
-    const elapsedBufferSec = elapsedRealSec * rate;
+    const elapsedBufferSec = (now - targetT1Time) * rate;
     startWhen = now;
     const effectiveLoopLen = Math.max(0.1, buffer.duration - downbeatOffset);
-    bufferOffset = track.loopTrack
+    bufferOffset = source.loop
       ? downbeatOffset + (elapsedBufferSec % effectiveLoopLen)
       : Math.min(buffer.duration - 0.01, downbeatOffset + elapsedBufferSec);
   }
 
   try {
-    if (typeof totalDurationSec === 'number' && totalDurationSec > 0 && !track.loopTrack) {
+    if (typeof totalDurationSec === 'number' && totalDurationSec > 0 && !source.loop) {
       source.start(startWhen, bufferOffset, totalDurationSec * rate);
     } else {
       source.start(startWhen, bufferOffset);
       if (typeof totalDurationSec === 'number' && totalDurationSec > 0) {
-        const stopAt = Math.max(startWhen + 0.05, startWhen + totalDurationSec);
-        source.stop(stopAt);
+        source.stop(Math.max(startWhen + 0.05, startWhen + totalDurationSec));
       }
     }
   } catch {
@@ -100,8 +147,7 @@ export function scheduleBackingTrackOnContext(
   return {
     setLiveBpm: (newBpm: number) => {
       try {
-        const nextRate = computeBackingVarispeedRate(newBpm, track.referenceBpm);
-        source.playbackRate.setValueAtTime(nextRate, ctx.currentTime);
+        source.playbackRate.setValueAtTime(computeBackingVarispeedRate(newBpm, track.referenceBpm), ctx.currentTime);
       } catch {}
     },
     setVolume: (vol: number) => {
@@ -110,9 +156,13 @@ export function scheduleBackingTrackOnContext(
       } catch {}
     },
     stop: () => {
-      try { source.stop(); } catch {}
-      try { source.disconnect(); gainNode.disconnect(); } catch {}
+      try {
+        source.stop();
+      } catch {}
+      try {
+        source.disconnect();
+        gainNode.disconnect();
+      } catch {}
     },
   };
 }
-

@@ -111,7 +111,7 @@ export async function publishToadaToSequencer(
   const tenantCtx = await resolveActiveTenantContext(project.toadaMeta?.groupId);
   const existingPackSnap = await getDoc(doc(db, 'toada_packs', toadaId)).catch(() => null);
   const existingPackData = existingPackSnap?.exists() ? existingPackSnap.data() : null;
-  const effectiveGroupId = String(existingPackData?.groupId || tenantCtx.groupId || project.toadaMeta?.groupId || '').trim() || undefined;
+  const effectiveGroupId = String(existingPackData?.groupId || tenantCtx.groupId || project.toadaMeta?.groupId || '').trim().toLowerCase() || undefined;
   const effectiveOwnerId = String(existingPackData?.ownerId || tenantCtx.uid || '').trim() || undefined;
   const uploadOwnerId = String(auth.currentUser?.uid || tenantCtx.uid || effectiveOwnerId || '').trim() || undefined;
   const uploadMetadata = buildVocalRecordingUploadMetadata(uploadOwnerId, effectiveGroupId);

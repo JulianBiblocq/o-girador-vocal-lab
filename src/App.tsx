@@ -12,6 +12,7 @@ import { LivretContentRenderer } from './components/navigation/LivretContentRend
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { CordelDialogModal } from './components/ui/CordelDialogModal';
 import { AppUpdateBanner } from './components/common/AppUpdateBanner';
+import { CordelToastHost } from './components/common/CordelToastHost';
 import { MestreNoteDictationModal } from './components/dictation/MestreNoteDictationModal';
 import { TakeRecoveryModal } from './components/recovery/TakeRecoveryModal';
 import { useGlobalTransportShortcuts } from './hooks/useGlobalTransportShortcuts';
@@ -103,6 +104,7 @@ export const App: React.FC = () => (
           <MestreNoteDictationModal />
           <TakeRecoveryModal />
           <CordelDialogModal />
+          <CordelToastHost />
           <AppUpdateBanner />
         </AudioHardwareProvider>
       </ToadaProjectProvider>

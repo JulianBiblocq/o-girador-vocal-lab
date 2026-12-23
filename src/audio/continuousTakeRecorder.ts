@@ -12,6 +12,12 @@ import { buildDeviceSignature } from '../utils/deviceSignature';
 import { getSavedLatencyOffsetMs } from '../utils/latencyStorage';
 import { scheduleWoodClick } from './metronomeAudioNodes';
 import { buildConductorRoleTimeline, type RoleTimelineItem } from '../utils/conductorRoleTimelineBuilder';
+import { getActiveBackingTrack } from '../utils/backingTrackStorage';
+import {
+  scheduleBackingTrackOnContext,
+  shouldSuspendBackingTrackForTakeTempo,
+  type BackingTrackPlaybackHandle,
+} from './BackingTrackEngine';
 
 export interface ContinuousPrompterSlotInfo {
   slotIndex: number; totalSlots: number; conductorMeasure: number; role: VocalRole; lyrics: string;
@@ -28,6 +34,7 @@ export interface ContinuousRecordParams {
   listeningMode: ListeningMode; selectedDeviceId: string; selectedOutputDeviceId: string;
   takeBpm?: number;
   counterRoleCueEnabled?: boolean;
+  backingInHeadphones?: boolean;
   onPrompterUpdate: (info: ContinuousPrompterSlotInfo) => void;
   onComplete: (pcm: Float32Array, sampleRate: number, marginBeforeM0Sec: number) => void;
 }
@@ -35,6 +42,7 @@ export interface ContinuousRecordParams {
 export class ContinuousTakeSession {
   private isRunning = false;
   private cueHandle: ContinuousCueHandle | null = null;
+  private backingHandle: BackingTrackPlaybackHandle | null = null;
   private timers: number[] = [];
   private activeNodes: (AudioNode | AudioScheduledSourceNode)[] = [];
   private ctxRef: AudioContext | null = null;
@@ -50,8 +58,8 @@ export class ContinuousTakeSession {
 
   public async start(params: ContinuousRecordParams): Promise<void> {
     const {
-      project, targetRole, engine, recorder, selectedDeviceId, selectedOutputDeviceId,
-      takeBpm, counterRoleCueEnabled = true, onPrompterUpdate, onComplete,
+      project, targetRole, engine, recorder, listeningMode, selectedDeviceId, selectedOutputDeviceId,
+      takeBpm, counterRoleCueEnabled = true, backingInHeadphones = true, onPrompterUpdate, onComplete,
     } = params;
     this.stop(recorder, engine);
     this.isRunning = true;
@@ -97,6 +105,23 @@ export class ContinuousTakeSession {
       );
     }
 
+    const activeBacking = getActiveBackingTrack(project.id);
+    const backingSuspended = shouldSuspendBackingTrackForTakeTempo(
+      effectiveTakeBpm,
+      activeBacking?.referenceBpm
+    );
+    if (listeningMode === 'headphones' && backingInHeadphones && activeBacking && !backingSuspended) {
+      const m1T1Time = this.m0StartTime + CONTINUOUS_LEAD_IN_MEASURES * measureDurationSec;
+      const remainingSongSec = Math.max(0.5, songMeasuresCount * measureDurationSec + beatDuration);
+      this.backingHandle = scheduleBackingTrackOnContext(
+        ctx,
+        activeBacking,
+        m1T1Time,
+        effectiveTakeBpm,
+        remainingSongSec
+      );
+    }
+
     const sungBeats = new Set<number>();
     timeline.forEach((item) => {
       if (item.isRoleGap) return;
@@ -139,6 +164,7 @@ export class ContinuousTakeSession {
     this.isRunning = false;
     this.timers.forEach((t) => window.clearTimeout(t)); this.timers = [];
     this.cueHandle?.stop(); this.cueHandle = null;
+    this.backingHandle?.stop(); this.backingHandle = null;
     this.activeNodes.forEach((n) => { try { if ('stop' in n) (n as AudioScheduledSourceNode).stop(); n.disconnect(); } catch {} });
     this.activeNodes = []; engine?.stop();
     return recorder ? recorder.stop() : null;

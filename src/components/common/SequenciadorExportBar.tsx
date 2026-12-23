@@ -3,26 +3,36 @@
  * Sélecteur global d'envoi vers Sequenciador ouvrant la modale d'intégration directe au Répertoire du groupe (< 75 lignes).
  */
 import React, { useEffect, useState } from 'react';
-import { Drum, Piano, Rocket, Upload } from 'lucide-react';
+import { Drum, ExternalLink, Piano, Rocket, Upload } from 'lucide-react';
 import { useToadaProject } from '../../context/ToadaProjectContext';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { getActiveTimelinePatterns } from '../../services/cloudToadaPublisher';
 import { isPatternReadyForSequenciador } from '../../utils/toadaPackExporter';
 import { RepertoireTargetModal } from '../modals/RepertoireTargetModal';
 import { resolveActiveTenantContext, formatRepertoireLabel } from '../../services/activeTenantResolver';
+import { launchCrossAppWithSso } from '../../services/crossAppSsoService';
+import { getSequenciadorMasterPresetId, getSequenciadorPresetUrl } from '../../utils/sequenciadorMasterLock';
 
 export const SequenciadorExportBar: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
   const { project, setSequenciadorExportMode } = useToadaProject();
-  const { language } = useLanguage();
+  const { language, t } = useLanguage();
   const isBr = language === 'br';
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [groupName, setGroupName] = useState<string | null>(null);
+  const [resolvedGroupId, setResolvedGroupId] = useState<string | null>(null);
 
   useEffect(() => {
-    resolveActiveTenantContext(project.toadaMeta?.groupId).then((ctx) => setGroupName(ctx.groupName));
+    resolveActiveTenantContext(project.toadaMeta?.groupId).then((ctx) => {
+      setGroupName(ctx.groupName);
+      setResolvedGroupId(ctx.groupId);
+    });
   }, [project.toadaMeta?.groupId]);
 
   const repLabel = formatRepertoireLabel(groupName, isBr);
+  const linkedPresetId = getSequenciadorMasterPresetId(project);
+  const reopenSeqUrl = linkedPresetId
+    ? getSequenciadorPresetUrl(linkedPresetId, project.toadaMeta?.groupId || resolvedGroupId)
+    : null;
 
   const exportMode = project.sequenciadorExportMode ?? 'rhythm_only';
   const activePatterns = getActiveTimelinePatterns(project);
@@ -63,6 +73,23 @@ export const SequenciadorExportBar: React.FC<{ compact?: boolean }> = ({ compact
         <Rocket className="w-3.5 h-3.5" />
         <span>{isBr ? 'Enviar ao Sequenciador' : 'Envoyer à Sequenciador'}</span>
       </button>
+
+      {reopenSeqUrl && (
+        <a
+          href={reopenSeqUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          title={t('navReopenSequenciadorTitle')}
+          onClick={(e) => {
+            e.preventDefault();
+            void launchCrossAppWithSso(reopenSeqUrl, { appLabel: 'Sequenciador', appKey: 'sequenciador' });
+          }}
+          className="px-2 py-1 rounded cordel-card-sm text-[11px] font-bold inline-flex items-center gap-1 text-theme-accent hover:border-amber-500/60 no-underline"
+        >
+          <ExternalLink className="w-3 h-3" />
+          <span>{t('navReopenSequenciadorBtn')}</span>
+        </a>
+      )}
 
       <RepertoireTargetModal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} />
     </div>

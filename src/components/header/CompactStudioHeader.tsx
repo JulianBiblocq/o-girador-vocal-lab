@@ -3,15 +3,16 @@
  * En-tête compact 1 ligne Studio (3 poinçons + Sync) et En-tête Dédié Élève épuré (< 125 lignes).
  */
 import React, { useState } from 'react';
-import { Sun, Moon, Headphones, ArrowLeft, BookOpen } from 'lucide-react';
+import { Sun, Moon, Headphones, ArrowLeft, BookOpen, ExternalLink } from 'lucide-react';
 import { useToadaProject } from '../../context/ToadaProjectContext';
 import { useOrganizadorAuth } from '../../hooks/useOrganizadorAuth';
 import { useOrganizadorDeepLink } from '../../hooks/useOrganizadorDeepLink';
 import { useVocalTransportStore } from '../../stores/useVocalTransportStore';
 import { canAccessVocalStudio } from '../../utils/vocalPermissions';
 import { useLanguage } from '../../i18n/LanguageContext';
-import { launchEcosystemAppWithSso } from '../../services/crossAppSsoService';
+import { launchCrossAppWithSso, launchEcosystemAppWithSso } from '../../services/crossAppSsoService';
 import { getEcosystemAppUrl } from '../../utils/ecosystemUrls';
+import { getSequenciadorMasterPresetId, getSequenciadorPresetUrl } from '../../utils/sequenciadorMasterLock';
 import { BrandHeaderLogo } from './BrandHeaderLogo';
 import { ToadaLibraryDropdown } from './ToadaLibraryDropdown';
 import { HeaderUndoRedoButtons } from './HeaderUndoRedoButtons';
@@ -50,6 +51,8 @@ export const CompactStudioHeader: React.FC<Props> = ({
   useOrganizadorDeepLink(groupId, isLoading);
   const isEleve = viewRoleMode === 'eleve';
   const lexCount = project.toadaMeta?.notesLexique?.length || 0;
+  const linkedPresetId = getSequenciadorMasterPresetId(project);
+  const reopenSeqUrl = linkedPresetId ? getSequenciadorPresetUrl(linkedPresetId, project.toadaMeta?.groupId || groupId) : null;
 
   return (
     <header className="relative z-40 w-full cordel-card px-4 py-1.5 flex flex-wrap xl:flex-nowrap items-center justify-between gap-1.5 xl:gap-2">
@@ -68,6 +71,22 @@ export const CompactStudioHeader: React.FC<Props> = ({
         >
           {t('navReturnOrganizadorBtn')}
         </a>
+        {!isEleve && reopenSeqUrl && (
+          <a
+            href={reopenSeqUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={t('navReopenSequenciadorTitle')}
+            onClick={(e) => {
+              e.preventDefault();
+              void launchCrossAppWithSso(reopenSeqUrl, { appLabel: 'Sequenciador', appKey: 'sequenciador' });
+            }}
+            className="h-8 px-2 cordel-card-sm text-[11px] font-mono font-bold inline-flex items-center gap-1 whitespace-nowrap text-theme-accent hover:border-amber-500/60 transition-colors shrink-0 no-underline"
+          >
+            <ExternalLink className="w-3 h-3 shrink-0" />
+            <span>{t('navReopenSequenciadorBtn')}</span>
+          </a>
+        )}
         <ToadaLibraryDropdown onOpenOrganizador={() => setIsOrganizadorOpen(true)} groupName={groupId || undefined} />
       </div>
 
