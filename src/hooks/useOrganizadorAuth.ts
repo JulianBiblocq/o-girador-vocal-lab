@@ -1,6 +1,7 @@
 /**
  * useOrganizadorAuth.ts
- * Hook d'authentification unifiée SSO & Google Auth + synchronisation du droit `canWriteCantador` (< 105 lignes).
+ * Hook d'authentification unifiée SSO & Google Auth + synchronisation du droit `canWriteCantador`
+ * et de la photo de profil SSOT (Organizador > Google Auth).
  */
 import { useState, useEffect, useCallback } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
@@ -12,6 +13,7 @@ import { useVocalTransportStore } from '../stores/useVocalTransportStore';
 
 export interface OrganizadorAuthState {
   currentUser: User | null;
+  photoURL: string | null;
   groupId: string | null;
   userPermissions: VocalUserPermissions | null;
   canWriteStudio: boolean;
@@ -20,8 +22,15 @@ export interface OrganizadorAuthState {
   logout: () => Promise<void>;
 }
 
+function cleanPhotoUrl(candidate: unknown): string | null {
+  if (typeof candidate !== 'string') return null;
+  const trimmed = candidate.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
 export function useOrganizadorAuth(): OrganizadorAuthState {
   const [currentUser, setCurrentUser] = useState<User | null>(auth.currentUser);
+  const [photoURL, setPhotoURL] = useState<string | null>(null);
   const [groupId, setGroupId] = useState<string | null>(null);
   const [userPermissions, setUserPermissions] = useState<VocalUserPermissions | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -41,6 +50,10 @@ export function useOrganizadorAuth(): OrganizadorAuthState {
             try {
               const snap = await getDoc(doc(db, 'users', user.uid));
               const data = snap.exists() ? snap.data() : {};
+              const firestorePhoto =
+                cleanPhotoUrl(data.photoURL) ||
+                cleanPhotoUrl(data.avatarUrl) ||
+                cleanPhotoUrl(data.photoUrl);
               const perms: VocalUserPermissions = {
                 uid: user.uid,
                 role: data.role || data.dbRole || 'membre',
@@ -50,6 +63,7 @@ export function useOrganizadorAuth(): OrganizadorAuthState {
                 canWriteVocal: Boolean(data.canWriteVocal),
               };
               if (isMounted) {
+                setPhotoURL(firestorePhoto);
                 setGroupId(data.groupId || null);
                 setUserPermissions(perms);
                 useVocalTransportStore.getState().setUserPermissions(perms);
@@ -57,12 +71,14 @@ export function useOrganizadorAuth(): OrganizadorAuthState {
             } catch {
               const fallbackPerms: VocalUserPermissions = { uid: user.uid, role: 'membre' };
               if (isMounted) {
+                setPhotoURL(null);
                 setGroupId(null);
                 setUserPermissions(fallbackPerms);
                 useVocalTransportStore.getState().setUserPermissions(fallbackPerms);
               }
             }
           } else if (isMounted) {
+            setPhotoURL(null);
             setGroupId(null);
             setUserPermissions(null);
             useVocalTransportStore.getState().setUserPermissions(null);
@@ -92,6 +108,7 @@ export function useOrganizadorAuth(): OrganizadorAuthState {
     setIsLoading(true);
     try {
       await logoutUser();
+      setPhotoURL(null);
       setGroupId(null);
       setUserPermissions(null);
       useVocalTransportStore.getState().setUserPermissions(null);
@@ -100,5 +117,14 @@ export function useOrganizadorAuth(): OrganizadorAuthState {
     }
   }, []);
 
-  return { currentUser, groupId, userPermissions, canWriteStudio: canAccessVocalStudio(userPermissions), isLoading, loginWithGoogle, logout };
+  return {
+    currentUser,
+    photoURL,
+    groupId,
+    userPermissions,
+    canWriteStudio: canAccessVocalStudio(userPermissions),
+    isLoading,
+    loginWithGoogle,
+    logout,
+  };
 }

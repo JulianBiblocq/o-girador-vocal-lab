@@ -1,6 +1,7 @@
 /**
  * activeTenantResolver.ts
- * Résolution dynamique et étanche du groupe actif SaaS dans Cantador (< 80 lignes).
+ * Résolution dynamique et étanche du groupe actif SaaS dans Cantador.
+ * Expose également `logoUrl` et `combinedLogoUrl` depuis `associations/{groupId}`.
  * Zéro fallback sur un UID Mestre ou un nom de groupe en dur ; rétrocompatibilité de casse générique.
  */
 import { doc, getDoc } from 'firebase/firestore';
@@ -10,9 +11,23 @@ export interface ActiveTenantContext {
   uid: string | null;
   groupId: string | null;
   groupName: string | null;
+  logoUrl: string | null;
+  combinedLogoUrl: string | null;
 }
 
-const groupNameCache = new Map<string, string>();
+interface CachedTenantBranding {
+  groupName: string | null;
+  logoUrl: string | null;
+  combinedLogoUrl: string | null;
+}
+
+const tenantBrandingCache = new Map<string, CachedTenantBranding>();
+
+function extractUrl(candidate: unknown): string | null {
+  if (typeof candidate !== 'string') return null;
+  const trimmed = candidate.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
 
 export function buildGroupCandidates(groupId?: string | null): string[] {
   const trimmed = String(groupId || '').trim();
@@ -46,27 +61,49 @@ export async function resolveActiveTenantContext(explicitGroupId?: string | null
   }
 
   let groupName: string | null = null;
+  let logoUrl: string | null = null;
+  let combinedLogoUrl: string | null = null;
+
   if (groupId) {
     const cacheKey = groupId.toLowerCase();
-    if (groupNameCache.has(cacheKey)) {
-      groupName = groupNameCache.get(cacheKey) || null;
+    const cached = tenantBrandingCache.get(cacheKey);
+    if (cached) {
+      groupName = cached.groupName;
+      logoUrl = cached.logoUrl;
+      combinedLogoUrl = cached.combinedLogoUrl;
     } else {
       for (const candidate of buildGroupCandidates(groupId)) {
         try {
           const assocSnap = await getDoc(doc(db, 'associations', candidate));
-          if (assocSnap.exists()) {
-            const data = assocSnap.data() || {};
-            const resolvedName = String(data.nom || data.name || '').trim();
-            if (resolvedName) {
-              groupName = resolvedName;
-              groupNameCache.set(cacheKey, resolvedName);
-              break;
-            }
+          if (!assocSnap.exists()) continue;
+          const data = assocSnap.data() || {};
+          const branding = (data.branding && typeof data.branding === 'object') ? data.branding : {};
+          const resolvedName = String(data.nom || data.name || '').trim() || null;
+          const resolvedLogo =
+            extractUrl(branding.logoUrl) ||
+            extractUrl(data.logoUrl) ||
+            extractUrl(data.logo) ||
+            null;
+          const resolvedCombined =
+            extractUrl(branding.combinedLogoUrl) ||
+            extractUrl(data.combinedLogoUrl) ||
+            null;
+
+          if (resolvedName || resolvedLogo || resolvedCombined) {
+            groupName = resolvedName;
+            logoUrl = resolvedLogo;
+            combinedLogoUrl = resolvedCombined;
+            tenantBrandingCache.set(cacheKey, {
+              groupName: resolvedName,
+              logoUrl: resolvedLogo,
+              combinedLogoUrl: resolvedCombined,
+            });
+            break;
           }
         } catch {}
       }
     }
   }
 
-  return { uid, groupId, groupName };
+  return { uid, groupId, groupName, logoUrl, combinedLogoUrl };
 }

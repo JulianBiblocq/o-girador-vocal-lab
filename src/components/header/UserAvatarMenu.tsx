@@ -14,10 +14,16 @@ interface UserAvatarMenuProps {
 }
 
 export const UserAvatarMenu: React.FC<UserAvatarMenuProps> = ({ isInstalled = false, onInstall }) => {
-  const { currentUser, groupId, isLoading, loginWithGoogle, logout } = useOrganizadorAuth();
+  const { currentUser, photoURL, groupId, isLoading, loginWithGoogle, logout } = useOrganizadorAuth();
   const { t, locale } = useLanguage();
   const [isOpen, setIsOpen] = useState(false);
+  const [avatarError, setAvatarError] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const avatarSrc = photoURL || currentUser?.photoURL || null;
+
+  useEffect(() => {
+    setAvatarError(false);
+  }, [avatarSrc]);
 
   useEffect(() => {
     const onClickOutside = (e: MouseEvent) => {
@@ -52,8 +58,14 @@ export const UserAvatarMenu: React.FC<UserAvatarMenuProps> = ({ isInstalled = fa
         title={currentUser ? displayName : (t('authLogin') || 'Connexion')}
         className="w-8 h-8 rounded-full overflow-hidden border border-[var(--cordel-border-sub)] shadow-sm cursor-pointer flex items-center justify-center bg-[var(--cordel-subcard-bg)] hover:opacity-90 transition-opacity shrink-0"
       >
-        {currentUser?.photoURL ? (
-          <img src={currentUser.photoURL} alt="" className="w-full h-full object-cover" />
+        {avatarSrc && !avatarError ? (
+          <img
+            src={avatarSrc}
+            alt=""
+            referrerPolicy="no-referrer"
+            onError={() => setAvatarError(true)}
+            className="w-full h-full object-cover"
+          />
         ) : currentUser ? (
           <span className="font-bold text-xs text-theme-ink font-mono">{initial}</span>
         ) : (
