@@ -112,6 +112,7 @@ export class MetronomeEngine {
         measuresCount: this.measuresCount, startTime: start + t1BeatIdx * this.beatDurationSec,
         totalDurationSec: this.measuresCount * this.beatsPerMeasure * this.beatDurationSec,
         hasAnacrusis: config.hasAnacrusis, pitchShiftSemitones: config.pitchShiftSemitones,
+        referencePitchHz: config.referencePitchHz,
         profile: config.harmonyConfig.profile, volume: config.harmonyConfig.volume, muteBass: config.harmonyConfig.muteBass,
       });
     }

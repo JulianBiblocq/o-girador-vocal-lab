@@ -50,10 +50,12 @@ export interface ExportedPatternData {
 export interface ToadaPackExport {
   schemaVersion: '2.0';
   sequenciadorExportMode: SequenciadorExportMode; ignoreMelodyPitch: boolean;
+  referencePitchHz: number; recordedAtPitchHz: number;
   sungKey: string; troupeKey: string; transpositionSemitones: number;
   project: {
     id: string; title: string; bpm: number; timeSignature: string; createdAt: string;
     sequenciadorExportMode: SequenciadorExportMode; ignoreMelodyPitch: boolean;
+    referencePitchHz: number; recordedAtPitchHz: number;
     sungKey: string; troupeKey: string; transpositionSemitones: number; toadaMeta?: Partial<ToadaDocument>;
   };
   arrangementSlots: ToadaArrangementSlot[]; patterns: ExportedPatternData[];
@@ -71,6 +73,7 @@ export function buildToadaPack(project: ToadaProject, currentPack?: VocalPackExp
   const shiftSt = dualScale.transpositionSemitones;
   const renderMode = resolveVoiceTuningRenderMode(project);
   const referencePitchHz = sanitizePitchHz(project.referencePitchHz ?? project.toadaMeta?.referencePitchHz);
+  const recordedAtPitchHz = sanitizePitchHz(project.recordedAtPitchHz ?? referencePitchHz);
 
   const patterns: ExportedPatternData[] = project.patterns.map((p) => {
     const isReady = isPatternReadyForSequenciador(p);
@@ -146,10 +149,12 @@ export function buildToadaPack(project: ToadaProject, currentPack?: VocalPackExp
 
   return {
     schemaVersion: '2.0', sequenciadorExportMode, ignoreMelodyPitch,
+    referencePitchHz, recordedAtPitchHz,
     sungKey: dualScale.sungScaleLabel, troupeKey: dualScale.troupeScaleLabel, transpositionSemitones: shiftSt,
     project: {
       id: project.id, title: project.title, bpm: projectBpm, timeSignature: project.timeSignature, createdAt: new Date().toISOString(),
-      sequenciadorExportMode, ignoreMelodyPitch, sungKey: dualScale.sungScaleLabel, troupeKey: dualScale.troupeScaleLabel, transpositionSemitones: shiftSt, toadaMeta: project.toadaMeta,
+      sequenciadorExportMode, ignoreMelodyPitch, referencePitchHz, recordedAtPitchHz,
+      sungKey: dualScale.sungScaleLabel, troupeKey: dualScale.troupeScaleLabel, transpositionSemitones: shiftSt, toadaMeta: project.toadaMeta,
     },
     arrangementSlots: project.slots, patterns, harmonyConfig: project.harmonyConfig, globalHarmonyGrid: project.globalHarmonyGrid, currentPatternPack: currentPack ?? null,
   };

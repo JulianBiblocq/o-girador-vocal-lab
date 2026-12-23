@@ -11,6 +11,7 @@ import {
   renderPatternSinglePassPcmSync,
 } from '../../utils/patternSinglePassDsp';
 import { applyMicroEdgeFade, stretchPcmWsola } from '../../audio/wsolaTimeStretcher';
+import { sanitizePitchHz } from '../../utils/pitchHzContract';
 
 export interface ScheduledVoiceResult {
   source: AudioBufferSourceNode;
@@ -50,6 +51,38 @@ function getOrComputeLiveWsolaSegment(
   }
   liveWsolaCache.set(cacheKey, stretched);
   return stretched;
+}
+
+export interface LiveWsolaCacheKeyParams {
+  patternId: string;
+  trimStartSec: number;
+  trimEndSec: number;
+  targetBpm: number;
+  recordedBpm: number;
+  transpositionSemitones: number;
+  vocalTuningCents?: number;
+  voiceTuningRenderMode?: VoiceTuningRenderMode;
+  referencePitchHz?: number;
+  sampleLength: number;
+}
+
+/**
+ * Construit la clé de cache WSOLA en incluant le diapason actif afin d'invalider le segment
+ * dès que `referencePitchHz` change (ex. 440 -> 444 Hz).
+ */
+export function buildLiveWsolaVoiceCacheKey(params: LiveWsolaCacheKeyParams): string {
+  return [
+    params.patternId,
+    params.trimStartSec.toFixed(4),
+    params.trimEndSec.toFixed(4),
+    params.targetBpm.toFixed(2),
+    params.recordedBpm.toFixed(2),
+    Math.round(params.transpositionSemitones),
+    Math.round(params.vocalTuningCents ?? 0),
+    params.voiceTuningRenderMode ?? 'natural_synth_match',
+    sanitizePitchHz(params.referencePitchHz).toFixed(2),
+    params.sampleLength,
+  ].join('|');
 }
 
 /**
@@ -101,17 +134,18 @@ export function schedulePatternVoice(
 
   let playPcm: Float32Array;
   if (usedWsola) {
-    const cacheKey = [
-      pat.id,
-      trimStartSec.toFixed(4),
-      trimEndSec.toFixed(4),
-      targetBpm.toFixed(2),
-      recordedBpm.toFixed(2),
-      Math.round(transpositionSemitones),
-      Math.round(options.vocalTuningCents ?? 0),
-      options.voiceTuningRenderMode ?? 'natural_synth_match',
-      rawSlice.length,
-    ].join('|');
+    const cacheKey = buildLiveWsolaVoiceCacheKey({
+      patternId: pat.id,
+      trimStartSec,
+      trimEndSec,
+      targetBpm,
+      recordedBpm,
+      transpositionSemitones,
+      vocalTuningCents: options.vocalTuningCents,
+      voiceTuningRenderMode: options.voiceTuningRenderMode,
+      referencePitchHz: options.referencePitchHz,
+      sampleLength: rawSlice.length,
+    });
     playPcm = getOrComputeLiveWsolaSegment(cacheKey, rawSlice, sampleRate, timeScaleRatio);
   } else {
     playPcm = applyMicroEdgeFade(rawSlice, sampleRate, 0.005);

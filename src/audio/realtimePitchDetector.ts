@@ -44,7 +44,8 @@ function normCorrAtLag(buf: Float32Array, lag: number): number {
 export function detectRealtimePitch(
   buffer: Float32Array,
   sampleRate: number,
-  minRms = 0.015
+  minRms = 0.015,
+  referencePitchHz?: number
 ): PitchDetectionResult {
   const size = buffer.length;
   let sumSq = 0, zeroCrossings = 0;
@@ -103,6 +104,6 @@ export function detectRealtimePitch(
   }
 
   const freq = sampleRate / refinedPeriod;
-  const pitchMidi = frequencyToMidiFloat(freq);
+  const pitchMidi = frequencyToMidiFloat(freq, referencePitchHz);
   return { pitchMidi, freq, rms, clarity: maxCorrelation, zcr };
 }

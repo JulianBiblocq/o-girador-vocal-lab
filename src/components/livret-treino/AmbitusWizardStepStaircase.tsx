@@ -20,13 +20,14 @@ interface AmbitusWizardStepStaircaseProps {
   samples: ValidationSample[];
   setSamples: (s: ValidationSample[]) => void;
   setFeedback: (f: { text: string; isGood: boolean } | null) => void;
+  referencePitchHz?: number;
   onCompleteStaircase: (recorded: ValidationSample[]) => Promise<void>;
   t: (k: any, p?: any) => string;
 }
 
 export const AmbitusWizardStepStaircase: React.FC<AmbitusWizardStepStaircaseProps> = ({
   lowestMidi, highestMidi, engine, isTesting, setIsTesting,
-  samples, setSamples, setFeedback, onCompleteStaircase, t,
+  samples, setSamples, setFeedback, referencePitchHz, onCompleteStaircase, t,
 }) => {
   const { selectedDeviceId } = useAudioHardware();
   const plan = useMemo(() => buildAmbitusStaircase(lowestMidi, highestMidi, 5), [lowestMidi, highestMidi]);
@@ -40,7 +41,7 @@ export const AmbitusWizardStepStaircase: React.FC<AmbitusWizardStepStaircaseProp
     setIsTesting(true);
     for (let i = 0; i < plan.steps.length; i++) {
       setActiveStepIdx(i);
-      await engine.playReferenceNote(plan.steps[i].midi, 0.6, 0.45);
+      await engine.playReferenceNote(plan.steps[i].midi, 0.6, 0.45, referencePitchHz);
       await new Promise((r) => setTimeout(r, 650));
     }
     setActiveStepIdx(null);
@@ -66,12 +67,12 @@ export const AmbitusWizardStepStaircase: React.FC<AmbitusWizardStepStaircaseProp
           setVerifiedSteps([...vSteps]);
         }
       }
-    }, plan.steps.length * 1.8, selectedDeviceId);
+    }, plan.steps.length * 1.8, selectedDeviceId, referencePitchHz);
 
     for (let i = 0; i < plan.steps.length; i++) {
       currentIdx = i;
       setActiveStepIdx(i);
-      await engine.startContinuousTone(plan.steps[i].midi, 0.28);
+      await engine.startContinuousTone(plan.steps[i].midi, 0.28, referencePitchHz);
       await new Promise((r) => setTimeout(r, 1800));
     }
 

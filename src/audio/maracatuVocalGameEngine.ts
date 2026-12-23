@@ -79,8 +79,8 @@ export class MaracatuVocalGameEngine {
         const dt = Math.max(0, Math.min(0.08, elapsedSing - lastElapsed));
         lastElapsed = elapsedSing;
         this.analyser.getFloatTimeDomainData(timeBuf); this.analyser.getFloatFrequencyData(freqBuf);
-        const det = detectRealtimePitch(timeBuf, ctx.sampleRate);
-        const rawMidi = det.freq > 0 ? 69 + 12 * Math.log2(det.freq / referencePitchHz) : 0;
+        const det = detectRealtimePitch(timeBuf, ctx.sampleRate, undefined, referencePitchHz);
+        const rawMidi = det.pitchMidi;
         const foldedMidi = rawMidi > 0 ? foldStudentPitchToTargetOctave(rawMidi, targetMidi) : 0;
         const centsDelta = foldedMidi > 0 ? (foldedMidi - targetMidi) * 100 : 0;
         const jitterCents = prevMidi > 0 && foldedMidi > 0 ? Math.min(120, Math.abs(foldedMidi - prevMidi) * 100) : 12;

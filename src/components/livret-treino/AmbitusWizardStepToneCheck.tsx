@@ -17,12 +17,13 @@ interface AmbitusWizardStepToneCheckProps {
   onSetCurrentMidi: (fn: (prev: number) => number) => void; engine: AmbitusAudioEngine;
   isTesting: boolean; setIsTesting: (v: boolean) => void; samples: ValidationSample[];
   setSamples: (s: ValidationSample[]) => void; setFeedback: (f: { text: string; isGood: boolean } | null) => void;
+  referencePitchHz?: number;
   onValidateAndNext: () => void; t: (k: any, p?: any) => string;
 }
 
 export const AmbitusWizardStepToneCheck: React.FC<AmbitusWizardStepToneCheckProps> = ({
   stage, currentMidi, medianMidi, onSetCurrentMidi, engine, isTesting, setIsTesting,
-  samples, setSamples, setFeedback, onValidateAndNext, t,
+  samples, setSamples, setFeedback, referencePitchHz, onValidateAndNext, t,
 }) => {
   const { selectedDeviceId } = useAudioHardware();
   const [phase, setPhase] = useState<'idle' | 'listen' | 'sing'>('idle');
@@ -39,13 +40,13 @@ export const AmbitusWizardStepToneCheck: React.FC<AmbitusWizardStepToneCheckProp
     let active = true;
     engine.startListening((tick) => {
       if (active && phaseRef.current === 'idle') setLivePitchMidi(tick.pitchMidi);
-    }, 300, selectedDeviceId).catch(() => {});
+    }, 300, selectedDeviceId, referencePitchHz).catch(() => {});
     return () => { active = false; if (phaseRef.current === 'idle') engine.stopListening(true); };
-  }, [engine, isTesting, selectedDeviceId]);
+  }, [engine, isTesting, selectedDeviceId, referencePitchHz]);
 
   const handleListenFree = async () => {
     if (isTesting) return;
-    await engine.playReferenceNote(currentMidi, 1.6, 0.45);
+    await engine.playReferenceNote(currentMidi, 1.6, 0.45, referencePitchHz);
   };
 
   const handleRunGuidedTest = async () => {
@@ -66,9 +67,9 @@ export const AmbitusWizardStepToneCheck: React.FC<AmbitusWizardStepToneCheckProp
           setSamples(liveSamplesRef.current);
         }
       }
-    }, 3.8, selectedDeviceId);
+    }, 3.8, selectedDeviceId, referencePitchHz);
 
-    await engine.startContinuousTone(currentMidi, 0.42);
+    await engine.startContinuousTone(currentMidi, 0.42, referencePitchHz);
     setTimeout(() => { setPhase('sing'); engine.setContinuousToneGain(0.18); }, 1200);
 
     setTimeout(() => {

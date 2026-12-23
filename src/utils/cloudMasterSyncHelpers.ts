@@ -17,6 +17,9 @@ import { LEGACY_DEFAULT_TOADA_ID } from './toadaPackIdResolver';
 import { normalizeSongTitle } from './varalSongFilter';
 import { isEmptySequenciadorPreset } from './sequenciadorPresetStateDetector';
 import { isPatternSectionTempoDivergent } from './slotEffectiveBpmResolver';
+import { applySnapshotPitchHzToProject, toValidPitchHz } from './cloudMasterPitchSyncHelper';
+
+export { toValidPitchHz };
 
 export interface CloudMasterSnapshot {
   officialBpm?: number;
@@ -24,6 +27,7 @@ export interface CloudMasterSnapshot {
   troupeKey?: string;
   sungKey?: string;
   transpositionSemitones?: number;
+  referencePitchHz?: number;
   lienSequenceurId?: string;
   toadaDocId?: string;
   source: 'preset' | 'document' | 'toada_pack';
@@ -80,6 +84,11 @@ export function extractMasterMetadataFromPresetDoc(
     meta.packTranspositionSemitones ??
     parsed?.vocalTransposeSteps
   );
+  const referencePitchHz = toValidPitchHz(
+    rawDoc.referencePitchHz ??
+    meta.referencePitchHz ??
+    parsed?.referencePitchHz
+  );
 
   return {
     officialBpm,
@@ -87,6 +96,7 @@ export function extractMasterMetadataFromPresetDoc(
     troupeKey,
     sungKey,
     transpositionSemitones,
+    referencePitchHz,
     lienSequenceurId: presetId,
     toadaDocId,
     source: 'preset',
@@ -217,6 +227,12 @@ export function applyCloudMasterSnapshotToProject(
       );
       changed = true;
     }
+  }
+
+  const pitchResult = applySnapshotPitchHzToProject(nextProj, snapshot.referencePitchHz, snapshot.isEmptyShell);
+  if (pitchResult.changed) {
+    nextProj = pitchResult.updatedProject;
+    changed = true;
   }
 
   return { updatedProject: nextProj, changed };

@@ -11,6 +11,7 @@ import {
   applyCloudMasterSnapshotToProject,
   doesToadaPackMatchProject,
   extractMasterMetadataFromPresetDoc,
+  toValidPitchHz,
   type CloudMasterSnapshot,
 } from '../utils/cloudMasterSyncHelpers';
 import { isLegacyDefaultToadaId, resolveCanonicalToadaPackId } from '../utils/toadaPackIdResolver';
@@ -64,7 +65,8 @@ async function fetchDocumentMasterSnapshot(docId: string): Promise<CloudMasterSn
       : undefined;
     const rawSt = Number(data.transpositionSemitones);
     const transpositionSemitones = Number.isFinite(rawSt) ? rawSt : undefined;
-    if (!officialBpm && !troupeKey && transpositionSemitones === undefined && !linkedPreset) {
+    const referencePitchHz = toValidPitchHz(data.referencePitchHz);
+    if (!officialBpm && !troupeKey && transpositionSemitones === undefined && referencePitchHz === undefined && !linkedPreset) {
       return null;
     }
     return {
@@ -72,6 +74,7 @@ async function fetchDocumentMasterSnapshot(docId: string): Promise<CloudMasterSn
       troupeKey,
       sungKey,
       transpositionSemitones,
+      referencePitchHz,
       lienSequenceurId: linkedPreset || undefined,
       toadaDocId: cleanDocId,
       source: 'document',
@@ -98,11 +101,18 @@ async function fetchPackFallbackSnapshot(project: ToadaProject): Promise<CloudMa
       : (typeof data.toadaMeta?.tonaliteDefaut === 'string' ? data.toadaMeta.tonaliteDefaut.trim() : undefined);
     const rawSt = Number(data.transpositionSemitones ?? data.metadata?.transpositionSemitones);
     const transpositionSemitones = Number.isFinite(rawSt) ? rawSt : undefined;
+    const referencePitchHz = toValidPitchHz(
+      data.referencePitchHz ??
+      data.metadata?.referencePitchHz ??
+      data.project?.referencePitchHz ??
+      data.toadaMeta?.referencePitchHz
+    );
     const linked = typeof data.toadaMeta?.lienSequenceurId === 'string' ? data.toadaMeta.lienSequenceurId.trim() : undefined;
     return {
       officialBpm,
       troupeKey,
       transpositionSemitones,
+      referencePitchHz,
       lienSequenceurId: linked || undefined,
       source: 'toada_pack',
     };

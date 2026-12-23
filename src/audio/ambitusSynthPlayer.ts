@@ -16,10 +16,11 @@ export interface SustainedSynthController {
 export async function playSustainedReferenceMidi(
   midi: number,
   durationSec: number,
-  gainLevel = 0.45
+  gainLevel = 0.45,
+  referencePitchHz?: number
 ): Promise<SustainedSynthController> {
   const ctx = await getSharedAudioContext();
-  const freq = midiToFrequency(midi);
+  const freq = midiToFrequency(midi, referencePitchHz);
   const now = ctx.currentTime;
 
   const osc1 = ctx.createOscillator();
@@ -86,7 +87,7 @@ export async function playSustainedReferenceMidi(
   };
 
   const updatePitch = (newMidi: number) => {
-    const newFreq = midiToFrequency(newMidi);
+    const newFreq = midiToFrequency(newMidi, referencePitchHz);
     const updateNow = ctx.currentTime;
     osc1.frequency.setValueAtTime(newFreq, updateNow);
     osc2.frequency.setValueAtTime(newFreq * 2, updateNow);

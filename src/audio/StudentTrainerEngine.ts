@@ -15,6 +15,7 @@ import { analyzeVocalProjectionFrame, computeSessionProjectionSummary, type Roda
 import { sharedTonicDrone } from './tonicDroneSynth';
 import { scheduleComparativePlaybackNodes, type ComparativePlaybackMode } from './studentComparativePlayer';
 import { midiToNoteName } from '../utils/noteUtils';
+import { sanitizePitchHz } from '../utils/pitchHzContract';
 import type { VocalPatternItem } from '../types/toadaProject.types';
 import type { HarmonyConfig } from '../types/harmony.types';
 import type { PitchCurvePoint } from '../types/vocalPack.types';
@@ -54,7 +55,7 @@ export class StudentTrainerEngine {
     const firstActiveStep = allTargetSteps.find((s) => s.active && (s.midiNumber ?? 0) > 0 && s.note !== '───');
     const precountRefNote = firstActiveStep?.midiNumber ? midiToNoteName(firstActiveStep.midiNumber + shiftSt) : (config.pattern.referencePitch || 'C4');
     scheduleReferencePitch(this.ctx, startTime, precountRefNote, config.guideMode === 'drone_click' ? Math.min(0.65, measureDur * 0.5) : measureDur * 0.85, this.activeNodes, config.referencePitchHz);
-    if (config.guideMode === 'drone_click') await sharedTonicDrone.start(config.troupeTonicRoot || 'C', config.referencePitchHz ?? 440, 0.15);
+    if (config.guideMode === 'drone_click') await sharedTonicDrone.start(config.troupeTonicRoot || 'C', sanitizePitchHz(config.referencePitchHz), 0.15);
     if (hasCue && config.cuePattern) this.cueHandle = scheduleCuePatternAudio(this.ctx, config.cuePattern, startTime, config.beatsPerMeasure, beatDur, config.bpm);
     const shouldPlayMestreVoice = config.guideMode === 'accompanied' || ((config.guideMode === 'autonomous' || config.guideMode === 'drone_click') && config.studentRole !== 'all' && config.studentRole !== config.pattern.role);
     if (shouldPlayMestreVoice) {
@@ -75,6 +76,7 @@ export class StudentTrainerEngine {
       this.harmonyEngine.schedule(this.ctx, this.ctx.destination, {
         grid: config.pattern.harmonyGrid, bpm: config.bpm, beatsPerMeasure: config.beatsPerMeasure, measuresCount: config.measuresCount,
         startTime: singStartTime, totalDurationSec: singingSec, hasAnacrusis: hasAnac, pitchShiftSemitones: shiftSt,
+        referencePitchHz: config.referencePitchHz,
         profile: config.harmonyConfig.profile, volume: config.harmonyConfig.volume, muteBass: config.harmonyConfig.muteBass,
       });
     }
@@ -90,7 +92,7 @@ export class StudentTrainerEngine {
         let livePt: PitchCurvePoint | undefined, liveProj: RodaProjectionFrameResult | undefined;
         if (this.liveAnalyser) {
           this.liveAnalyser.getFloatTimeDomainData(timeBuf); this.liveAnalyser.getFloatFrequencyData(freqBuf);
-          const { pitchMidi, rms, clarity, zcr } = detectRealtimePitch(timeBuf, this.ctx.sampleRate);
+          const { pitchMidi, rms, clarity, zcr } = detectRealtimePitch(timeBuf, this.ctx.sampleRate, undefined, config.referencePitchHz);
           const tgtMidi = allTargetSteps[stepIdx]?.midiNumber ? allTargetSteps[stepIdx].midiNumber! + shiftSt : 0;
           livePt = tracker.update(elapsed, pitchMidi, rms, clarity ?? 0.85, zcr ?? 0.08, tgtMidi);
           const trk = livePt?.midiFloat ?? 0, jitterCents = prevMidi > 0 && trk > 0 ? Math.min(120, Math.abs(trk - prevMidi) * 100) : 12;

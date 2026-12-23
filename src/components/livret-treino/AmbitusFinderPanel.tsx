@@ -13,13 +13,18 @@ import { AmbitusWizardStepStaircase } from './AmbitusWizardStepStaircase';
 import { AmbitusSummaryCard } from './AmbitusSummaryCard';
 import { midiToNoteName, midiToFrequency } from '../../utils/noteUtils';
 import { useToadaProject } from '../../context/ToadaProjectContext';
+import { useOrganizadorAuth } from '../../hooks/useOrganizadorAuth';
+import { useTroupeDiapason } from '../../hooks/useTroupeDiapason';
+import { sanitizePitchHz } from '../../utils/pitchHzContract';
 import { Play, Check } from 'lucide-react';
 
 export const AmbitusFinderPanel: React.FC = () => {
   const { t } = useLanguage();
   const { project } = useToadaProject();
-  const refPitchHz = project.referencePitchHz ?? project.toadaMeta?.referencePitchHz;
-  const j = useAmbitusJourney(t);
+  const { groupId } = useOrganizadorAuth();
+  const { troupeReferencePitchHz } = useTroupeDiapason(project.toadaMeta?.groupId || groupId);
+  const refPitchHz = sanitizePitchHz(project.referencePitchHz ?? project.toadaMeta?.referencePitchHz ?? troupeReferencePitchHz);
+  const j = useAmbitusJourney(t, refPitchHz);
 
   const handleSelectStage = (next: AmbitusStage) => {
     if (j.isTesting) { j.engine.stopListening(); j.setIsTesting(false); }
@@ -101,6 +106,7 @@ export const AmbitusFinderPanel: React.FC = () => {
             stage={j.stage} currentMidi={j.currentMidi} medianMidi={j.medianMidi} onSetCurrentMidi={j.setCurrentMidi}
             engine={j.engine} isTesting={j.isTesting} setIsTesting={j.setIsTesting}
             samples={j.samples} setSamples={j.setSamples} setFeedback={j.setFeedback}
+            referencePitchHz={refPitchHz}
             onValidateAndNext={() => {
               j.setSamples([]);
               if (j.stage === 'low_test') {
@@ -123,6 +129,7 @@ export const AmbitusFinderPanel: React.FC = () => {
             lowestMidi={j.lowestMidi} highestMidi={j.highestMidi} engine={j.engine}
             isTesting={j.isTesting} setIsTesting={j.setIsTesting}
             samples={j.samples} setSamples={j.setSamples} setFeedback={j.setFeedback}
+            referencePitchHz={refPitchHz}
             onCompleteStaircase={j.onCompleteStaircase} t={t}
           />
         )}

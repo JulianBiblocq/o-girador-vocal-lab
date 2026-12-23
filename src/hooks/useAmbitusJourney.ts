@@ -14,7 +14,7 @@ import { createVocalProfilePayload, loadVocalProfile } from '../utils/ambitusSto
 import { syncVocalProfileToOrganizador } from '../services/vocalProfileSyncService';
 import type { AmbitusStage } from '../components/livret-treino/AmbitusStageBar';
 
-export function useAmbitusJourney(t: (k: any, p?: any) => string) {
+export function useAmbitusJourney(t: (k: any, p?: any) => string, referencePitchHz?: number) {
   const { selectedDeviceId } = useAudioHardware();
   const engine = useMemo(() => new AmbitusAudioEngine(), []);
   const saved = useMemo(() => loadVocalProfile(), []);
@@ -60,12 +60,12 @@ export function useAmbitusJourney(t: (k: any, p?: any) => string) {
     for (const c of [3, 2, 1]) {
       if (abortRef.current) return;
       setSweepCountdown(c);
-      engine.playReferenceNote(60, 0.12, 0.22).catch(() => { });
+      engine.playReferenceNote(60, 0.12, 0.22, referencePitchHz).catch(() => { });
       await new Promise((r) => { timerRef.current = window.setTimeout(r, 650); });
     }
     if (abortRef.current) return;
     setSweepCountdown(0);
-    engine.playReferenceNote(67, 0.14, 0.28).catch(() => { });
+    engine.playReferenceNote(67, 0.14, 0.28, referencePitchHz).catch(() => { });
     await new Promise((r) => { timerRef.current = window.setTimeout(r, 250); });
     if (abortRef.current) return;
 
@@ -81,7 +81,7 @@ export function useAmbitusJourney(t: (k: any, p?: any) => string) {
         setSweepLiveMidi(tick.pitchMidi);
         if (tick.pitchMidi > 0) setSamples([...liveArr]);
       }
-    }, sweepDur, selectedDeviceId);
+    }, sweepDur, selectedDeviceId, referencePitchHz);
 
     timerRef.current = window.setTimeout(async () => {
       const recorded = await stopFn();
@@ -92,7 +92,7 @@ export function useAmbitusJourney(t: (k: any, p?: any) => string) {
       setCompletedStages((prev) => (prev.includes('sweep') ? prev : [...prev, 'sweep']));
       setFeedback({ text: `${t('ambitusSweepDonePrompt', { low: midiToNoteName(res.candidateLowMidi), high: midiToNoteName(res.candidateHighMidi) })} • ${midiToNoteName(res.candidateMedianMidi)}`, isGood: true });
     }, sweepDur * 1000 + 100);
-  }, [isTesting, engine, selectedDeviceId, t]);
+  }, [isTesting, engine, selectedDeviceId, referencePitchHz, t]);
 
   const onCompleteStaircase = useCallback(async (recorded: ValidationSample[]) => {
     setCompletedStages((p) => (p.includes('staircase') ? p : [...p, 'staircase']));

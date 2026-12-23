@@ -24,9 +24,9 @@ export class AmbitusAudioEngine {
   private rafId: number | null = null;
   private isTesting = false;
 
-  async playReferenceNote(targetMidi: number, durationSec = 1.8, gainLevel = 0.45): Promise<void> {
+  async playReferenceNote(targetMidi: number, durationSec = 1.8, gainLevel = 0.45, referencePitchHz?: number): Promise<void> {
     this.stopReferenceNote();
-    this.synthCtrl = await playSustainedReferenceMidi(targetMidi, durationSec, gainLevel);
+    this.synthCtrl = await playSustainedReferenceMidi(targetMidi, durationSec, gainLevel, referencePitchHz);
   }
 
   stopReferenceNote(): void {
@@ -36,9 +36,9 @@ export class AmbitusAudioEngine {
     }
   }
 
-  async startContinuousTone(targetMidi: number, volume = 0.22): Promise<void> {
+  async startContinuousTone(targetMidi: number, volume = 0.22, referencePitchHz?: number): Promise<void> {
     this.stopContinuousTone();
-    this.synthCtrl = await playSustainedReferenceMidi(targetMidi, 120, volume);
+    this.synthCtrl = await playSustainedReferenceMidi(targetMidi, 120, volume, referencePitchHz);
   }
 
   updateContinuousTonePitch(newMidi: number): void {
@@ -60,7 +60,8 @@ export class AmbitusAudioEngine {
   async startListening(
     onTick: (tick: AmbitusLiveTick) => void,
     targetDurationSec = 2.0,
-    deviceId?: string
+    deviceId?: string,
+    referencePitchHz?: number
   ): Promise<() => Promise<ValidationSample[]>> {
     const ctx = await getSharedAudioContext();
     this.stopListening(false);
@@ -82,7 +83,7 @@ export class AmbitusAudioEngine {
     const loop = () => {
       if (!this.isTesting || !this.analyser) return;
       this.analyser.getFloatTimeDomainData(buffer);
-      const { pitchMidi, rms } = detectRealtimePitch(buffer, ctx.sampleRate);
+      const { pitchMidi, rms } = detectRealtimePitch(buffer, ctx.sampleRate, undefined, referencePitchHz);
       const elapsedSec = (performance.now() - startTime) / 1000;
       if (pitchMidi > 0) samples.push({ timeSec: elapsedSec, pitchMidi, rms });
       const progressRatio = Math.min(1, elapsedSec / targetDurationSec);

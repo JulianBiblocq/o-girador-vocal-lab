@@ -40,6 +40,7 @@ export function buildLightweightToadaScorePack(
   const bpm = Number(project.bpm || project.toadaMeta?.bpmDefaut || DEFAULT_TOADA_BPM);
   const signature = project.timeSignature || '4/4';
   const referencePitchHz = sanitizePitchHz(project.referencePitchHz ?? project.toadaMeta?.referencePitchHz);
+  const recordedAtPitchHz = sanitizePitchHz(project.recordedAtPitchHz ?? referencePitchHz);
   const dual = resolveProjectDualScale(project, 'fr');
   const shiftSt = dual.transpositionSemitones;
   const harmonyGrid = project.globalHarmonyGrid || (project as any).harmonyGrid || project.toadaMeta?.harmonyGrid || project.patterns[0]?.harmonyGrid || null;
@@ -95,7 +96,7 @@ export function buildLightweightToadaScorePack(
     ...(cleanOwnerId ? { ownerId: cleanOwnerId } : {}),
     title: project.title,
     status: 'valide', cantadorValidated: true, isLightScorePack: true,
-    grammarVersion: VOCAL_GRAMMAR_VERSION, bpm, signature, timeSignature: signature, referencePitchHz,
+    grammarVersion: VOCAL_GRAMMAR_VERSION, bpm, signature, timeSignature: signature, referencePitchHz, recordedAtPitchHz,
     sungKey: dual.sungScaleLabel, troupeKey: dual.troupeScaleLabel,
     sungScaleRoot: dual.sungScaleRoot, sungScaleMode: dual.sungScaleMode,
     troupeScaleRoot: dual.troupeScaleRoot, transpositionSemitones: shiftSt,
@@ -137,6 +138,7 @@ export function mergeLightweightPackWithExisting(
       hasTailBeat: np.hasTailBeat || Boolean(match.hasTailBeat),
       vocalSyllableAnchors: np.vocalSyllableAnchors?.length ? np.vocalSyllableAnchors : match.vocalSyllableAnchors,
       packTranspositionSemitones: match.packTranspositionSemitones ?? np.packTranspositionSemitones,
+      recordedAtPitchHz: match.recordedAtPitchHz ?? np.recordedAtPitchHz,
       sampleRate: match.sampleRate ?? np.sampleRate,
       isReady: Boolean(np.audioUrl || match.audioUrl || match.isReady),
     });
@@ -152,12 +154,19 @@ export function mergeLightweightPackWithExisting(
     : nextPack.transpositionSemitones;
   const preservedGroupId = String(existingPack.groupId || nextPack.groupId || '').trim();
   const preservedOwnerId = String(existingPack.ownerId || nextPack.ownerId || '').trim();
+  const preservedRecordedPitchHz = sanitizePitchHz(
+    existingPack.recordedAtPitchHz ??
+    existingPack.project?.recordedAtPitchHz ??
+    existingPack.metadata?.recordedAtPitchHz ??
+    nextPack.recordedAtPitchHz
+  );
 
   return stripUndefinedFirestoreDeep({
     ...nextPack,
     ...(preservedGroupId ? { groupId: preservedGroupId } : {}),
     ...(preservedOwnerId ? { ownerId: preservedOwnerId } : {}),
     bpm: masterBpm,
+    recordedAtPitchHz: preservedRecordedPitchHz,
     troupeKey: masterTroupeKey,
     troupeScaleRoot: masterTroupeRoot,
     transpositionSemitones: masterSt,
