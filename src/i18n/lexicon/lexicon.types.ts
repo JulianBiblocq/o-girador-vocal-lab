@@ -9,9 +9,12 @@ export interface LexiconItem {
   id: string;
   category: LexiconCategory;
   br: string;
+  aliases?: string[];
   fr: string;
+  pt: string;
   phonetique?: string;
   conseilDiction?: string;
+  conseilDictionPt?: string;
   soundCardId?: SoundCardId;
   quizQuestion?: string;
   quizOptions?: string[];

@@ -6,7 +6,7 @@ import React, { useState, useMemo, useCallback } from 'react';
 import { useToadaProject } from '../../context/ToadaProjectContext';
 import { useLanguage } from '../../i18n/LanguageContext';
 import type { ToadaLexiconEntry } from '../../types/toadaLexicon.types';
-import { ORGANIZADOR_VOCAL_LEXICON } from '../../i18n/lexicon';
+import { ORGANIZADOR_VOCAL_LEXICON, searchLexiconByTerm } from '../../i18n/lexicon';
 import { detectToadaLexicon } from '../../utils/toadaLexiconDetector';
 import { generateQuizFromLexicon } from '../../utils/toadaQuizGenerator';
 import { ToadaLexiconItemRow } from './ToadaLexiconItemRow';
@@ -20,12 +20,25 @@ interface Props {
 
 export const ToadaLexiconModal: React.FC<Props> = ({ isOpen, onClose, isReadOnly }) => {
   const { project, updateToadaMeta } = useToadaProject();
-  const { t } = useLanguage();
+  const { t, locale } = useLanguage();
+  const isPtBr = locale === 'br';
   const [activeTab, setActiveTab] = useState<'toada' | 'catalog'>('toada');
   const [newTerm, setNewTerm] = useState('');
   const [newTrad, setNewTrad] = useState('');
 
-  const toadaEntries = useMemo(() => project.toadaMeta?.notesLexique || [], [project.toadaMeta]);
+  const toadaEntries = useMemo(() => {
+    const rawEntries = project.toadaMeta?.notesLexique || [];
+    return rawEntries.map((entry) => {
+      if (entry.explicationPt && entry.conseilDictionPt) return entry;
+      const ref = searchLexiconByTerm(entry.mot);
+      if (!ref) return entry;
+      return {
+        ...entry,
+        explicationPt: entry.explicationPt || ref.pt,
+        conseilDictionPt: entry.conseilDictionPt || ref.conseilDictionPt,
+      };
+    });
+  }, [project.toadaMeta]);
 
   const handleAutoDetect = useCallback(() => {
     const detected = detectToadaLexicon(project);
@@ -116,7 +129,21 @@ export const ToadaLexiconModal: React.FC<Props> = ({ isOpen, onClose, isReadOnly
             )
           ) : (
             ORGANIZADOR_VOCAL_LEXICON.map((l) => (
-              <ToadaLexiconItemRow key={l.id} entry={{ mot: l.br, traductionFr: l.fr, explication: l.fr, phonetique: l.phonetique, conseilDiction: l.conseilDiction, soundCardId: l.soundCardId, categorie: l.category }} isReadOnly />
+              <ToadaLexiconItemRow
+                key={l.id}
+                entry={{
+                  mot: l.br,
+                  traductionFr: l.fr,
+                  explication: isPtBr ? l.pt : l.fr,
+                  explicationPt: l.pt,
+                  phonetique: l.phonetique,
+                  conseilDiction: l.conseilDiction,
+                  conseilDictionPt: l.conseilDictionPt,
+                  soundCardId: l.soundCardId,
+                  categorie: l.category,
+                }}
+                isReadOnly
+              />
             ))
           )}
         </div>

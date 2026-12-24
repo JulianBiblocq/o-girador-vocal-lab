@@ -31,8 +31,10 @@ export function normalizeLexiconList(raw: any): ToadaLexiconEntry[] {
           mot: mot || 'Vocabulaire',
           explication: explication || traductionFr,
           traductionFr: traductionFr || explication,
+          ...(item.explicationPt ? { explicationPt: item.explicationPt } : {}),
           ...(item.phonetique ? { phonetique: item.phonetique } : {}),
           ...(item.conseilDiction ? { conseilDiction: item.conseilDiction } : {}),
+          ...(item.conseilDictionPt ? { conseilDictionPt: item.conseilDictionPt } : {}),
           ...(item.soundCardId ? { soundCardId: item.soundCardId } : {}),
           categorie: item.categorie || 'maracatu',
         };

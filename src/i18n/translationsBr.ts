@@ -90,7 +90,7 @@ export const translationsBr: VocalLabTranslations = {
   modeIsolatedVoice: 'Só Voz', modeSynthesizer: 'Só Guia MIDI', modeDuo: 'Voz + Guia MIDI',
   metronomeClick: 'Clique metrônomo', backToRecording: 'Voltar à Gravação', downloadPack: 'Pack JSON', stopPlayback: '■ PARAR A LEITURA',
   letraTitle: 'LETRA DA TOADA (Texto e Alinhamento)', alignBtn: 'Alinhar', syllableCount: 'sílabas detectadas',
-  syntaxGuide: 'Sintaxe: hífen (-) ou (--) para melisma, apóstrofo (\') ou (_) para elisão.',
+  syntaxGuide: 'Gramática v2: 0 = silêncio, _ = sustentação / melisma legato, - = divisão silábica da palavra, \' = elisão vocálica, / = ligadura de duração.',
   letraNoActiveNotes: 'Nenhuma nota ativa detectada.', letraSpaceBadge: 'Espaço', letraTiedBadge: '- Ligado',
   letraSpaceTooltip: 'Palavra terminada (espaço)', letraTiedTooltip: 'Sílaba ligada à próxima',
   letraWordsLabel: 'Palavras :', letraEmptyWords: '(vazio)',

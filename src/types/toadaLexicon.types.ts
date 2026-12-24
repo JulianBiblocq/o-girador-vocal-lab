@@ -10,8 +10,10 @@ export interface ToadaLexiconEntry {
   mot: string;              // Terme BR / Yoruba (ex: "Xangô")
   traductionFr: string;      // Traduction ou sens en français
   explication: string;       // Rétrocompatibilité Organizador ("Traduction — Phonétique / Conseil")
+  explicationPt?: string;    // Définition idiomatique en portugais brésilien
   phonetique?: string;       // Guide phonétique (ex: "Chan-gô")
-  conseilDiction?: string;   // Conseil de diction (ex: "X se prononce 'ch'")
+  conseilDiction?: string;   // Conseil de diction en français (ex: "X se prononce 'ch'")
+  conseilDictionPt?: string; // Conseil vocal et de diction en portugais brésilien
   soundCardId?: SoundCardId; // Carte sonore associée
   categorie?: LexiconCategory;
   isAutoDetected?: boolean;  // Vrai si issu de la détection automatique

@@ -14,7 +14,14 @@ interface Props {
 }
 
 export const ToadaLexiconItemRow: React.FC<Props> = ({ entry, onDelete, isReadOnly }) => {
-  const { t } = useLanguage();
+  const { t, locale } = useLanguage();
+  const isPtBr = locale === 'br';
+  const definitionText = isPtBr
+    ? (entry.explicationPt || entry.explication || entry.traductionFr)
+    : (entry.traductionFr || entry.explication);
+  const dictionTip = isPtBr
+    ? (entry.conseilDictionPt || entry.conseilDiction)
+    : entry.conseilDiction;
 
   const handleSpeak = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
@@ -45,8 +52,8 @@ export const ToadaLexiconItemRow: React.FC<Props> = ({ entry, onDelete, isReadOn
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] pt-1 border-t border-[var(--cordel-border-sub)]">
           <div>
-            <span className="text-[var(--cordel-secondary-text)] font-semibold">FR : </span>
-            <span className="italic text-[var(--cordel-text)]">{entry.traductionFr || entry.explication}</span>
+            <span className="text-[var(--cordel-secondary-text)] font-semibold">{isPtBr ? 'PT-BR : ' : 'FR : '}</span>
+            <span className="italic text-[var(--cordel-text)]">{definitionText}</span>
           </div>
           {entry.phonetique && (
             <div>
@@ -56,9 +63,9 @@ export const ToadaLexiconItemRow: React.FC<Props> = ({ entry, onDelete, isReadOn
           )}
         </div>
 
-        {entry.conseilDiction && (
+        {dictionTip && (
           <p className="text-[10px] text-[var(--cordel-secondary-text)] pt-0.5">
-            {entry.conseilDiction}
+            {dictionTip}
           </p>
         )}
       </div>

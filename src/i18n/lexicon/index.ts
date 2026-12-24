@@ -28,7 +28,10 @@ export function findLexiconItemById(id: string): LexiconItem | undefined {
 export function searchLexiconByTerm(term: string): LexiconItem | undefined {
   const clean = term.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   return ORGANIZADOR_VOCAL_LEXICON.find((item) => {
-    const itemClean = item.br.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-    return itemClean === clean || itemClean.includes(clean);
+    const candidates = [item.br, ...(item.aliases || [])];
+    return candidates.some((cand) => {
+      const itemClean = cand.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      return itemClean === clean || itemClean.includes(clean);
+    });
   });
 }

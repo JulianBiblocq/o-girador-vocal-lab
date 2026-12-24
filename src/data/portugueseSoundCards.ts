@@ -38,7 +38,7 @@ export const PORTUGUESE_SOUND_CARDS: PortugueseSoundCardDef[] = [
     symbol: 'nh / lh',
     titleKey: 'card2Title',
     ruleKey: 'card2Rule',
-    examples: ['Rainha', 'Palha'],
+    examples: ['Ra-i-nha [ɲ]', 'Pa-lha [ʎ]'],
     speechSample: 'Rainha, Palha',
   },
   {
@@ -46,15 +46,15 @@ export const PORTUGUESE_SOUND_CARDS: PortugueseSoundCardDef[] = [
     symbol: 'x ➔ CH',
     titleKey: 'card3Title',
     ruleKey: 'card3Rule',
-    examples: ['Xangô', 'Oxum', 'Puxador'],
-    speechSample: 'Xangô, Oxum, Puxador',
+    examples: ['Xangô', 'Oxum', 'Axé', 'Puxador'],
+    speechSample: 'Xangô, Oxum, Axé, Puxador',
   },
   {
     id: 'final_o_e',
     symbol: '-o / -e',
     titleKey: 'card4Title',
     ruleKey: 'card4Rule',
-    examples: ['Coro ➔ Cô-rou', 'Baque ➔ Ba-qui'],
+    examples: ['Coro [ʊ]', 'Baque [ɪ]'],
     speechSample: 'Coro, Baque',
   },
   {

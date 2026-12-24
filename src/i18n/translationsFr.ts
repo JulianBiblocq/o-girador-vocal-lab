@@ -90,7 +90,7 @@ export const translationsFr: VocalLabTranslations = {
   modeIsolatedVoice: 'Voix seule', modeSynthesizer: 'Guide MIDI seul', modeDuo: 'Voix + Guide MIDI',
   metronomeClick: 'Clic métronome', backToRecording: 'Retour à la Prise', downloadPack: 'Pack JSON', stopPlayback: '■ ARRÊTER LA LECTURE',
   letraTitle: 'LETRA DA TOADA (Paroles & Alignement)', alignBtn: 'Aligner', syllableCount: 'syllabes détectées',
-  syntaxGuide: 'Syntaxe : tiret (-) ou (--) pour mélisme, apostrophe (\') ou (_) pour élision.',
+  syntaxGuide: 'Grammaire v2 : 0 = silence, _ = tenue / mélisme legato, - = coupe syllabique d’un même mot, \' = élision vocalique, / = soudure de durée.',
   letraNoActiveNotes: 'Aucune note active détectée.', letraSpaceBadge: 'Espace', letraTiedBadge: '- Lié',
   letraSpaceTooltip: 'Mot terminé (espace)', letraTiedTooltip: 'Syllabe liée au mot suivant',
   letraWordsLabel: 'Mots :', letraEmptyWords: '(vide)',

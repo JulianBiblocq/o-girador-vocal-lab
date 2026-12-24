@@ -59,30 +59,40 @@ export function detectToadaLexicon(project: ToadaProject): ToadaLexiconEntry[] {
   const detected: ToadaLexiconEntry[] = [];
 
   for (const lex of ORGANIZADOR_VOCAL_LEXICON) {
-    const termNorm = normalizeForSearch(lex.br);
-    const regex = new RegExp(`(^|[^a-z0-9])${termNorm}([^a-z0-9]|$)`, 'i');
-    if (regex.test(normalizedText)) {
-      const existing = existingMap.get(termNorm);
-      if (existing) {
+    const candidateTerms = [lex.br, ...(lex.aliases || [])].map(normalizeForSearch);
+    const matched = candidateTerms.some((termNorm) => {
+      const regex = new RegExp(`(^|[^a-z0-9])${termNorm}([^a-z0-9]|$)`, 'i');
+      return regex.test(normalizedText);
+    });
+    if (matched) {
+      const existingKey = candidateTerms.find((k) => existingMap.has(k));
+      const existing = existingKey ? existingMap.get(existingKey) : undefined;
+      if (existing && existingKey) {
         const phonetique = existing.phonetique || lex.phonetique;
         const conseilDiction = existing.conseilDiction || lex.conseilDiction;
+        const conseilDictionPt = existing.conseilDictionPt || lex.conseilDictionPt;
+        const explicationPt = existing.explicationPt || lex.pt;
         const soundCardId = existing.soundCardId || lex.soundCardId;
         const categorie = existing.categorie || lex.category;
         detected.push({
           ...existing,
+          ...(explicationPt ? { explicationPt } : {}),
           ...(phonetique ? { phonetique } : {}),
           ...(conseilDiction ? { conseilDiction } : {}),
+          ...(conseilDictionPt ? { conseilDictionPt } : {}),
           ...(soundCardId ? { soundCardId } : {}),
           ...(categorie ? { categorie } : {}),
         });
-        existingMap.delete(termNorm);
+        existingMap.delete(existingKey);
       } else {
         detected.push({
           mot: lex.br,
           traductionFr: lex.fr,
           explication: `${lex.fr}${lex.phonetique ? ` — Prononciation : ${lex.phonetique}` : ''}`,
+          explicationPt: lex.pt,
           ...(lex.phonetique ? { phonetique: lex.phonetique } : {}),
           ...(lex.conseilDiction ? { conseilDiction: lex.conseilDiction } : {}),
+          ...(lex.conseilDictionPt ? { conseilDictionPt: lex.conseilDictionPt } : {}),
           ...(lex.soundCardId ? { soundCardId: lex.soundCardId } : {}),
           ...(lex.category ? { categorie: lex.category } : {}),
           isAutoDetected: true,
