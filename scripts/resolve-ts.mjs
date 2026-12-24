@@ -1,7 +1,7 @@
 import { register } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import ts from 'typescript';
+import { transformWithOxc } from 'vite';
 
 export async function resolve(specifier, context, nextResolve) {
   try {
@@ -20,18 +20,17 @@ export async function resolve(specifier, context, nextResolve) {
 
 export async function load(url, context, nextLoad) {
   if (url.endsWith('.ts') || url.endsWith('.tsx') || url.endsWith('.jsx')) {
-    const raw = readFileSync(fileURLToPath(url), 'utf8');
-    const transpiled = ts.transpileModule(raw, {
-      compilerOptions: {
-        module: ts.ModuleKind.ESNext,
-        target: ts.ScriptTarget.ESNext,
-        jsx: (url.endsWith('.tsx') || url.endsWith('.jsx')) ? ts.JsxEmit.React : ts.JsxEmit.None,
-      },
+    const filePath = fileURLToPath(url);
+    const raw = readFileSync(filePath, 'utf8');
+    const lang = url.endsWith('.tsx') ? 'tsx' : url.endsWith('.jsx') ? 'jsx' : 'ts';
+    const transformed = await transformWithOxc(raw, filePath, {
+      lang,
+      ...(lang === 'tsx' || lang === 'jsx' ? { jsx: { runtime: 'classic' } } : {}),
     });
     return {
       format: 'module',
       shortCircuit: true,
-      source: transpiled.outputText,
+      source: transformed.code,
     };
   }
   return nextLoad(url, context);
