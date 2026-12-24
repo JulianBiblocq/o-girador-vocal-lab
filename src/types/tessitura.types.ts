@@ -22,10 +22,10 @@ export const TESSITURA_PRESETS: Record<TessituraPresetId, TessituraRange> = {
 
 export const DEFAULT_TESSITURA: TessituraRange = TESSITURA_PRESETS.medium;
 
-export function getTessituraBoundsHz(range: TessituraRange): { minHz: number; maxHz: number } {
+export function getTessituraBoundsHz(range: TessituraRange, referencePitchHz?: number): { minHz: number; maxHz: number } {
   return {
-    minHz: Math.round(midiToFrequency(range.minPitchMidi) * 10) / 10,
-    maxHz: Math.round(midiToFrequency(range.maxPitchMidi) * 10) / 10,
+    minHz: Math.round(midiToFrequency(range.minPitchMidi, referencePitchHz) * 10) / 10,
+    maxHz: Math.round(midiToFrequency(range.maxPitchMidi, referencePitchHz) * 10) / 10,
   };
 }
 

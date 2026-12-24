@@ -27,6 +27,9 @@ export function useOrganizadorDeepLink(groupId: string | null, isAuthLoading = f
 
     const params = new URLSearchParams(window.location.search);
     const mode = params.get('mode');
+    const isDemoParam = params.get('demo') === '1' || params.get('demo') === 'true';
+    const subtabParam = (params.get('subtab') || '').trim();
+    const livretParam = (params.get('livret') || '').trim();
     const presetId = (params.get('presetId') || params.get('loadPreset') || '').trim() || null;
     const urlGroupId = (params.get('groupId') || params.get('groupe') || '').trim() || null;
     const toadaId = (params.get('toadaId') || params.get('loadToadaId') || '').trim() || null;
@@ -61,8 +64,10 @@ export function useOrganizadorDeepLink(groupId: string | null, isAuthLoading = f
     if (mode === 'eleve') {
       const transport = useVocalTransportStore.getState();
       transport.setViewRoleMode('eleve');
-      transport.setActiveLivret('treino');
-      transport.setTreinoSubTab(toadaId || songId || presetId ? 'chanter_toada' : 'ambitus');
+      transport.setActiveLivret(livretParam === 'reglages' ? 'reglages' : 'treino');
+      if (!subtabParam) {
+        transport.setTreinoSubTab(isDemoParam ? 'fiche_paroles' : (toadaId || songId || presetId ? 'chanter_toada' : 'ambitus'));
+      }
     }
 
     if (unsavedPreset === '1') {

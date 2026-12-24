@@ -25,6 +25,11 @@ const LanguageContext = createContext<LanguageContextValue | null>(null);
 export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [locale, setLocaleState] = useState<Locale>(() => {
     try {
+      if (typeof window !== 'undefined') {
+        const urlLang = (new URLSearchParams(window.location.search).get('lang') || '').toLowerCase();
+        if (urlLang === 'pt' || urlLang === 'br' || urlLang === 'pt-br') return 'br';
+        if (urlLang === 'fr') return 'fr';
+      }
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved === 'fr' || saved === 'br') return saved;
       if (saved === 'pt') return 'br'; // Rétrocompatibilité transparente

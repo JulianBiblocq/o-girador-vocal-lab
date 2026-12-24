@@ -4,7 +4,7 @@
  * Bouton [ENREGISTRER LA VOIX] + Bouton compact [▶ Réécouter] dès qu'un audio existe (< 75 lignes).
  */
 import React from 'react';
-import { Mic, Play, Square } from 'lucide-react';
+import { Play, Square } from 'lucide-react';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { MicLevelMeter, type MicLevel } from '../common/MicLevelMeter';
 import { RecordActionButton } from './RecordActionButton';
@@ -35,8 +35,7 @@ export const CabineTransportRow: React.FC<Props> = ({
         title={isMicProbeActive || isCycleActive ? t('cabineMicReady') : t('cabineMicTestHint')}
         className="h-10 px-3 cordel-card-sm rounded-lg inline-flex items-center gap-2 text-xs font-mono font-bold cursor-pointer select-none hover:border-amber-500/70"
       >
-        <Mic className={`w-3.5 h-3.5 shrink-0 ${isMicProbeActive || isCycleActive ? 'text-emerald-600 dark:text-emerald-400' : 'text-theme-accent'}`} />
-        <MicLevelMeter levelRef={micLevelRef} active={isMicProbeActive || isCycleActive} className="w-48" />
+        <MicLevelMeter levelRef={micLevelRef} active={isMicProbeActive || isCycleActive} className="w-56" />
       </button>
 
       <div className="flex-shrink-0">

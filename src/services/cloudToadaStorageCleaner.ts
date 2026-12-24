@@ -78,14 +78,31 @@ export async function purgeStalePackWavsFromStorage(
   return deletedCount;
 }
 
-export async function cleanupLegacyDefaultPackIfUnreferenced(migratedToPackId: string): Promise<number> {
+export async function cleanupLegacyDefaultPackIfUnreferenced(
+  migratedToPackId: string,
+  groupId?: string | null
+): Promise<number> {
   if (isLegacyDefaultToadaId(migratedToPackId)) return 0;
+  const normalizedGroupId = String(groupId || '').trim().toLowerCase();
+  if (!normalizedGroupId) return 0;
   let deletedCount = 0;
   try {
-    const [{ collection, doc, getDocs, deleteDoc, updateDoc }, { ref, listAll, deleteObject }, { db }, { storage }] = await Promise.all([
-      import('firebase/firestore'), import('firebase/storage'), import('../firebase/config'), import('./firebaseClient'),
+    const [
+      { collection, doc, getDocs, deleteDoc, updateDoc, query, where },
+      { ref, listAll, deleteObject },
+      { db },
+      { storage },
+    ] = await Promise.all([
+      import('firebase/firestore'),
+      import('firebase/storage'),
+      import('../firebase/config'),
+      import('./firebaseClient'),
     ]);
-    const presetsSnap = await getDocs(collection(db, 'presets'));
+    const presetsQuery = query(
+      collection(db, 'presets'),
+      where('groupId', '==', normalizedGroupId)
+    );
+    const presetsSnap = await getDocs(presetsQuery);
     let stillReferenced = false;
     presetsSnap.forEach((d) => {
       if (stillReferenced) return;
@@ -98,10 +115,18 @@ export async function cleanupLegacyDefaultPackIfUnreferenced(migratedToPackId: s
 
     const listing = await listAll(ref(storage, 'vocalRecordings'));
     await Promise.all(listing.items.filter((it) => it.name.startsWith('toada-default_')).map(async (it) => {
-      try { await deleteObject(it); deletedCount++; } catch { /* ignore */ }
+      try { await deleteObject(it); deletedCount++; } catch (err) {
+        console.warn(`[cloudToadaStorageCleaner] Suppression Storage legacy impossible (${it.name}) :`, err);
+      }
     }));
     const legacyDoc = doc(db, 'toada_packs', 'toada-default');
-    await deleteDoc(legacyDoc).catch(() => updateDoc(legacyDoc, { isDeleted: true, updatedAt: Date.now() }).catch(() => {}));
-  } catch { /* ignore */ }
+    await deleteDoc(legacyDoc).catch((delErr) =>
+      updateDoc(legacyDoc, { isDeleted: true, updatedAt: Date.now() }).catch((updErr) => {
+        console.warn('[cloudToadaStorageCleaner] Archivage du pack legacy toada-default impossible :', delErr, updErr);
+      })
+    );
+  } catch (err) {
+    console.warn(`[cloudToadaStorageCleaner] Nettoyage legacy toada-default ignoré (groupe=${normalizedGroupId}) :`, err);
+  }
   return deletedCount;
 }

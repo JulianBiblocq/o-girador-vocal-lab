@@ -8,7 +8,7 @@ export const lexiconTranslationsBr: LexiconTranslations = {
   lexiconModalTitle: 'DICIONÁRIO DA TOADA (PORTUGUÊS ⇄ FRANCÊS)',
   lexiconDetectBtn: 'Detectar palavras do canto',
   lexiconDetectTooltip: 'Analisar a letra e identificar termos do Nordeste, Yoruba e Português cantado',
-  lexiconAddTermBtn: '+ Adicionar termo',
+  lexiconAddTermBtn: 'Adicionar termo',
   lexiconEmptyNotice: 'Nenhuma palavra listada. Clique em "Detectar" para escanear a letra ou adicione manualmente.',
   lexiconTermCol: 'Termo (PT-BR / Yoruba)',
   lexiconTradCol: 'Tradução (Francês)',

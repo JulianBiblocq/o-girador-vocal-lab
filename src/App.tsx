@@ -15,6 +15,7 @@ import { AppUpdateBanner } from './components/common/AppUpdateBanner';
 import { CordelToastHost } from './components/common/CordelToastHost';
 import { MestreNoteDictationModal } from './components/dictation/MestreNoteDictationModal';
 import { TakeRecoveryModal } from './components/recovery/TakeRecoveryModal';
+import { CantadorGuideModal } from './components/guide/CantadorGuideModal';
 import { useGlobalTransportShortcuts } from './hooks/useGlobalTransportShortcuts';
 import { useGlobalUndoShortcuts } from './hooks/useGlobalUndoShortcuts';
 import { useVocalLabMidi } from './hooks/useVocalLabMidi';
@@ -32,6 +33,8 @@ const AppContent: React.FC = () => {
 
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
     try {
+      const urlTheme = new URLSearchParams(window.location.search).get('theme');
+      if (urlTheme === 'light' || urlTheme === 'dark') return urlTheme;
       const saved = localStorage.getItem('ogirador_vocal_lab_theme');
       if (saved === 'light' || saved === 'dark') return saved;
       const attr = document.documentElement.getAttribute('data-theme');
@@ -46,11 +49,11 @@ const AppContent: React.FC = () => {
   }, [theme]);
 
   useEffect(() => {
-    let pattern = 'gravure';
+    let pattern = 'damas';
     try {
       const saved = localStorage.getItem('ogirador-wallpaper');
       if (saved === 'none' || saved === 'rosace' || saved === 'damas' || saved === 'gravure') {
-        pattern = saved === 'rosace' ? 'gravure' : saved;
+        pattern = saved === 'rosace' ? 'damas' : saved;
       }
     } catch {}
     const classes = ['has-wallpaper-none', 'has-wallpaper-rosace', 'has-wallpaper-damas', 'has-wallpaper-gravure'];
@@ -91,6 +94,10 @@ const AppContent: React.FC = () => {
         <BandeirolasNavbar />
         <LivretContentRenderer />
       </main>
+      <CantadorGuideModal
+        theme={theme}
+        onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+      />
     </div>
   );
 };

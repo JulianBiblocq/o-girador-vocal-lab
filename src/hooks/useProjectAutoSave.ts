@@ -13,6 +13,7 @@ import { getBeatsPerMeasure } from '../utils/musicalMath';
 import { isLegacyDefaultToadaId, resolveCanonicalToadaPackId } from '../utils/toadaPackIdResolver';
 import { sanitizeProjectStepsInvariants } from '../utils/vocalStepInvariants';
 import { scheduleSilentCloudMasterReconcile } from '../services/cloudMasterSyncService';
+import { createDeNorteASulDemoProject, hasDemoUrlParam, isDemoSessionActive, setDemoSessionActive } from '../data/demo/deNorteASulDemo';
 
 const AUTOSAVE_DEBOUNCE_MS = 800;
 
@@ -35,10 +36,18 @@ export function useProjectAutoSave(
     latestProjectRef.current = project;
   }, [project]);
 
-  // 1. Restauration initiale depuis IndexedDB (sauf si un deep-link URL est actif)
+  // 1. Restauration initiale depuis IndexedDB (sauf si ?demo=1 ou un deep-link URL est actif)
   useEffect(() => {
     let isMounted = true;
     if (typeof window !== 'undefined') {
+      if (hasDemoUrlParam()) {
+        setDemoSessionActive(true);
+        const demoProject = createDeNorteASulDemoProject();
+        lastSummarySigRef.current = getSummarySignature(demoProject);
+        onHydrateProject(demoProject);
+        isHydratedRef.current = true;
+        return;
+      }
       const params = new URLSearchParams(window.location.search);
       if (params.get('songId') || params.get('toadaId') || params.get('loadToadaId')) {
         isHydratedRef.current = true;
@@ -82,9 +91,9 @@ export function useProjectAutoSave(
     };
   }, [onHydrateProject, onReconcileSilent]);
 
-  // 2. Sauvegarde continue automatique régulée (debounce 800 ms)
+  // 2. Sauvegarde continue automatique régulée (debounce 800 ms, désactivée en session ?demo=1)
   useEffect(() => {
-    if (!isHydratedRef.current) return;
+    if (!isHydratedRef.current || isDemoSessionActive()) return;
     hasPendingRef.current = true;
 
     if (timerRef.current !== null) {
@@ -94,6 +103,7 @@ export function useProjectAutoSave(
     timerRef.current = window.setTimeout(async () => {
       timerRef.current = null;
       hasPendingRef.current = false;
+      if (isDemoSessionActive()) return;
       const cur = latestProjectRef.current;
       await Promise.all([saveProjectToIndexedDB(cur), saveToadaToLibrary(cur)]);
       const nextSig = getSummarySignature(cur);
@@ -115,7 +125,7 @@ export function useProjectAutoSave(
   // 3. Flush immédiat à la fermeture de l'onglet
   useEffect(() => {
     const flushPending = () => {
-      if (!hasPendingRef.current || !isHydratedRef.current) return;
+      if (!hasPendingRef.current || !isHydratedRef.current || isDemoSessionActive()) return;
       hasPendingRef.current = false;
       const cur = latestProjectRef.current;
       saveProjectToIndexedDB(cur);

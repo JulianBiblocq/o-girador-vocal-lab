@@ -10,6 +10,7 @@ import { auth, db } from '../firebase/config';
 import { handleSsoUrlToken, signInWithGoogle, logoutUser } from '../services/firebaseClient';
 import { canAccessVocalStudio, type VocalUserPermissions } from '../utils/vocalPermissions';
 import { useVocalTransportStore } from '../stores/useVocalTransportStore';
+import { rehydrateVocalProfileFromCloud } from '../utils/ambitusStorage';
 
 export interface OrganizadorAuthState {
   currentUser: User | null;
@@ -50,6 +51,9 @@ export function useOrganizadorAuth(): OrganizadorAuthState {
             try {
               const snap = await getDoc(doc(db, 'users', user.uid));
               const data = snap.exists() ? snap.data() : {};
+              if (data.vocalProfile) {
+                rehydrateVocalProfileFromCloud(data.vocalProfile);
+              }
               const firestorePhoto =
                 cleanPhotoUrl(data.photoURL) ||
                 cleanPhotoUrl(data.avatarUrl) ||

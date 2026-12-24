@@ -15,6 +15,7 @@ interface TessituraBoundsPanelProps {
   onRecalculate?: () => void;
   hasRecording?: boolean;
   disabled?: boolean;
+  referencePitchHz?: number;
 }
 
 const PRESET_KEYS: { id: TessituraPresetId; labelKey: any }[] = [
@@ -30,9 +31,10 @@ export const TessituraBoundsPanel: React.FC<TessituraBoundsPanelProps> = ({
   onRecalculate,
   hasRecording = false,
   disabled = false,
+  referencePitchHz,
 }) => {
   const { t } = useLanguage();
-  const { minHz, maxHz } = useMemo(() => getTessituraBoundsHz(tessitura), [tessitura]);
+  const { minHz, maxHz } = useMemo(() => getTessituraBoundsHz(tessitura, referencePitchHz), [tessitura, referencePitchHz]);
 
   const noteOptions = useMemo(() => {
     const list: { midi: number; label: string }[] = [];

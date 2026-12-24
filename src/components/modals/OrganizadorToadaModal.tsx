@@ -30,21 +30,7 @@ export const OrganizadorToadaModal: React.FC<OrganizadorToadaModalProps> = ({
   const [importMeasures, setImportMeasures] = useState<1 | 2 | 4>(2);
   const [importHasAnacrusis, setImportHasAnacrusis] = useState<boolean>(true);
   const fileInputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    setImportBpm(project.bpm ?? DEFAULT_TOADA_BPM);
-    setIsLoading(true);
-    fetchOrganizadorToadas(groupId)
-      .then((res) => {
-        setDocs(res);
-        if (preSelectedSongId) {
-          const m = res.find((d) => d.id === preSelectedSongId);
-          if (m) applyDoc(m);
-        }
-      })
-      .finally(() => setIsLoading(false));
-  }, [isOpen, groupId, preSelectedSongId]);
+  const applyDocRef = useRef<(doc: ToadaDocument) => void>(() => {});
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -68,6 +54,25 @@ export const OrganizadorToadaModal: React.FC<OrganizadorToadaModalProps> = ({
     if (docBpm) setImportBpm(docBpm);
     loadWithConfig(parsed, docBpm, t('organizadorDocLoadedToast', { title: doc.titre }), false);
   };
+
+  useEffect(() => {
+    applyDocRef.current = applyDoc;
+  });
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setImportBpm(project.bpm ?? DEFAULT_TOADA_BPM);
+    setIsLoading(true);
+    fetchOrganizadorToadas(groupId)
+      .then((res) => {
+        setDocs(res);
+        if (preSelectedSongId) {
+          const m = res.find((d) => d.id === preSelectedSongId);
+          if (m) applyDocRef.current(m);
+        }
+      })
+      .finally(() => setIsLoading(false));
+  }, [isOpen, groupId, preSelectedSongId, project.bpm]);
 
   const handleTxtFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];

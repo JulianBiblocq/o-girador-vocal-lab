@@ -8,7 +8,7 @@ const ONSET_PAIR_RE = /^(nh|lh|ch|qu|gu|[bcdfgptv][rl])$/i;
 const LETTER_RE = /[\p{L}\p{M}]/u;
 
 export function isAnchorOnlyLine(line: string): boolean {
-  return Boolean(line.trim() && /^[\d\s_𝄽M•·\.:\[\]]+$/.test(line) && /\b([1-9]|1[0-2])\b/.test(line));
+  return Boolean(line.trim() && /^[\d\s_𝄽M•·.:[\]]+$/u.test(line) && /\b([1-9]|1[0-2])\b/.test(line));
 }
 
 function snapIntraWordColToPortugueseOnset(line: string, col: number, minCol: number): number {

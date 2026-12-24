@@ -25,6 +25,7 @@ import { UserAvatarMenu } from './UserAvatarMenu';
 import { PwaInstallButton } from './PwaInstallButton';
 import { OrganizadorToadaModal } from '../modals/OrganizadorToadaModal';
 import { ToadaLexiconModal } from '../lexicon/ToadaLexiconModal';
+import { GuideCompassButton } from '../guide/GuideCompassButton';
 
 interface Props {
   theme: 'dark' | 'light';
@@ -55,8 +56,8 @@ export const CompactStudioHeader: React.FC<Props> = ({
   const reopenSeqUrl = linkedPresetId ? getSequenciadorPresetUrl(linkedPresetId, project.toadaMeta?.groupId || groupId) : null;
 
   return (
-    <header className="relative z-40 w-full cordel-card px-4 py-1.5 flex flex-wrap xl:flex-nowrap items-center justify-between gap-1.5 xl:gap-2">
-      <div className="flex items-center gap-1.5 xl:gap-2 flex-wrap xl:flex-nowrap min-w-0 shrink">
+    <header className="relative z-40 w-full cordel-card px-2.5 xl:px-2.5 py-1.5 flex flex-wrap xl:flex-nowrap items-center justify-between gap-1.5 xl:gap-1">
+      <div className="flex items-center gap-1 flex-wrap xl:flex-nowrap min-w-0 shrink">
         <BrandHeaderLogo />
         <a
           href={getEcosystemAppUrl('organizador')}
@@ -67,7 +68,7 @@ export const CompactStudioHeader: React.FC<Props> = ({
             e.preventDefault();
             void launchEcosystemAppWithSso('organizador', '', { appLabel: 'Organizador' });
           }}
-          className="h-8 px-2 cordel-card-sm text-[11px] font-mono font-bold inline-flex items-center whitespace-nowrap text-theme-ink hover:border-amber-500/60 transition-colors shrink-0 no-underline"
+          className="h-8 px-1.5 2xl:px-2 cordel-card-sm text-[11px] font-mono font-bold inline-flex items-center whitespace-nowrap text-theme-ink hover:border-amber-500/60 transition-colors shrink-0 no-underline"
         >
           {t('navReturnOrganizadorBtn')}
         </a>
@@ -91,7 +92,7 @@ export const CompactStudioHeader: React.FC<Props> = ({
       </div>
 
       {!isEleve && (
-        <div className="flex items-center gap-1 xl:gap-1.5 flex-wrap xl:flex-nowrap min-w-0">
+        <div className="flex items-center gap-1 flex-wrap xl:flex-nowrap min-w-0 shrink-0">
           <HeaderUndoRedoButtons />
           <BpmStampPopover />
           <TonalityStampPopover />
@@ -100,7 +101,7 @@ export const CompactStudioHeader: React.FC<Props> = ({
         </div>
       )}
 
-      <div className="flex items-center gap-1 xl:gap-1.5 flex-wrap xl:flex-nowrap shrink-0">
+      <div className="flex items-center gap-1 flex-wrap xl:flex-nowrap min-w-0 max-w-full xl:shrink-0">
         {isEleve ? (
           <>
             {lexCount > 0 && (
@@ -134,6 +135,8 @@ export const CompactStudioHeader: React.FC<Props> = ({
         )}
 
         <PwaInstallButton isInstalled={isInstalled} onInstall={onTriggerInstall} />
+
+        <GuideCompassButton />
 
         <div className="h-8 cordel-card-sm inline-flex items-center p-0.5 text-[11px] font-mono select-none shrink-0">
           <button type="button" onClick={() => setLocale('fr')} className={`h-full px-1.5 font-bold flex items-center justify-center cursor-pointer rounded ${locale === 'fr' ? 'bg-theme-wood text-[var(--cordel-on-primary)]' : 'opacity-65 hover:opacity-100'}`}>FR</button>

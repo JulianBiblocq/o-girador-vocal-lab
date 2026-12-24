@@ -8,7 +8,7 @@ export const lexiconTranslationsFr: LexiconTranslations = {
   lexiconModalTitle: 'DICTIONNAIRE DE LA TOADA (PORTUGAIS ⇄ FRANÇAIS)',
   lexiconDetectBtn: 'Détecter les mots du chant',
   lexiconDetectTooltip: 'Analyser les paroles et repérer les termes Nordeste, Yoruba et Portugais chanté',
-  lexiconAddTermBtn: '+ Ajouter un terme',
+  lexiconAddTermBtn: 'Ajouter un terme',
   lexiconEmptyNotice: 'Aucun mot répertorié. Cliquez sur « Détecter » pour scanner les paroles ou ajoutez-en manuellement.',
   lexiconTermCol: 'Terme (PT-BR / Yoruba)',
   lexiconTradCol: 'Traduction (Français)',

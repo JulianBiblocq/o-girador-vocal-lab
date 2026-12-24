@@ -118,7 +118,7 @@ export async function integrateToadaIntoGroupPiece(
 
   let extraPurged = 0;
   if (wasTargetLegacyDefault && !isLegacyDefaultToadaId(pubRes.toadaId)) {
-    extraPurged = await cleanupLegacyDefaultPackIfUnreferenced(pubRes.toadaId);
+    extraPurged = await cleanupLegacyDefaultPackIfUnreferenced(pubRes.toadaId, resolvedGroupId);
   }
 
   if (docId && !isLegacyDefaultToadaId(docId)) {
@@ -131,7 +131,9 @@ export async function integrateToadaIntoGroupPiece(
       sequenciadorPresetIsEmptyShell: false,
       tonaliteDefaut: pubRes.publishedPack.troupeKey,
       updatedAt: new Date().toISOString(),
-    })).catch(() => {});
+    })).catch((err) => {
+      console.warn(`[organizadorPieceIntegrator] Mise à jour secondaire /documents/${docId} après intégration échouée :`, err);
+    });
   }
 
   const synced = applySequenciadorBpmBackToProject(canonicalProject, sequenciadorBpm, finalPresetId);

@@ -84,7 +84,7 @@ export const LivretCalage: React.FC = () => {
     setRecordedSampleRate(res.sampleRate);
     if (fileInputRef.current) fileInputRef.current.value = '';
     if (res.durationSec > 10 || res.durationSec > totalDurationSec * 1.8) setIsSlicerOpen(true);
-  }, [activePattern.id, activePattern.timeAnchors, activeVariant.variantKey, hasAnacrusis, measureDuration, effectiveBpm, beatsPerMeasure, measuresCount, totalDurationSec, updatePatternAndVariant, setRecordedSampleRate]);
+  }, [activePattern.id, activePattern.timeAnchors, activePattern.anacrusisSteps, activePattern.mainSteps, activeVariant.variantKey, hasAnacrusis, measureDuration, effectiveBpm, beatsPerMeasure, measuresCount, totalDurationSec, updatePatternAndVariant, setRecordedSampleRate]);
 
   const handlePackReady = useCallback(async (_pack: unknown, meta?: { trimStartSec: number; trimEndSec: number; t1OffsetSec: number }) => {
     if (!rawPCM) return;
@@ -131,7 +131,7 @@ export const LivretCalage: React.FC = () => {
           <WaveformTrimEditor
             rawPCM={rawPCM} sampleRate={sampleRate} bpm={effectiveBpm} timeSignature={timeSignature}
             measuresCount={measuresCount} beatsPerMeasure={beatsPerMeasure} beatResolutions={beatResolutions}
-            referencePitch={effectivePitch} outputDeviceId={selectedOutputDeviceId}
+            referencePitch={effectivePitch} referencePitchHz={projectReferencePitchHz} outputDeviceId={selectedOutputDeviceId}
             initialTrimStartSec={activeVariant.trimStartSec} initialTrimEndSec={activeVariant.trimEndSec}
             initialT1OffsetSec={curT1} hasAnacrusis={hasAnacrusis} timeAnchors={activePattern.timeAnchors} anacrusisSteps={activePattern.anacrusisSteps} mainSteps={activePattern.mainSteps}
             harmonyGrid={activePattern.harmonyGrid} harmonyConfig={project.harmonyConfig ?? { enabled: true, profile: 'maracatu', volume: 0.7 }}

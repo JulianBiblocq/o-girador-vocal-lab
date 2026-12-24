@@ -23,7 +23,7 @@ export function cleanLyricsForAlignment(rawText: string): string {
     .replace(/^\[(sim|nosim)\]\s*/i, '')
     .replace(/\[[^\]]+\]/g, '')
     .replace(/<[^>]+>/g, '')
-    .replace(/(?<![\p{L}\d])0(?![\p{L}\d])|───|[\*_𝄽]/gu, ' ')
+    .replace(/(?<![\p{L}\d])0(?![\p{L}\d])|───|[*_𝄽]/gu, ' ')
     .replace(/(\p{L})-\s+(?=\p{L})/gu, '$1')
     .replace(/\s{2,}/g, ' ')
     .trim();
@@ -39,7 +39,7 @@ export function extractActiveSyllablesFromPattern(pattern: VocalPatternItem): st
   if (stepSyls.length > 0) return stepSyls;
   const rawWithUnderlines = (pattern.rawLineCode && /<u>/i.test(pattern.rawLineCode)) ? pattern.rawLineCode : (pattern.assignedLyricsText || pattern.rawLineCode || '');
   const fallbackText = /<u>/i.test(rawWithUnderlines)
-    ? rawWithUnderlines.replace(/\[[^\]]+\]/g, '').replace(/(?<![\p{L}\d])0(?![\p{L}\d])|───|[\*_𝄽]/gu, ' ').replace(/\s{2,}/g, ' ').trim()
+    ? rawWithUnderlines.replace(/\[[^\]]+\]/g, '').replace(/(?<![\p{L}\d])0(?![\p{L}\d])|───|[*_𝄽]/gu, ' ').replace(/\s{2,}/g, ' ').trim()
     : cleanLyricsForAlignment(rawWithUnderlines);
   return splitTextIntoLetraSyllables(fallbackText)
     .map((s) => s.trim().replace(/-+$/, '').trim())

@@ -83,8 +83,10 @@ export const finishingPolishTranslationsFr: FinishingPolishTranslations = {
   redoWithSteps: 'Rétablir (Ctrl+Y) — {count} pas',
   navReturnOrganizadorBtn: '← Organizador',
   navReturnOrganizadorTitle: 'Revenir vers le Répertoire Organizador',
+  navOpenOrquestrador: 'Ouvrir Orquestrador',
   navOpenOrganizadorRepertoire: 'Ouvrir Organizador (Répertoire)',
   navOpenSequenciador: 'Ouvrir Sequenciador',
+  navOpenDancador: 'Ouvrir Dançador',
   navOpenAfinador: 'Ouvrir Afinador',
   authGroupPrefix: 'Groupe : {group}',
 };

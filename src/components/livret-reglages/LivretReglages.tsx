@@ -103,7 +103,7 @@ export const LivretReglages: React.FC = () => {
               <div className="text-xs font-bold font-mono uppercase tracking-wider flex items-center gap-1.5 text-theme-accent pt-1">
                 <Activity className="w-4 h-4" /><span>{t('reglagesTessituraSection')}</span>
               </div>
-              <TessituraBoundsPanel tessitura={activePattern.tessitura ?? DEFAULT_TESSITURA} onChange={handleTessituraChange} hasRecording={hasRecording} />
+              <TessituraBoundsPanel tessitura={activePattern.tessitura ?? DEFAULT_TESSITURA} onChange={handleTessituraChange} hasRecording={hasRecording} referencePitchHz={pitchHz} />
               <CordelAccordion title={t('drawerReglagesVariantsTitle')} defaultOpen={false}>
                 <VariantConfigBar
                   refSemitones={pCfg.refSemitones} lowSemitones={pCfg.lowSemitones} highSemitones={pCfg.highSemitones}

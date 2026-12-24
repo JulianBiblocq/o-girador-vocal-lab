@@ -37,10 +37,31 @@ const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((fn) => fn());
 const subscribe = (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); };
 const initialMode = getInitialRoleMode();
+const VALID_LIVRETS: readonly LivretType[] = ['structure', 'prise', 'calage', 'melodia', 'treino', 'reglages'];
+const VALID_TREINO_TABS: readonly TreinoSubTab[] = ['fiche_paroles', 'chanter_toada', 'posture_diction', 'ambitus', 'warmup'];
+
+function getInitialLivretFromUrl(mode: ViewRoleMode): LivretType {
+  if (typeof window !== 'undefined') {
+    const raw = (new URLSearchParams(window.location.search).get('livret') || '').toLowerCase() as LivretType;
+    if (VALID_LIVRETS.includes(raw)) {
+      if (mode === 'eleve') return raw === 'reglages' ? 'reglages' : 'treino';
+      return raw;
+    }
+  }
+  return mode === 'eleve' ? 'treino' : 'structure';
+}
+
+function getInitialTreinoSubTabFromUrl(): TreinoSubTab {
+  if (typeof window !== 'undefined') {
+    const raw = (new URLSearchParams(window.location.search).get('subtab') || '').toLowerCase() as TreinoSubTab;
+    if (VALID_TREINO_TABS.includes(raw)) return raw;
+  }
+  return 'fiche_paroles';
+}
 
 let state: VocalTransportState = {
-  activeLivret: initialMode === 'eleve' ? 'treino' : 'structure',
-  viewRoleMode: initialMode, userPermissions: null, treinoSubTab: 'fiche_paroles',
+  activeLivret: getInitialLivretFromUrl(initialMode),
+  viewRoleMode: initialMode, userPermissions: null, treinoSubTab: getInitialTreinoSubTabFromUrl(),
   isRecording: false, isPlaying: false, isDictationModalOpen: false, isRecoveryModalOpen: false, isMidiConnected: false, activeMidiDeviceName: null, handlers: {},
 
   setDictationModalOpen: (open) => { if (state.isDictationModalOpen !== open) { state = { ...state, isDictationModalOpen: open }; notify(); } },
@@ -66,7 +87,9 @@ let state: VocalTransportState = {
     notify();
   },
   setUserPermissions: (perms) => {
-    const nextRole: ViewRoleMode = !canAccessVocalStudio(perms) ? 'eleve' : getInitialRoleMode(perms);
+    const canStudio = canAccessVocalStudio(perms);
+    const keepEleve = state.viewRoleMode === 'eleve';
+    const nextRole: ViewRoleMode = !canStudio ? 'eleve' : keepEleve ? 'eleve' : getInitialRoleMode(perms);
     const forceTreino = nextRole === 'eleve' && state.activeLivret !== 'treino' && state.activeLivret !== 'reglages';
     if (forceTreino) stopAllActiveAudioEngines();
     state = {

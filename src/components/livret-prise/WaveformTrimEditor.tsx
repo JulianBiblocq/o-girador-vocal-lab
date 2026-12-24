@@ -17,7 +17,7 @@ import type { TimeAnchor } from '../../types/toadaDocument.types';
 
 export interface WaveformTrimEditorProps {
   rawPCM: Float32Array; sampleRate: number; bpm: number; timeSignature: TimeSignatureString;
-  measuresCount: number; beatsPerMeasure: number; beatResolutions: number[]; referencePitch: string;
+  measuresCount: number; beatsPerMeasure: number; beatResolutions: number[]; referencePitch: string; referencePitchHz?: number;
   initialTrimStartSec?: number; initialTrimEndSec?: number; initialT1OffsetSec?: number; hasAnacrusis?: boolean; outputDeviceId?: string;
   timeAnchors?: TimeAnchor[]; anacrusisSteps?: VocalStepData[]; mainSteps?: VocalStepData[]; harmonyGrid?: PatternHarmonyGrid; harmonyConfig?: HarmonyConfig; pitchShiftSemitones?: number;
   onUpdateGrid?: (newGrid: PatternHarmonyGrid) => void; onUpdateHarmonyConfig?: (config: HarmonyConfig) => void;
@@ -28,7 +28,7 @@ export interface WaveformTrimEditorProps {
 export const WaveformTrimEditor: React.FC<WaveformTrimEditorProps> = (props) => {
   const {
     rawPCM, sampleRate, bpm, timeSignature, measuresCount, beatsPerMeasure,
-    beatResolutions, referencePitch, initialTrimStartSec, initialTrimEndSec, initialT1OffsetSec,
+    beatResolutions, referencePitch, referencePitchHz, initialTrimStartSec, initialTrimEndSec, initialT1OffsetSec,
     hasAnacrusis = true, outputDeviceId, timeAnchors, anacrusisSteps, mainSteps, harmonyGrid, harmonyConfig, pitchShiftSemitones = 0,
     onReset, onTrimChange, onT1OffsetChange, onPackReady,
   } = props;
@@ -80,9 +80,9 @@ export const WaveformTrimEditor: React.FC<WaveformTrimEditorProps> = (props) => 
     await player.play(rawPCM, sampleRate, {
       trimStartSec, trimEndSec, latencyOffsetMs: 0, bpm, beatsPerMeasure, totalDurationSec,
       clickEnabled, hasAnacrusis, t1OffsetSec, highPassFilterEnabled: highPassEnabled, enableTonePolish: tonePolishEnabled, normalizeRMS: true, outputDeviceId,
-      harmonyGrid, harmonyConfig, measuresCount, pitchShiftSemitones, onEnded: () => setIsPlaying(false),
+      harmonyGrid, harmonyConfig, measuresCount, pitchShiftSemitones, referencePitchHz, onEnded: () => setIsPlaying(false),
     });
-  }, [player, isPlaying, rawPCM, sampleRate, trimStartSec, trimEndSec, bpm, beatsPerMeasure, totalDurationSec, clickEnabled, hasAnacrusis, t1OffsetSec, highPassEnabled, tonePolishEnabled, outputDeviceId, harmonyGrid, harmonyConfig, measuresCount, pitchShiftSemitones]);
+  }, [player, isPlaying, rawPCM, sampleRate, trimStartSec, trimEndSec, bpm, beatsPerMeasure, totalDurationSec, clickEnabled, hasAnacrusis, t1OffsetSec, highPassEnabled, tonePolishEnabled, outputDeviceId, harmonyGrid, harmonyConfig, measuresCount, pitchShiftSemitones, referencePitchHz]);
 
   const handleProceed = useCallback(() => {
     player.stop(); setIsPlaying(false);

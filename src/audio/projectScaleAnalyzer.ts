@@ -165,7 +165,7 @@ export function applyDetectedScaleToProject(
     const gridStartSec = hasAnac ? t1Off - measureDurationSec : t1Off;
     const pcm = pat.rawAudioSamples?.length ? pat.rawAudioSamples : null;
     const sr = pat.pack?.audio?.sampleRate || pat.recordingResult?.sampleRate || 44100;
-    const vocalBounds = getEffectiveVocalBounds(pat.tessitura);
+    const vocalBounds = getEffectiveVocalBounds(pat.tessitura, refPitchHz);
     let rawCurve = pat.rawPitchCurve?.length ? pat.rawPitchCurve : (pat.pitchCurve || []);
     if (rawCurve.length === 0 && pcm) {
       rawCurve = extractContinuousPitchCurve(pcm, { sampleRate: sr, totalDurationSec: pcm.length / sr, vocalBounds, referencePitchHz: refPitchHz });

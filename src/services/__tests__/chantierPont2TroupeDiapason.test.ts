@@ -1,4 +1,3 @@
-// @ts-ignore — vitest est exécuté via npx vitest hors devDependencies locales
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -55,7 +54,7 @@ describe('Chantier Pont 2 — Diapason de Troupe (Afinador) -> Cantador', () => 
 
     const emitted: any[] = [];
     const docFn = vi.fn((_db: any, ...segs: string[]) => ({ path: segs.join('/') }));
-    const getDocFn = vi.fn(async (ref: any) => {
+    const getDocFn = vi.fn(async (ref: { path: string }): Promise<{ exists: () => boolean; data?: () => Record<string, unknown> }> => {
       if (ref.path === 'associations/troupe-b') {
         return { exists: () => true, data: () => ({ nom: 'Troupe B', referencePitchHz: 432 }) };
       }

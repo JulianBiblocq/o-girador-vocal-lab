@@ -70,3 +70,11 @@ export const OutboundArrowIcon: React.FC<IconProps> = (p) => (
     <path d="M9 7h8v8" />
   </svg>
 );
+
+export const DemoToadaIcon: React.FC<IconProps> = (p) => (
+  <svg {...base} {...p}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M10 8.5l6 3.5-6 3.5z" fill="currentColor" stroke="none" />
+    <path d="M12 3v2M12 19v2M3 12h2M19 12h2" />
+  </svg>
+);

@@ -223,8 +223,12 @@ export function useTripleSyncRunner(params: {
     progressMsg,
     isSeqModalOpen,
     setIsSeqModalOpen,
-    syncOrganizador: () => void syncOrganizador(project).catch(() => {}),
-    publishVocalPack: () => void publishVocalPack(project).catch(() => {}),
+    syncOrganizador: () => void syncOrganizador(project).catch((err) => {
+      console.warn('[useTripleSyncRunner] Échec de synchronisation Organizador :', err);
+    }),
+    publishVocalPack: () => void publishVocalPack(project).catch((err) => {
+      console.warn('[useTripleSyncRunner] Échec de publication de la banque vocale Cloud :', err);
+    }),
     syncAllThreeTargets,
   };
 }

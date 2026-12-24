@@ -11,8 +11,11 @@ import { getSharedAudioContext } from '../audio/sharedAudioContext';
 
 export function useVocalLabMidi(overridePitchHz?: number): void {
   const { project } = useToadaProject();
-  const pitchHzRef = useRef<number | undefined>(overridePitchHz ?? project.referencePitchHz ?? project.toadaMeta?.referencePitchHz);
-  pitchHzRef.current = overridePitchHz ?? project.referencePitchHz ?? project.toadaMeta?.referencePitchHz;
+  const resolvedPitchHz = overridePitchHz ?? project.referencePitchHz ?? project.toadaMeta?.referencePitchHz;
+  const pitchHzRef = useRef<number | undefined>(resolvedPitchHz);
+  useEffect(() => {
+    pitchHzRef.current = resolvedPitchHz;
+  }, [resolvedPitchHz]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !navigator.requestMIDIAccess) return;

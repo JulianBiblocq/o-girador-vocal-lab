@@ -1,29 +1,59 @@
 /**
  * UserAvatarMenu.tsx
- * Avatar profil utilisateur rond Cordel et menu déroulant Auth (< 80 lignes).
+ * Avatar profil utilisateur rond Cordel, menu Auth et lanceur SSO complet de l'écosystème O Girador (< 160 L utiles).
  */
 import React, { useState, useRef, useEffect } from 'react';
 import { useOrganizadorAuth } from '../../hooks/useOrganizadorAuth';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { launchEcosystemAppWithSso } from '../../services/crossAppSsoService';
-import { User as UserIcon, LogOut, LogIn, Loader2, Smartphone, ExternalLink } from 'lucide-react';
+import { ECOSYSTEM_MAP, type EcosystemApp } from '../../utils/ecosystemUrls';
+import {
+  User as UserIcon,
+  LogOut,
+  LogIn,
+  Loader2,
+  Smartphone,
+  ExternalLink,
+  Compass,
+  BookOpen,
+  ListMusic,
+  Footprints,
+  Gauge,
+} from 'lucide-react';
 
 interface UserAvatarMenuProps {
   isInstalled?: boolean;
   onInstall?: () => void;
 }
 
+interface SsoAppEntry {
+  app: EcosystemApp;
+  appLabel: string;
+  labelKey:
+    | 'navOpenOrquestrador'
+    | 'navOpenOrganizadorRepertoire'
+    | 'navOpenSequenciador'
+    | 'navOpenDancador'
+    | 'navOpenAfinador';
+  Icon: React.ComponentType<{ className?: string }>;
+}
+
+const SSO_ECOSYSTEM_ENTRIES: readonly SsoAppEntry[] = [
+  { app: 'orquestrador', appLabel: 'Orquestrador', labelKey: 'navOpenOrquestrador', Icon: Compass },
+  { app: 'organizador', appLabel: 'Organizador', labelKey: 'navOpenOrganizadorRepertoire', Icon: BookOpen },
+  { app: 'sequenciador', appLabel: 'Sequenciador', labelKey: 'navOpenSequenciador', Icon: ListMusic },
+  { app: 'dancador', appLabel: 'Dançador', labelKey: 'navOpenDancador', Icon: Footprints },
+  { app: 'afinador', appLabel: 'Afinador', labelKey: 'navOpenAfinador', Icon: Gauge },
+];
+
 export const UserAvatarMenu: React.FC<UserAvatarMenuProps> = ({ isInstalled = false, onInstall }) => {
   const { currentUser, photoURL, groupId, isLoading, loginWithGoogle, logout } = useOrganizadorAuth();
   const { t, locale } = useLanguage();
   const [isOpen, setIsOpen] = useState(false);
-  const [avatarError, setAvatarError] = useState(false);
+  const [failedAvatarSrc, setFailedAvatarSrc] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const avatarSrc = photoURL || currentUser?.photoURL || null;
-
-  useEffect(() => {
-    setAvatarError(false);
-  }, [avatarSrc]);
+  const avatarError = Boolean(avatarSrc && failedAvatarSrc === avatarSrc);
 
   useEffect(() => {
     const onClickOutside = (e: MouseEvent) => {
@@ -49,6 +79,7 @@ export const UserAvatarMenu: React.FC<UserAvatarMenuProps> = ({ isInstalled = fa
   const displayName = currentUser?.displayName || currentUser?.email?.split('@')[0] || '';
   const initial = displayName ? displayName.charAt(0).toUpperCase() : '';
   const groupLabel = groupId ? groupId.charAt(0).toUpperCase() + groupId.slice(1).toLowerCase() : '';
+  const visibleApps = SSO_ECOSYSTEM_ENTRIES.filter((entry) => ECOSYSTEM_MAP[entry.app]?.enabled !== false);
 
   return (
     <div className="relative inline-flex items-center" ref={menuRef}>
@@ -63,7 +94,7 @@ export const UserAvatarMenu: React.FC<UserAvatarMenuProps> = ({ isInstalled = fa
             src={avatarSrc}
             alt=""
             referrerPolicy="no-referrer"
-            onError={() => setAvatarError(true)}
+            onError={() => setFailedAvatarSrc(avatarSrc)}
             className="w-full h-full object-cover"
           />
         ) : currentUser ? (
@@ -74,7 +105,7 @@ export const UserAvatarMenu: React.FC<UserAvatarMenuProps> = ({ isInstalled = fa
       </button>
 
       {isOpen && (
-        <div className="absolute top-11 right-0 z-[100] w-56 cordel-card p-2.5 bg-[var(--cordel-surface)] text-[var(--cordel-text)] border border-[var(--cordel-border-panel)] shadow-lg flex flex-col gap-2 text-xs font-mono rounded">
+        <div className="absolute top-11 right-0 z-[100] w-64 cordel-card p-2.5 bg-[var(--cordel-surface)] text-[var(--cordel-text)] border border-[var(--cordel-border-panel)] shadow-lg flex flex-col gap-2 text-xs font-mono rounded">
           {!isInstalled && onInstall && (
             <button
               type="button"
@@ -116,39 +147,23 @@ export const UserAvatarMenu: React.FC<UserAvatarMenuProps> = ({ isInstalled = fa
             </button>
           )}
           <div className="flex flex-col gap-1 pt-1.5 border-t border-[var(--cordel-border-sub)]">
-            <button
-              type="button"
-              onClick={() => {
-                setIsOpen(false);
-                void launchEcosystemAppWithSso('organizador', '', { appLabel: 'Organizador' });
-              }}
-              className="w-full p-1.5 flex items-center justify-between gap-2 hover:bg-[var(--cordel-subcard-bg)] rounded transition-colors cursor-pointer text-left"
-            >
-              <span className="font-bold">{t('navOpenOrganizadorRepertoire')}</span>
-              <ExternalLink className="w-3 h-3 opacity-70 shrink-0" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setIsOpen(false);
-                void launchEcosystemAppWithSso('sequenciador', '', { appLabel: 'Sequenciador' });
-              }}
-              className="w-full p-1.5 flex items-center justify-between gap-2 hover:bg-[var(--cordel-subcard-bg)] rounded transition-colors cursor-pointer text-left"
-            >
-              <span className="font-bold">{t('navOpenSequenciador')}</span>
-              <ExternalLink className="w-3 h-3 opacity-70 shrink-0" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setIsOpen(false);
-                void launchEcosystemAppWithSso('afinador', '', { appLabel: 'Afinador' });
-              }}
-              className="w-full p-1.5 flex items-center justify-between gap-2 hover:bg-[var(--cordel-subcard-bg)] rounded transition-colors cursor-pointer text-left"
-            >
-              <span className="font-bold">{t('navOpenAfinador')}</span>
-              <ExternalLink className="w-3 h-3 opacity-70 shrink-0" />
-            </button>
+            {visibleApps.map(({ app, appLabel, labelKey, Icon }) => (
+              <button
+                key={app}
+                type="button"
+                onClick={() => {
+                  setIsOpen(false);
+                  void launchEcosystemAppWithSso(app, '', { appLabel });
+                }}
+                className="w-full p-1.5 flex items-center justify-between gap-2 hover:bg-[var(--cordel-subcard-bg)] rounded transition-colors cursor-pointer text-left"
+              >
+                <span className="inline-flex items-center gap-2 min-w-0">
+                  <Icon className="w-3.5 h-3.5 opacity-80 shrink-0" />
+                  <span className="font-bold truncate">{t(labelKey)}</span>
+                </span>
+                <ExternalLink className="w-3 h-3 opacity-70 shrink-0" />
+              </button>
+            ))}
           </div>
         </div>
       )}

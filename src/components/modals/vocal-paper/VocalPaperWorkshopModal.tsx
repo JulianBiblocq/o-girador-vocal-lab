@@ -34,10 +34,22 @@ export const VocalPaperWorkshopModal: React.FC<VocalPaperWorkshopModalProps> = (
     if (isOpen) setActiveTab(initialTab);
   }, [isOpen, initialTab]);
 
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const tabClass = (id: VocalPaperModalTabId) =>
-    `select-none px-3 py-1.5 rounded-t font-bold flex items-center gap-1.5 cursor-pointer border-b-2 transition-colors ${
+    `select-none px-2.5 py-1.5 rounded-t font-bold flex items-center gap-1.5 whitespace-nowrap cursor-pointer border-b-2 transition-colors ${
       activeTab === id
         ? 'border-[#9a3412] dark:border-[#ea580c] bg-[#efe4cc] dark:bg-[#2a1f18] text-[#9a3412] dark:text-[#fdba74]'
         : 'border-transparent text-[#4a3b31] dark:text-[#cbbba0] hover:text-[#1c1613] dark:hover:text-[#f5ebd6]'
@@ -69,7 +81,7 @@ export const VocalPaperWorkshopModal: React.FC<VocalPaperWorkshopModalProps> = (
           </div>
         </div>
 
-        <div className="px-4 pt-2.5 border-b border-[#9a3412]/25 dark:border-[#4a392d] bg-[#efe6d0] dark:bg-[#211a15] flex flex-wrap gap-1.5 font-mono text-xs">
+        <div className="px-4 pt-2.5 border-b border-[#9a3412]/25 dark:border-[#4a392d] bg-[#efe6d0] dark:bg-[#211a15] flex flex-wrap gap-1 font-mono text-[11.5px]">
           <button type="button" onClick={() => setActiveTab('print')} className={tabClass('print')}>
             <Printer className="w-3.5 h-3.5" />
             <span>{isBr ? '1. Imprimir Folhas (5 modelos)' : '1. Imprimer Feuilles (5 modèles)'}</span>

@@ -36,7 +36,7 @@ export function extractOfficialWordsAndPhrases(organizadorDoc: any): {
     : (organizadorDoc?.parolesOriginales || organizadorDoc?.rawTxtCode || organizadorDoc?.paroles || organizadorDoc?.lyrics || '');
   const stripped = String(rawSource || '')
     .replace(/<br\s*\/?>/gi, '\n').replace(/<\/p>/gi, '\n').replace(/<[^>]+>/g, '')
-    .replace(/\[PAUSE[^\]]*\]/gi, '\n').replace(/\[(?:M\d+[•\.:])?\d+\]/g, '')
+    .replace(/\[PAUSE[^\]]*\]/gi, '\n').replace(/\[(?:M\d+[•.:])?\d+\]/g, '')
     .replace(/\[(?:sig:[^\]]+|sim|nosim)\]/gi, '').replace(/\*+/g, '').replace(/───►|───|---/g, '');
   const cleanLines = stripped.split(/\r?\n/)
     .map((l) => l.replace(/(?:^|\s)_+(?=\s|$)/g, ' ').replace(/\s{2,}/g, ' ').trim()).filter(Boolean);

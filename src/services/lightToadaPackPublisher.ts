@@ -207,7 +207,9 @@ export async function syncLightweightToadaPackToFirestore(
     await updateDoc(doc(db, 'documents', documentId), stripUndefinedFirestoreDeep({
       cantadorToadaId: toadaId,
       cantadorValidated: true,
-    })).catch(() => {});
+    })).catch((err) => {
+      console.warn(`[lightToadaPackPublisher] Mise à jour secondaire /documents/${documentId} échouée :`, err);
+    });
   }
   return sanitizedPayload;
 }

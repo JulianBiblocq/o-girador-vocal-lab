@@ -102,7 +102,7 @@ export function extractContinuousPitchCurve(pcm: Float32Array, options: PitchExt
   const bandTables = buildBandBlockTables(linearPcm, sampleRate, options.rmsGate);
   const noiseFloor = bandTables.noiseFloor;
 
-  const baseBounds = getEffectiveVocalBounds(options.tessitura);
+  const baseBounds = getEffectiveVocalBounds(options.tessitura, refPitchHz);
   const minMidi = options.vocalBounds?.minMidi ?? baseBounds.minMidi;
   const maxMidi = options.vocalBounds?.maxMidi ?? baseBounds.maxMidi;
   const isRestrictive = hasRestrictiveVocalBounds(options.tessitura, options.vocalBounds);

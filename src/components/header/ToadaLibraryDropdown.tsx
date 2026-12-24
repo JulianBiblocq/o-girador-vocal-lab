@@ -14,6 +14,7 @@ import { scheduleSilentCloudMasterReconcile } from '../../services/cloudMasterSy
 import { confirmAsync } from '../../stores/useCordelDialogStore';
 import { useRestoreProjectBackup } from '../../hooks/useRestoreProjectBackup';
 import { ToadaLibraryList } from './ToadaLibraryList';
+import { createDeNorteASulDemoProject, isDemoToadaProject, setDemoSessionActive } from '../../data/demo/deNorteASulDemo';
 
 interface Props {
   onOpenOrganizador: () => void;
@@ -21,7 +22,7 @@ interface Props {
 }
 
 export const ToadaLibraryDropdown: React.FC<Props> = ({ onOpenOrganizador, groupName }) => {
-  const { project, loadProject, setProjectSilent } = useToadaProject();
+  const { project, loadProject, setProjectSilent, canUndo } = useToadaProject();
   const { t } = useLanguage();
   const viewRoleMode = useVocalTransportStore((s) => s.viewRoleMode);
   const [isOpen, setIsOpen] = useState(false);
@@ -71,6 +72,7 @@ export const ToadaLibraryDropdown: React.FC<Props> = ({ onOpenOrganizador, group
       confirmLabel: t('dialogConfirm'), cancelLabel: t('dialogCancel'),
     });
     if (ok) {
+      setDemoSessionActive(false);
       const troupeHz = loadCachedTroupeDiapason(groupName)?.referencePitchHz;
       const fresh = createFreshProjectWithTroupeDiapason(troupeHz);
       fresh.title = `Toada ${toadas.length + 1}`;
@@ -79,10 +81,29 @@ export const ToadaLibraryDropdown: React.FC<Props> = ({ onOpenOrganizador, group
     }
   };
 
+  const handleLoadDemoToada = async () => {
+    setIsOpen(false);
+    const hasUnsavedWork = !isDemoToadaProject(project) && (
+      canUndo || project.patterns.some((p) => Boolean(p.recordingResult?.pcm?.length || p.rawAudioSamples?.length))
+    );
+    if (hasUnsavedWork) {
+      const ok = await confirmAsync({
+        title: t('demoLoadConfirmTitle'),
+        message: t('demoLoadConfirmMsg'),
+        confirmLabel: t('dialogConfirm'),
+        cancelLabel: t('dialogCancel'),
+      });
+      if (!ok) return;
+    }
+    loadProject(createDeNorteASulDemoProject());
+    window.dispatchEvent(new CustomEvent('app-toast', { detail: { type: 'success', message: t('demoLoadedToast') } }));
+  };
+
   const handleSelectToada = async (id: string) => {
     if (id === project.id) { setIsOpen(false); return; }
     const loaded = await loadToadaFromLibrary(id);
     if (loaded) {
+      setDemoSessionActive(false);
       const upgraded = isLegacyDefaultToadaId(loaded.id) ? { ...loaded, id: resolveCanonicalToadaPackId(loaded) } : loaded;
       if (isLegacyDefaultToadaId(loaded.id)) void deleteToadaFromLibrary(id);
       loadProject(upgraded);
@@ -117,7 +138,7 @@ export const ToadaLibraryDropdown: React.FC<Props> = ({ onOpenOrganizador, group
       <button
         type="button"
         onClick={() => { setIsOpen((prev) => { if (!prev) refreshList(); return !prev; }); }}
-        className="h-8 px-2 cordel-card-sm text-xs font-mono font-bold flex items-center gap-1 hover:opacity-90 text-theme-ink transition-colors cursor-pointer max-w-[135px] xl:max-w-[155px] 2xl:max-w-[205px]"
+        className="h-8 px-1.5 2xl:px-2 cordel-card-sm text-xs font-mono font-bold flex items-center gap-1 hover:opacity-90 text-theme-ink transition-colors cursor-pointer max-w-[116px] xl:max-w-[100px] 2xl:max-w-[205px]"
         title={`Toadas — ${project.title || 'Sans titre'}`}
       >
         <FolderKanban className="w-3.5 h-3.5 text-[var(--cordel-accent-text)] shrink-0" />
@@ -133,6 +154,7 @@ export const ToadaLibraryDropdown: React.FC<Props> = ({ onOpenOrganizador, group
           isRestoring={isRestoring}
           groupLabel={groupLabel}
           onNewToada={handleNewToada}
+          onLoadDemoToada={handleLoadDemoToada}
           onRestoreBackup={openBackupFilePicker}
           onOpenOrganizador={() => { setIsOpen(false); onOpenOrganizador(); }}
           onSelect={handleSelectToada}

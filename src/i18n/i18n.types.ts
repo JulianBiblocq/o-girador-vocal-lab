@@ -18,6 +18,7 @@ import type { PuxadorProfileTranslations } from './puxadorProfileTranslations.ty
 import type { Lot11aStudioTriageTranslations } from './lot11aStudioTriageTranslations.types';
 import type { Lot11bArbiterAndScoreCopyTranslations } from './lot11bArbiterAndScoreCopyTranslations.types';
 import type { Lot3bCabineCloudTranslations } from './lot3bCabineCloudTranslations.types';
+import type { DemoAndGuideTranslations } from './demoAndGuideTranslations.types';
 
 export type Locale = 'fr' | 'br';
 export type TranslationParams = Record<string, string | number>;
@@ -116,6 +117,6 @@ export interface VocalLabTranslationsCore {
 }
 
 export type VocalLabTranslations = VocalLabTranslationsCore & SlicerTranslations & ToadaSheetTranslations &
-  TreinoSubTranslations & TessituraTranslations & HarmonyTranslations & CloudToadaTranslations & LexiconTranslations & LivretNavTranslations & UiPolishTranslations & FitaBandeirolasTranslations & PitchDialTranslations & PhaseBRecoveryTranslations & ExportCleanupTranslations & FinishingPolishTranslations & ScaleTuningTranslations & PuxadorProfileTranslations & Lot11aStudioTriageTranslations & Lot11bArbiterAndScoreCopyTranslations & Lot3bCabineCloudTranslations;
+  TreinoSubTranslations & TessituraTranslations & HarmonyTranslations & CloudToadaTranslations & LexiconTranslations & LivretNavTranslations & UiPolishTranslations & FitaBandeirolasTranslations & PitchDialTranslations & PhaseBRecoveryTranslations & ExportCleanupTranslations & FinishingPolishTranslations & ScaleTuningTranslations & PuxadorProfileTranslations & Lot11aStudioTriageTranslations & Lot11bArbiterAndScoreCopyTranslations & Lot3bCabineCloudTranslations & DemoAndGuideTranslations;
 
 export type TranslationKey = keyof VocalLabTranslations;

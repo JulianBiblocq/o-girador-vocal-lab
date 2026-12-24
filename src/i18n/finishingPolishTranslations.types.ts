@@ -81,8 +81,10 @@ export interface FinishingPolishTranslations {
   redoWithSteps: string;
   navReturnOrganizadorBtn: string;
   navReturnOrganizadorTitle: string;
+  navOpenOrquestrador: string;
   navOpenOrganizadorRepertoire: string;
   navOpenSequenciador: string;
+  navOpenDancador: string;
   navOpenAfinador: string;
   authGroupPrefix: string;
 }

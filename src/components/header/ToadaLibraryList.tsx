@@ -6,6 +6,7 @@ import React from 'react';
 import { Plus, Scroll, Trash2, Upload } from 'lucide-react';
 import { useLanguage } from '../../i18n/LanguageContext';
 import type { SavedToadaSummary } from '../../utils/toadaLibraryStorage';
+import { DemoToadaIcon } from '../icons/CordelActionIcons';
 
 interface Props {
   toadas: SavedToadaSummary[];
@@ -14,6 +15,7 @@ interface Props {
   isRestoring: boolean;
   groupLabel: string;
   onNewToada: () => void;
+  onLoadDemoToada: () => void;
   onRestoreBackup: () => void;
   onOpenOrganizador: () => void;
   onSelect: (id: string) => void;
@@ -22,7 +24,7 @@ interface Props {
 
 export const ToadaLibraryList: React.FC<Props> = ({
   toadas, activeProjectId, isStudioMode, isRestoring, groupLabel,
-  onNewToada, onRestoreBackup, onOpenOrganizador, onSelect, onDelete,
+  onNewToada, onLoadDemoToada, onRestoreBackup, onOpenOrganizador, onSelect, onDelete,
 }) => {
   const { t } = useLanguage();
 
@@ -44,6 +46,19 @@ export const ToadaLibraryList: React.FC<Props> = ({
         <button type="button" onClick={onOpenOrganizador} className="w-full p-1.5 text-left flex items-center gap-2 hover:bg-[var(--cordel-subcard-bg)] rounded transition-colors cursor-pointer">
           <Scroll className="w-3.5 h-3.5 text-[var(--cordel-accent-text)] shrink-0" />
           <span className="font-bold">Toadas {groupLabel}</span>
+        </button>
+        <button
+          type="button"
+          data-testid="load-demo-toada-btn"
+          onClick={onLoadDemoToada}
+          className="w-full p-1.5 text-left flex items-start gap-2 hover:bg-[var(--cordel-subcard-bg)] rounded transition-colors cursor-pointer border border-dashed border-[var(--cordel-border-sub)]"
+          title={t('demoLoadMenuSubtitle')}
+        >
+          <DemoToadaIcon className="w-3.5 h-3.5 text-[var(--cordel-puxador)] dark:text-amber-300 shrink-0 mt-0.5" />
+          <span className="flex flex-col min-w-0 leading-tight">
+            <span className="font-bold text-[11px]">{t('demoLoadMenuBtn')}</span>
+            <span className="text-[9px] text-[var(--cordel-secondary-text)]">{t('demoLoadMenuSubtitle')}</span>
+          </span>
         </button>
       </div>
 

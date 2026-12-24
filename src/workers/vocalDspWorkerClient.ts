@@ -48,12 +48,38 @@ function getOrCreateWorker(): Worker | null {
       else entry.reject(new Error(msg.error || 'Vocal DSP Worker error'));
     };
     singletonWorker.onerror = (ev) => {
-      const err = new Error(ev.message || 'Vocal DSP Worker crashed'), all = Array.from(pendingMap.values());
-      pendingMap.clear(); activeByDedupeKey.clear(); notifyBusy();
+      const failedWorker = singletonWorker;
+      singletonWorker = null;
+      try { failedWorker?.terminate(); } catch { /* ignore */ }
+      const err = new Error(ev.message || 'Vocal DSP Worker crashed');
+      const all = Array.from(pendingMap.values());
+      pendingMap.clear();
+      activeByDedupeKey.clear();
+      notifyBusy();
       all.forEach((e) => e.reject(err));
     };
   }
   return singletonWorker;
+}
+
+/**
+ * Termine explicitement le Worker DSP singleton et rejette les tâches en attente afin
+ * d'autoriser une réinitialisation propre lors de la prochaine requête.
+ */
+export function terminateVocalDspWorker(reason = 'Vocal DSP Worker terminated'): void {
+  const activeWorker = singletonWorker;
+  singletonWorker = null;
+  try { activeWorker?.terminate(); } catch { /* ignore */ }
+  if (pendingMap.size > 0) {
+    const err = new Error(reason);
+    const all = Array.from(pendingMap.values());
+    pendingMap.clear();
+    activeByDedupeKey.clear();
+    notifyBusy();
+    all.forEach((e) => e.reject(err));
+  } else {
+    activeByDedupeKey.clear();
+  }
 }
 
 function cloneNodeFallbackPayload<T extends VocalDspTaskType>(taskType: T, payload: VocalDspPayloadMap[T]): VocalDspPayloadMap[T] {
@@ -111,7 +137,7 @@ export function dispatchVocalDspTask<T extends VocalDspTaskType>(
 }
 
 export function extractMelodicDataInWorker(params: ExtractMelodicTaskPayload, options?: VocalDspCallOptions): Promise<ExtractMelodicTaskResult> {
-  const vocalBounds = params.vocalBounds ?? getEffectiveVocalBounds(params.tessitura);
+  const vocalBounds = params.vocalBounds ?? getEffectiveVocalBounds(params.tessitura, params.referencePitchHz);
   const allowedPitchClasses = params.allowedPitchClasses instanceof Set
     ? Array.from(params.allowedPitchClasses)
     : (params.allowedPitchClasses ?? null);
@@ -125,7 +151,7 @@ export function reanalyzeSyllablesInWorker(items: Array<Omit<ReanalyzeSyllablesB
   const fallbackProfile = usePuxadorProfileStore.getState().getActiveProfile();
   const normItems: ReanalyzeSyllablesBatchItem[] = items.map((it) => ({
     ...it,
-    vocalBounds: it.vocalBounds ?? getEffectiveVocalBounds(it.tessitura),
+    vocalBounds: it.vocalBounds ?? getEffectiveVocalBounds(it.tessitura, it.referencePitchHz),
     allowedPitchClasses: it.allowedPitchClasses instanceof Set ? Array.from(it.allowedPitchClasses) : (it.allowedPitchClasses ?? null),
     puxadorProfile: it.puxadorProfile === undefined ? fallbackProfile : it.puxadorProfile,
   }));

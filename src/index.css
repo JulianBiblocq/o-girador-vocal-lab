@@ -41,7 +41,7 @@ body {
 }
 
 /* ==========================================================================
-   PAPIER PEINT GRAVÉ DE SEQUENCIADOR (ISOLATION GPU STRICTE : 0.16 JOUR / 0.12 NUIT)
+   PAPIER PEINT CORDEL UNIFIÉ (DAMAS PAR DÉFAUT — ISOLATION GPU STRICTE : 0.16 JOUR / 0.12 NUIT)
    ========================================================================== */
 :root,
 [data-theme='light'] {
@@ -62,12 +62,12 @@ body {
   transform: translateZ(0);
   will-change: transform;
   transition: opacity 0.3s ease;
-  -webkit-mask-image: url('/textures/pattern-maracatu-gravure.svg');
-  mask-image: url('/textures/pattern-maracatu-gravure.svg');
+  -webkit-mask-image: url('/textures/pattern-maracatu-damas.svg');
+  mask-image: url('/textures/pattern-maracatu-damas.svg');
   -webkit-mask-repeat: repeat;
   mask-repeat: repeat;
-  -webkit-mask-size: 140px 140px;
-  mask-size: 140px 140px;
+  -webkit-mask-size: 120px 120px;
+  mask-size: 120px 120px;
 }
 
 body.has-wallpaper-gravure .wallpaper-surface-bg {

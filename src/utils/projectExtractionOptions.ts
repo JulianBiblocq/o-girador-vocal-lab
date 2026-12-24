@@ -96,10 +96,10 @@ export function resolveProjectExtractionOptions(
   project?: Partial<ToadaProject> | null,
   pattern?: Partial<VocalPatternItem> | null
 ): ProjectExtractionOptions {
-  const vocalBounds = getEffectiveVocalBounds(pattern?.tessitura);
   const referencePitchHz = sanitizePitchHz(
     project?.referencePitchHz ?? project?.toadaMeta?.referencePitchHz
   );
+  const vocalBounds = getEffectiveVocalBounds(pattern?.tessitura, referencePitchHz);
   const vocalTuningCents = resolveEffectivePatternTuningCents(project, pattern);
   const scaleLockEnabled = project?.scaleLockEnabled !== false;
   const customPitchClasses = project?.customPitchClasses ?? null;

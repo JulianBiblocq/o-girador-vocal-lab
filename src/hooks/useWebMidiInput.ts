@@ -27,7 +27,9 @@ export function useWebMidiInput(options: UseWebMidiInputOptions = {}) {
   const activeTapsRef = useRef<Map<string, { onsetSec: number; midiNote?: number }>>(new Map());
   const tapsListRef = useRef<RhythmTapEvent[]>([]);
   const callbacksRef = useRef({ isCapturing, getCurrentTimeSec, onMidiNoteOn, onTapRecorded });
-  callbacksRef.current = { isCapturing, getCurrentTimeSec, onMidiNoteOn, onTapRecorded };
+  useEffect(() => {
+    callbacksRef.current = { isCapturing, getCurrentTimeSec, onMidiNoteOn, onTapRecorded };
+  }, [isCapturing, getCurrentTimeSec, onMidiNoteOn, onTapRecorded]);
 
   const nowSec = useCallback(() => {
     if (callbacksRef.current.getCurrentTimeSec) return Math.max(0, callbacksRef.current.getCurrentTimeSec());

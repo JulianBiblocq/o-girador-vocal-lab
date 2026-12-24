@@ -55,7 +55,7 @@ export const HardwareStampPopover: React.FC = () => {
 
   return (
     <div className="relative inline-flex items-center" ref={popRef}>
-      <button type="button" onClick={() => setIsOpen((p) => !p)} title={t('stampHardwareTitle')} className="h-8 px-2 cordel-card-sm text-xs font-mono font-bold inline-flex items-center gap-1 whitespace-nowrap hover:border-amber-500/70 transition-colors cursor-pointer">
+      <button type="button" onClick={() => setIsOpen((p) => !p)} title={t('stampHardwareTitle')} className="h-8 px-1.5 2xl:px-2 cordel-card-sm text-xs font-mono font-bold inline-flex items-center gap-1 whitespace-nowrap hover:border-amber-500/70 transition-colors cursor-pointer">
         <span className={`w-2 h-2 rounded-full shrink-0 ${allReady ? 'bg-emerald-600 dark:bg-emerald-400' : 'bg-amber-500'}`} />
         <Sliders className="w-3.5 h-3.5 text-theme-accent shrink-0" />
         <span className="text-theme-ink font-bold">{isBr ? 'Áudio' : 'Matériel'}</span>

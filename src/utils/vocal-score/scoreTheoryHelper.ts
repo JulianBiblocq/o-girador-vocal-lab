@@ -59,7 +59,9 @@ export function resolveStaffClef(midiNotes: number[], mode: ClefModeOption = 'au
   const valid = midiNotes.filter((m) => Number.isFinite(m) && m >= 24 && m <= 108).sort((a, b) => a - b);
   if (valid.length === 0) return 'treble';
   const median = valid[Math.floor(valid.length / 2)];
-  return median < 58 ? 'treble_8vb' : 'treble';
+  const lowest = valid[0];
+  const highest = valid[valid.length - 1];
+  return median < 60 || (lowest <= 53 && highest <= 71) ? 'treble_8vb' : 'treble';
 }
 
 export function getKeyAlterationMap(fifths: number): Record<string, number> {

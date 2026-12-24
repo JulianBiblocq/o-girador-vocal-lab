@@ -5,7 +5,7 @@
 import type { PhaseBRecoveryTranslations } from './phaseBRecoveryTranslations.types';
 
 export const phaseBRecoveryTranslationsFr: PhaseBRecoveryTranslations = {
-  conductorAddBlockFull: '+ Ajouter un bloc',
+  conductorAddBlockFull: 'Ajouter un bloc',
   conductorAddBlockTitle: 'Ajouter un bloc vocal en fin de Frise Conducteur (liaison stricte par patternId)',
   conductorInsertHere: 'Insérer un bloc ici',
   conductorInsertAtEnd: 'Ajouter un bloc en fin de frise',

@@ -51,9 +51,10 @@ export const LivretStructure: React.FC = () => {
     if (project.toadaMeta?.tonaliteDefaut || scaleProposal) return;
     const hasAnyAudio = project.patterns.some((p) => Boolean(p.rawPitchCurve?.length || p.pitchCurve?.length || p.rawAudioSamples?.length || p.recordingResult?.pcm?.length));
     if (!hasAnyAudio) return;
-    const res = analyzeFullProjectScale(project.patterns, language);
+    const refPitchHz = project.referencePitchHz ?? project.toadaMeta?.referencePitchHz;
+    const res = analyzeFullProjectScale(project.patterns, language, refPitchHz);
     if (res.analyzedPatternsCount > 0) setScaleProposal(res);
-  }, [project.patterns, project.toadaMeta?.tonaliteDefaut, scaleProposal, language]);
+  }, [project.patterns, project.toadaMeta?.tonaliteDefaut, project.referencePitchHz, project.toadaMeta?.referencePitchHz, scaleProposal, language]);
 
   const dualScale = useMemo(() => resolveProjectDualScale(project, language, scaleProposal || undefined), [project, language, scaleProposal]);
   const coroPatterns = useMemo(() => project.patterns.filter((p) => p.role === 'coro'), [project.patterns]);

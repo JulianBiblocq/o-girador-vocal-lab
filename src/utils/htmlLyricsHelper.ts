@@ -65,8 +65,8 @@ export function parseRichLineIntoSegments(rawLine: string, boldRole: VocalRole):
     .replace(/\*([^*]+)\*/g, '<b>$1</b>');
 
   let forcedRole: VocalRole | null = null;
-  const puxMatch = line.match(/^(puxador|solo)\s*[:\-]\s*/i);
-  const coroMatch = line.match(/^(coro|choeur|refrão|refrao)\s*[:\-]\s*/i);
+  const puxMatch = line.match(/^(puxador|solo)\s*[:-]\s*/i);
+  const coroMatch = line.match(/^(coro|choeur|refrão|refrao)\s*[:-]\s*/i);
   if (puxMatch) { forcedRole = 'puxador'; line = line.slice(puxMatch[0].length); }
   else if (coroMatch) { forcedRole = 'coro'; line = line.slice(coroMatch[0].length); }
 

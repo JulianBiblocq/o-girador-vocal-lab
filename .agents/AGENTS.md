@@ -32,9 +32,10 @@ Lorsque tu présentes un plan d'implémentation (via `implementation_plan.md`), 
 - Interdiction absolue du mot `Bateria` en contexte Maracatu (`Batuque` / `Baque`) et du mot `IA` dans l'interface utilisateur.
 - Ne jamais écraser le champ `referencePitch: string` (`'C4'`) lors de l'usage du diapason acoustique `referencePitchHz?: number` (`[415, 466]` Hz, défaut `440`).
 
-### C. Web Audio, Protection du Microphone & Interdiction de Playwright
+### C. Web Audio, Protection du Microphone & Cadre strict Playwright
 - Tout nœud audio dynamique doit être déconnecté (`node.disconnect()`) au démontage, et tout flux micro (`MediaStream`) arrêté (`track.stop()`) au repos.
-- **Aucun test E2E Playwright** dans ce dépôt. La validation technique repose sur `cmd /c "npx tsc --noEmit"` et `cmd /c "npm run build"`.
+- **Aucun test E2E Playwright** dans ce dépôt. La validation technique repose sur `cmd /c "npx tsc --noEmit"`, `npm test` et `cmd /c "npm run build"`.
+- **Exception unique autorisée — Studio Média Hors-Ligne** : `@playwright/test` est autorisé exclusivement pour le studio local hors-ligne de captation visuelle/vidéo du guide (`scripts/capture-guide-media.mjs`), avec pare-feu réseau strict limité à `127.0.0.1:5177` et zéro écriture Cloud.
 
 ---
 ## RÈGLE STRICTE DES PORTS LOCAUX (ÉCOSYSTÈME O GIRADOR)

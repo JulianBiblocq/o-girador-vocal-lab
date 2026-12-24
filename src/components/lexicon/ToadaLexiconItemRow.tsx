@@ -7,6 +7,15 @@ import type { ToadaLexiconEntry } from '../../types/toadaLexicon.types';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { Volume2, Trash2 } from 'lucide-react';
 
+const SOUND_CARD_BADGE_LABELS: Record<string, string> = {
+  ao_am: 'ão / -am',
+  nh_lh: 'nh / lh',
+  x_ch: 'x = ch',
+  final_o_e: '-o / -e',
+  r_rr: 'r / rr',
+  open_closed_e_o: 'é/ó · ê/ô',
+};
+
 interface Props {
   entry: ToadaLexiconEntry;
   onDelete?: (mot: string) => void;
@@ -45,7 +54,7 @@ export const ToadaLexiconItemRow: React.FC<Props> = ({ entry, onDelete, isReadOn
           )}
           {entry.soundCardId && (
             <span className="px-1.5 py-0.5 text-[9px] font-mono font-bold bg-[var(--cordel-coro)] text-[#f4ecd8] rounded">
-              {entry.soundCardId}
+              {SOUND_CARD_BADGE_LABELS[entry.soundCardId] || entry.soundCardId}
             </span>
           )}
         </div>

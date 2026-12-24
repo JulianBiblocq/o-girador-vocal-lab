@@ -80,7 +80,7 @@ export const BandeirolasNavbar: React.FC = () => {
                     <span>{t(labelKey)}</span>
                   </span>
                   <span className={`relative z-10 text-[10px] leading-tight font-bold ${isActive ? 'text-amber-200' : metric.status === 'done' ? 'text-emerald-700 dark:text-emerald-400' : 'opacity-75'}`}>
-                    {stateSymbol(metric.status)} {metric.badgeText}
+                    {metric.badgeText.startsWith('✓') ? metric.badgeText : `${stateSymbol(metric.status)} ${metric.badgeText}`}
                   </span>
                 </button>
               );

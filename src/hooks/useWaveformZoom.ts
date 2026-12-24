@@ -8,7 +8,9 @@ export function useWaveformZoom(initialZoom = 1.0) {
   const [zoomLevel, setZoomLevel] = useState<number>(initialZoom);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const zoomRef = useRef<number>(initialZoom);
-  zoomRef.current = zoomLevel;
+  useEffect(() => {
+    zoomRef.current = zoomLevel;
+  }, [zoomLevel]);
 
   const setZoom = useCallback((level: number) => {
     const clamped = Math.min(8.0, Math.max(1.0, Math.round(level * 10) / 10));
@@ -32,10 +34,12 @@ export function useWaveformZoom(initialZoom = 1.0) {
     container.scrollTo({ left: scrollLeft, behavior: 'smooth' });
   }, []);
 
-  // Support non-passif de Ctrl + Molette centre sur le curseur
+  // Support non-passif de Ctrl + Molette centré sur le curseur avec nettoyage RAF au démontage
   useEffect(() => {
     const container = scrollContainerRef.current;
     if (!container) return;
+
+    let pendingRafId: number | null = null;
 
     const handleWheel = (e: WheelEvent) => {
       if (!e.ctrlKey && !e.metaKey) return;
@@ -53,11 +57,21 @@ export function useWaveformZoom(initialZoom = 1.0) {
       const targetScroll = Math.max(0, newContentX - mouseX);
 
       setZoomLevel(newZoom);
-      requestAnimationFrame(() => { container.scrollLeft = targetScroll; });
+      if (pendingRafId !== null) cancelAnimationFrame(pendingRafId);
+      pendingRafId = requestAnimationFrame(() => {
+        pendingRafId = null;
+        container.scrollLeft = targetScroll;
+      });
     };
 
     container.addEventListener('wheel', handleWheel, { passive: false });
-    return () => container.removeEventListener('wheel', handleWheel);
+    return () => {
+      container.removeEventListener('wheel', handleWheel);
+      if (pendingRafId !== null) {
+        cancelAnimationFrame(pendingRafId);
+        pendingRafId = null;
+      }
+    };
   }, []);
 
   return { zoomLevel, setZoom, zoomIn, zoomOut, scrollToSec, scrollContainerRef };

@@ -49,7 +49,7 @@ export class SlowNoteStabilizer {
     if (sib.isSibilantOrBreath) this.tuner.reset();
     const det = sib.isSibilantOrBreath ? { freq: 0, rms: sib.rms, peak: 0 } : this.tuner.process(frame, sampleRate, refHz);
     const rawMidi = det.freq > 0 ? 69 + 12 * Math.log2(det.freq / refHz) : 0;
-    const bounds = getEffectiveVocalBounds();
+    const bounds = getEffectiveVocalBounds(undefined, refHz);
     const minM = opts.minMidi ?? Math.max(34, bounds.minMidi - 5), maxM = opts.maxMidi ?? Math.min(86, bounds.maxMidi + 5);
     const validVoice = rawMidi >= minM && rawMidi <= maxM;
 

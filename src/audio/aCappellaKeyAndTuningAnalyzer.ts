@@ -124,7 +124,7 @@ function resolvePatternAudioAndCurve(
     curve = extractContinuousPitchCurve(pcm, {
       sampleRate, totalDurationSec: dur, trimStartSec: pat.trimStartSec || 0,
       trimEndSec: pat.trimEndSec > 0 ? pat.trimEndSec : dur, tessitura: pat.tessitura,
-      vocalBounds: getEffectiveVocalBounds(pat.tessitura), referencePitchHz: refPitchHz,
+      vocalBounds: getEffectiveVocalBounds(pat.tessitura, refPitchHz), referencePitchHz: refPitchHz,
     });
   }
   return { pcm, sampleRate, curve };

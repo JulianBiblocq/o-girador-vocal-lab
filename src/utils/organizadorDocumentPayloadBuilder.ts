@@ -54,7 +54,8 @@ export function buildOrganizadorDocumentPayload(
   const resolvedBpm = Number(project.bpm || project.toadaMeta?.bpmDefaut || DEFAULT_TOADA_BPM);
   const resolvedHarmony = project.globalHarmonyGrid || project.toadaMeta?.harmonyGrid || project.patterns[0]?.harmonyGrid || null;
 
-  const detected = (project as any).detectedScale || analyzeFullProjectScale(project.patterns || [], 'fr');
+  const resolvedRefPitchHz = sanitizePitchHz(project.referencePitchHz ?? project.toadaMeta?.referencePitchHz);
+  const detected = (project as any).detectedScale || analyzeFullProjectScale(project.patterns || [], 'fr', resolvedRefPitchHz);
   const dualScale = resolveProjectDualScale(project, 'fr', detected);
   const formattedScaleLabel = dualScale.troupeScaleLabel;
   const tonaliteChanteeOrigine = dualScale.sungScaleLabel;

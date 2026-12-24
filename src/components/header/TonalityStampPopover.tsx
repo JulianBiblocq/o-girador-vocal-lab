@@ -40,7 +40,8 @@ export const TonalityStampPopover: React.FC = () => {
   }, []);
 
   const dual = useMemo(() => resolveProjectDualScale(project, language), [project, language]);
-  const { sungScaleRoot: sungRoot, sungScaleMode: sungMode, transpositionSemitones: shiftSt } = dual;
+  const { sungScaleRoot: sungRoot, sungScaleMode: rawSungMode, transpositionSemitones: shiftSt } = dual;
+  const sungMode: ScaleType = (rawSungMode as string) === 'minor' ? 'natural_minor' : rawSungMode;
   const isSeqDriven = isProjectDrivenBySequenciador(project);
   const seqPresetId = getSequenciadorMasterPresetId(project);
   const isLocked = sungMode !== 'chromatic';
@@ -96,9 +97,9 @@ export const TonalityStampPopover: React.FC = () => {
 
   return (
     <div className="relative inline-flex items-center" ref={popRef}>
-      <button type="button" onClick={() => setIsOpen((p) => !p)} title={t('stampTonalityTitle')} className="h-8 px-2 cordel-card-sm text-xs font-mono font-bold inline-flex items-center gap-1 whitespace-nowrap hover:border-amber-500/70 transition-colors cursor-pointer">
+      <button type="button" onClick={() => setIsOpen((p) => !p)} title={t('stampTonalityTitle')} className="h-8 px-1.5 2xl:px-2 cordel-card-sm text-xs font-mono font-bold inline-flex items-center gap-1 whitespace-nowrap hover:border-amber-500/70 transition-colors cursor-pointer">
         <Music2 className="w-3.5 h-3.5 text-[#9a3412] dark:text-amber-300 shrink-0" />
-        <span className="text-theme-ink font-black truncate max-w-[115px] 2xl:max-w-[160px]">{stampText}</span>
+        <span className="text-theme-ink font-black truncate max-w-[86px] 2xl:max-w-[160px]">{stampText}</span>
         {isSeqDriven && <Lock className="w-3 h-3 text-[#9a3412] dark:text-amber-300 shrink-0" />}
         {pitchHz !== DEFAULT_REFERENCE_PITCH_HZ && <span className="text-[10px] text-[#0f766e] dark:text-teal-300 font-bold">{pitchHz}Hz</span>}
         <ChevronDown className="w-3 h-3 opacity-60 shrink-0" />
@@ -140,7 +141,7 @@ export const TonalityStampPopover: React.FC = () => {
           )}
 
           <div className="flex items-center justify-between gap-1.5 pt-1.5 border-t border-[var(--cordel-border-sub)]">
-            <span className="font-bold text-[#9a3412] dark:text-amber-300">{t('stampTroupeKeyLabel')} :</span>
+            <span className="font-bold text-[#9a3412] dark:text-amber-300">{t('stampTroupeKeyLabel')}</span>
             {isSeqDriven ? (
               <span className="cordel-card-sm px-2 py-0.5 font-bold text-[#9a3412] dark:text-amber-300 rounded inline-flex items-center gap-1">
                 <Lock className="w-3 h-3 shrink-0" />

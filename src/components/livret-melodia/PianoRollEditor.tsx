@@ -130,7 +130,12 @@ export const PianoRollEditor: React.FC<PianoRollEditorProps> = (p) => {
     const curveMidis = (p.rawPitchCurve?.length ? p.rawPitchCurve : p.pitchCurve).filter((pt) => pt.midiFloat >= 36 && pt.midiFloat <= 96).map((pt) => pt.midiFloat);
     const pool = activeMidis.length > 0 ? activeMidis : curveMidis;
     if (!pool.length) return;
-    el.scrollTop = Math.max(0, Math.round((maxMidi - (Math.min(...pool) + Math.max(...pool)) / 2) * rowHeight + rowHeight / 2 - (el.clientHeight || NOTES_VIEWPORT_HEIGHT) / 2));
+    const minPool = Math.min(...pool), maxPool = Math.max(...pool);
+    const topPx = el.getBoundingClientRect().top;
+    const visibleH = Math.min(el.clientHeight || NOTES_VIEWPORT_HEIGHT, Math.max(220, window.innerHeight - topPx - 20));
+    const targetMid = (minPool + maxPool) / 2;
+    const desiredScroll = Math.round((maxMidi - targetMid) * rowHeight + rowHeight / 2 - visibleH * 0.58);
+    el.scrollTop = Math.max(0, Math.min(Math.max(0, el.scrollHeight - (el.clientHeight || visibleH)), desiredScroll));
     syncKeysVertical(); lastCenteredKeyRef.current = key;
   }, [isFolded, p.patternId, activeMidis, p.rawPitchCurve, p.pitchCurve, minMidi, maxMidi, rowHeight, syncKeysVertical]);
 

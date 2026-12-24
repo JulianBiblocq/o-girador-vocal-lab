@@ -117,7 +117,7 @@ export function syllabifyPortugueseWord(word: string): string[] {
 }
 
 export function splitTextIntoLetraSyllables(text: string): string[] {
-  const spacedBadges = normalizeElisionApostrophes(text).replace(/([^\s\[]+)(\[(?:M\d+[•.:])?\d+\])/g, '$1 $2');
+  const spacedBadges = normalizeElisionApostrophes(text).replace(/([^\s[]+)(\[(?:M\d+[•.:])?\d+\])/g, '$1 $2');
   const normalized = spacedBadges.replace(/--+/g, ' _ ').trim();
   if (!normalized) return [];
   const tokens = normalized.split(/\s+/).filter(Boolean), result: string[] = [];

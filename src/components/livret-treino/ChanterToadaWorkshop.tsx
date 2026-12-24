@@ -51,7 +51,10 @@ export const ChanterToadaWorkshop: React.FC = () => {
   const [projectionSummary, setProjectionSummary] = useState<SessionProjectionSummary | null>(null), [tierToast, setTierToast] = useState<string | null>(null);
   const [patternMastery, setPatternMastery] = useState<PatternSpeedMastery>(() => loadPatternSpeedMastery(project.id, activePattern.id));
 
-  loopEnabledRef.current = loopEnabled; speedRatioRef.current = speedRatio;
+  useEffect(() => {
+    loopEnabledRef.current = loopEnabled;
+    speedRatioRef.current = speedRatio;
+  }, [loopEnabled, speedRatio]);
   useEffect(() => { const m = loadPatternSpeedMastery(project.id, activePattern.id); setPatternMastery(m); setSpeedRatio(m.tier88 ? 1.0 : m.tier75 ? 0.88 : 0.75); }, [project.id, activePattern.id]);
 
   const toadaMasteryCounts = useMemo(() => countMasteredPatternsInToada(project.id, project.patterns.map((p) => p.id)), [project.id, project.patterns, patternMastery]);
@@ -68,10 +71,17 @@ export const ChanterToadaWorkshop: React.FC = () => {
   const hasAnac = activePattern.hasAnacrusis !== false, totalDurationSec = (hasAnac ? 1 + measuresCount : measuresCount) * beatsPerMeasure * beatDur;
   const rawSteps = useMemo(() => [...(hasAnac ? (activePattern.anacrusisSteps || []) : []), ...(activePattern.pack?.grid.steps ?? activePattern.mainSteps ?? [])], [activePattern, hasAnac]);
   const allSteps = useMemo(() => transposeVocalSteps(rawSteps, dual.transpositionSemitones), [rawSteps, dual.transpositionSemitones]);
-  const syllables: KaraokeSyllableItem[] = useMemo(() => allSteps.map((s, idx) => ({ text: s.syllable || '', stepIndex: idx })).filter((s) => s.text.length > 0 && s.text !== '───'), [allSteps]);
+  const syllables: KaraokeSyllableItem[] = useMemo(
+    () =>
+      allSteps
+        .map((s, idx) => ({ text: (s.syllable || '').trim(), stepIndex: idx }))
+        .filter((s) => s.text.length > 0 && !/^(?:───+|_+|-+|0|𝄽)$/.test(s.text)),
+    [allSteps]
+  );
 
   useEffect(() => { const kill = () => { engine.stop(); setIsTraining(false); setIsPlayingComparative(false); }; const unreg = registerTreinoKillSwitch(kill); return () => { unreg(); kill(); }; }, [engine]);
 
+  const startTrainingRunRef = useRef<(overrideGuide?: TrainerGuideMode) => Promise<void>>(async () => {});
   const startTrainingRun = useCallback(async (overrideGuide?: TrainerGuideMode) => {
     const effGuide = overrideGuide ?? guideMode;
     setIsTraining(true); setIsPlayingComparative(false); setAnalysisResult(null); setStudentPCM(null); setPostPitchCurve([]); setTierToast(null);
@@ -97,11 +107,12 @@ export const ChanterToadaWorkshop: React.FC = () => {
         else if (outcome.unlockedTier === 88) setTierToast(t('tierUnlocked88Toast', { score: weighted }));
         else if (outcome.unlockedTier === 100) setTierToast(t('tierUnlocked100Toast', { score: weighted }));
         if (outcome.advancedToNextTier) { speedRatioRef.current = outcome.nextSpeedRatio; setSpeedRatio(outcome.nextSpeedRatio); }
-        if (loopEnabledRef.current) setTimeout(() => { if (loopEnabledRef.current) void startTrainingRun(effGuide); else setIsTraining(false); }, 450);
+        if (loopEnabledRef.current) setTimeout(() => { if (loopEnabledRef.current) void startTrainingRunRef.current(effGuide); else setIsTraining(false); }, 450);
         else setIsTraining(false);
       }
     );
   }, [engine, project.id, project.referencePitchHz, activePattern, scope, getPreviousConductorPattern, baseBpm, beatsPerMeasure, measuresCount, hasAnac, studentRole, guideMode, selectedDeviceId, selectedOutputDeviceId, project.harmonyConfig, dual, allSteps, autoProgression, t]);
+  useEffect(() => { startTrainingRunRef.current = startTrainingRun; }, [startTrainingRun]);
 
   const handleStop = useCallback(() => { loopEnabledRef.current = false; setLoopEnabled(false); engine.stop(); setIsTraining(false); setIsPlayingComparative(false); }, [engine]);
   const handlePlayComparative = useCallback(async (mode: ComparativePlaybackMode) => { if (!studentPCM) return; setComparativeMode(mode); setIsPlayingComparative(true); await engine.playComparative(studentPCM, studentSampleRate, activePattern, baseBpm, speedRatio, mode, () => setIsPlayingComparative(false)); }, [engine, studentPCM, studentSampleRate, activePattern, baseBpm, speedRatio]);

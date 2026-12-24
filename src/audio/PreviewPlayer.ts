@@ -1,4 +1,5 @@
 import type { PatternHarmonyGrid, HarmonyConfig } from '../types/harmony.types';
+import type { VoiceTuningRenderMode } from '../types/toadaProject.types';
 import { createPaddedPreviewBuffer } from '../utils/wavEncoder';
 import { getSharedAudioContext, setSharedSinkId, registerAudioKillSwitch, stopAllActiveAudioEngines } from './sharedAudioContext';
 import { schedulePreviewClick } from './previewClickHelper';
@@ -13,7 +14,8 @@ export interface PreviewOptions {
   hasAnacrusis?: boolean; t1OffsetSec?: number; highPassFilterEnabled?: boolean;
   enableTonePolish?: boolean; normalizeRMS?: boolean; outputDeviceId?: string;
   harmonyGrid?: PatternHarmonyGrid; harmonyConfig?: HarmonyConfig; measuresCount?: number;
-  pitchShiftSemitones?: number; onEnded?: () => void;
+  pitchShiftSemitones?: number; referencePitchHz?: number; vocalTuningCents?: number;
+  voiceTuningRenderMode?: VoiceTuningRenderMode; onEnded?: () => void;
 }
 
 export class PreviewPlayer {
@@ -78,6 +80,8 @@ export class PreviewPlayer {
         grid: options.harmonyGrid, bpm, beatsPerMeasure,
         measuresCount: options.measuresCount || 2, startTime: now, totalDurationSec,
         hasAnacrusis: options.hasAnacrusis, t1OffsetSec: t1, pitchShiftSemitones: options.pitchShiftSemitones,
+        referencePitchHz: options.referencePitchHz, vocalTuningCents: options.vocalTuningCents,
+        voiceTuningRenderMode: options.voiceTuningRenderMode,
         profile: options.harmonyConfig.profile, volume: options.harmonyConfig.volume,
         muteBass: options.harmonyConfig.muteBass,
       });

@@ -29,7 +29,8 @@ export const ChordGridBar: React.FC<ChordGridBarProps> = ({
   alignedGridWidth,
   keyboardOffsetPx = 0,
 }) => {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
+  const isBr = language === 'br';
   const [activeCell, setActiveCell] = useState<{ measureIndex: number; beatIndex: number } | null>(null);
 
   const handleApplyChord = (chord: string | null) => {
@@ -50,11 +51,15 @@ export const ChordGridBar: React.FC<ChordGridBarProps> = ({
     >
       {alignedGridWidth && keyboardOffsetPx > 0 && (
         <div
-          className="pianoroll-sticky-left sticky left-0 z-20 shrink-0 bg-[var(--cordel-panel)] border-r-2 border-[var(--cordel-border-panel)] flex items-center justify-center"
+          className="pianoroll-sticky-left sticky left-0 z-20 shrink-0 bg-[var(--cordel-panel)] border-r-2 border-[var(--cordel-border-panel)] flex flex-col items-center justify-center px-1 leading-tight text-center overflow-hidden"
           style={{ width: `${keyboardOffsetPx}px` }}
+          title={t('harmonyTitle')}
         >
-          <span className="text-[7.5px] font-mono font-bold text-amber-800 dark:text-amber-400 tracking-widest uppercase">
-            {t('harmonyTitle')}
+          <span className="text-[8px] font-mono font-black text-amber-800 dark:text-amber-400 tracking-wider uppercase">
+            {isBr ? 'ACORDES' : 'ACCORDS'}
+          </span>
+          <span className="text-[7.5px] font-mono font-bold opacity-75 text-[var(--cordel-secondary-text)] uppercase">
+            MIDI
           </span>
         </div>
       )}

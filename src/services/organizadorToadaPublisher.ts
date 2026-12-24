@@ -50,13 +50,17 @@ export async function syncTonaliteToOrganizadorFirestore(project: ToadaProject):
       dateMaj: new Date().toISOString(),
     });
     if (docId) {
-      await updateDoc(doc(db, 'documents', docId), fields).catch(() => {});
+      await updateDoc(doc(db, 'documents', docId), fields).catch((err) => {
+        console.warn(`[organizadorToadaPublisher] Mise à jour secondaire tonalité /documents/${docId} échouée :`, err);
+      });
     }
     if (repId) {
       const resolved = await resolveActiveTenantContext(project.toadaMeta?.groupId);
       const gId = String(resolved.groupId || '').trim().toLowerCase();
       if (gId) {
-        await updateDoc(doc(db, 'associations', gId, 'repertoire', repId), fields).catch(() => {});
+        await updateDoc(doc(db, 'associations', gId, 'repertoire', repId), fields).catch((err) => {
+          console.warn(`[organizadorToadaPublisher] Mise à jour secondaire tonalité répertoire (${gId}/${repId}) échouée :`, err);
+        });
       }
     }
     return true;
@@ -111,7 +115,9 @@ export async function publishToadaToOrganizador(
           { ...project, id: packId },
           existingDocId,
           existingDocGroupId || targetGroupId
-        ).catch(() => {});
+        ).catch((err) => {
+          console.warn(`[organizadorToadaPublisher] Synchronisation secondaire du pack léger (${packId}) échouée :`, err);
+        });
       }
       return {
         success: true,
@@ -135,7 +141,9 @@ export async function publishToadaToOrganizador(
     cantadorToadaId: project.toadaMeta?.cantadorToadaId,
   });
   if (!options?.skipLightPackSync) {
-    await syncLightweightToadaPackToFirestore({ ...project, id: newPackId }, newDocRef.id, targetGroupId).catch(() => {});
+    await syncLightweightToadaPackToFirestore({ ...project, id: newPackId }, newDocRef.id, targetGroupId).catch((err) => {
+      console.warn(`[organizadorToadaPublisher] Synchronisation secondaire du pack léger après création (${newPackId}) échouée :`, err);
+    });
   }
   const repId = project.toadaMeta?.repertoireId;
   if (repId) {
@@ -148,7 +156,9 @@ export async function publishToadaToOrganizador(
         tonaliteChanteeOrigine,
         transpositionSemitones,
       }));
-    } catch {}
+    } catch (err) {
+      console.warn(`[organizadorToadaPublisher] Liaison secondaire au répertoire (${targetGroupId}/${repId}) échouée :`, err);
+    }
   }
   return {
     success: true,
