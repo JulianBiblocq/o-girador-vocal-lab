@@ -12,7 +12,7 @@ import path from 'node:path'
 function versionBusterPlugin(): Plugin {
   const pkgPath = path.resolve(process.cwd(), 'package.json')
   const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf-8')) as { version?: string }
-  const appVersion = pkg.version || '1.1.0'
+  const appVersion = pkg.version || '2.0.0'
 
   return {
     name: 'version-buster-plugin',

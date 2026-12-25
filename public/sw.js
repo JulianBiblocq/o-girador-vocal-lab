@@ -1,5 +1,5 @@
 // Service Worker léger O Girador — Cantador (Cache-Buster, Same-Origin Strict & Network-First)
-const CACHE_NAME = 'cantador-cache-v2';
+const CACHE_NAME = 'cantador-cache-v2.0.0';
 
 self.addEventListener('install', () => {
   self.skipWaiting();
